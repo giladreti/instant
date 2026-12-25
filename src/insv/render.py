@@ -39,9 +39,10 @@ def export_kernels(full_range, ten):
 def params(size, cells, rotation, colour, box, map_size, src):
     """The kernel's `params` image, float32 (9, width)"""
     w, h = size
-    p = np.zeros((9, max(w, h, 39)), F)
-    p[:4, :w], p[4:8, :h] = mesh.axis(w, cells[0]).T, mesh.axis(h, cells[1]).T
-    p[8, :39] = np.concatenate([np.ravel(rotation), colour, box, map_size, src])
+    p = np.zeros((9, max(w, h, 59)), F)
+    x, y = mesh.axis(w, cells[0]), mesh.axis(h, cells[1])
+    p[:4, :w], p[4:8, :h] = x.T, y.T
+    p[8, :59] = np.concatenate([np.ravel(rotation), colour, box, map_size, src, mesh.slopes(x, y)])
     return p
 
 
@@ -60,6 +61,7 @@ class Clip:
     full_range: bool
     pix_fmt: str
     frames: int
+    photo = False
 
     @property
     def ten_bit(self):
@@ -67,6 +69,10 @@ class Clip:
 
     @classmethod
     def open(cls, path):
+        """A clip, or a photo"""
+        if Path(path).suffix.lower() == ".insp":
+            from .photo import Photo
+            return Photo.open(path)
         m = meta.read(path)
         s = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_streams", "-of", "json", str(path)],
                                       capture_output=True, text=True, check=True).stdout)["streams"]
@@ -90,7 +96,7 @@ class Template:
         self.bottom = BOTTOM.get(clip.camera, 0.)
         self.uv = [lens.lens_map(l, i == 0, MAP, clip.size) for i, l in enumerate(L)]
         self.masks = mask.masks(L, clip.camera, self.uv)          # made once, from the unstabilised maps
-        self.stabiliser = flowstate.Stabiliser(clip.path, clip.meta, L, clip.size, MAP, clip.frames if lock else None) if stabilise or lock else None
+        self.stabiliser = flowstate.Stabiliser(clip.path, clip.meta, L, clip.size, MAP, clip.frames if lock else None, clip.photo) if stabilise or lock else None
 
     def geometry(self, n):
         """(lens maps, view matrix)"""
@@ -209,12 +215,16 @@ def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, wor
     """Render `count` frames from frame `start` to `out`, an ffmpeg output such as frames/%05d.png
     lock: direction lock, which includes FlowState
     stitch: template or optflow. The flow carries over between frames and starts afresh at `start`, as in the SDK."""
+    if clip.photo:
+        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch)     # the SDK has no direction lock for photos
     _run(clip, size, out, start, count, options, stabilise, workers, stitch, False, lock=lock)
 
 
 def video(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", audio=True, progress=None, lock=False):
     """Render `count` frames from frame `start` to a video. The encoder gets the pictures the SDK's encoder would get;
     `options` are ffmpeg's for the encoder. The sound is copied. progress(n) is called with the number of frames under way."""
+    if clip.photo:
+        raise ValueError("a photo makes no video")
     space = [f"-{o}" for o in ("color_primaries", "color_trc", "colorspace")]
     tags = ["-color_range", "pc" if clip.full_range else "tv", *itertools.chain(*((o, "bt709") for o in space))]
     sound = ["-map", "0:a:0?", "-c:a", "copy"] if audio else []

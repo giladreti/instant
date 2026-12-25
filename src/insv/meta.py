@@ -43,8 +43,8 @@ def message(b):
 
 
 def records(path):
-    """{record id: (file offset, size)} of the trailer. The last record, 0, is an index of (id, format, size, offset from the
-    trailer's start) for the others; between them there can be padding."""
+    """{record id: (file offset, size)} of the trailer. Every record has its id and size behind it. In a video the last one, 0,
+    is an index of (id, format, size, offset from the trailer's start) for the others; between them there can be padding."""
     with open(path, "rb") as f:
         end = f.seek(0, 2)
         f.seek(max(0, end - 78))
@@ -52,12 +52,23 @@ def records(path):
         if magic != MAGIC:
             raise ValueError(f"{path}: no Insta360 metadata at the end of the file")
         start, at = end - size, end - 78 - n
-        if kind != 0 or n % 10 or at < start:
-            raise NotImplementedError("a trailer without an index")
+        if at < start:
+            raise ValueError(f"{path}: the metadata is damaged")
+        out = {}
+        if kind:                                    # photos: no index
+            while True:
+                if at < start:
+                    raise ValueError(f"{path}: the metadata is damaged")
+                if n:
+                    out[kind >> 8] = at, n
+                if at - start < 6:
+                    return out
+                f.seek(at - 6)
+                kind, n = struct.unpack("<HI", f.read(6))
+                at -= 6 + n
         f.seek(at)
         index = f.read(n)
-    out = {}
-    for i in range(0, n, 10):
+    for i in range(0, n // 10 * 10, 10):
         k, fmt, size, off = struct.unpack_from("<BBII", index, i)
         if size:
             if start + off + size > end:

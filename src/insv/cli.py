@@ -20,7 +20,10 @@ def size(text):
 
 def info(a):
     c = render.Clip.open(a.clip)
-    print(f"{c.path.name}: Insta360 {c.camera}, 2 x {c.size[0]}x{c.size[1]}, {c.rate} fps, {c.frames} frames, {10 if c.ten_bit else 8} bit")
+    if c.photo:
+        print(f"{c.path.name}: Insta360 {c.camera}, a photo, 2 x {c.size[0]}x{c.size[1]}")
+    else:
+        print(f"{c.path.name}: Insta360 {c.camera}, 2 x {c.size[0]}x{c.size[1]}, {c.rate} fps, {c.frames} frames, {10 if c.ten_bit else 8} bit")
     print(f"firmware {c.meta.get('fw_version', '?')}, rolling shutter {c.meta.get('rolling_shutter_time', 0):.3f} ms")
     print(f"lens offset {meta.offset(c.meta)}")
 
@@ -31,6 +34,14 @@ def frames(a):
     if c.frames and a.start >= c.frames:
         raise ValueError(f"the clip has {c.frames} frames")
     render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, lock=a.lock)
+
+
+def photo(a):
+    c = render.Clip.open(a.photo)
+    if not c.photo:
+        raise ValueError("not a photo; use insv frames")
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    c.save(a.size, a.out, a.flowstate, a.stitch)
 
 
 def video(a):
@@ -53,17 +64,21 @@ def video(a):
 
 
 def clip_options(q):
-    q.add_argument("--size", type=size, default=(5760, 2880), help="default 5760x2880")
     q.add_argument("--start", type=int, default=0, help="first frame, from 0")
+    stitch_options(q)
+    q.add_argument("--direction-lock", dest="lock", action="store_true", help="FlowState that also follows the camera's heading, smoothly")
+
+
+def stitch_options(q):
+    q.add_argument("--size", type=size, default=(5760, 2880), help="default 5760x2880")
     q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; it builds on the frames since --start. template is faster")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
-    q.add_argument("--direction-lock", dest="lock", action="store_true", help="FlowState that also follows the camera's heading, smoothly")
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="insv", description=__doc__)
     s = p.add_subparsers(dest="command", required=True)
-    q = s.add_parser("info", help="what a clip says about itself")
+    q = s.add_parser("info", help="what a clip or photo says about itself")
     q.add_argument("clip", type=Path)
     q.set_defaults(run=info)
     q = s.add_parser("frames", help="stitch frames to PNG")
@@ -72,6 +87,11 @@ def main(argv=None):
     q.add_argument("--count", type=int, default=1, help="how many frames")
     clip_options(q)
     q.set_defaults(run=frames)
+    q = s.add_parser("photo", help="stitch a photo (.insp)")
+    q.add_argument("photo", type=Path)
+    q.add_argument("out", type=Path, help="such as out.jpg (quality 100, as the SDK writes) or out.png")
+    stitch_options(q)
+    q.set_defaults(run=photo)
     q = s.add_parser("video", help="stitch to a video, with the clip's sound")
     q.add_argument("clip", type=Path)
     q.add_argument("out", type=Path, help="such as out.mp4")

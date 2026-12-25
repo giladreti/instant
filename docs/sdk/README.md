@@ -29,6 +29,7 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 11f | [Direction lock](direction-lock.md) | `OptOrientWithZDirectional` | `lock` | exact |
 | 11g | Other stabilisation modes and gyro types | – | – | open |
 | 12 | Optical flow stitch, the SDK's default (`-stitch_type optflow`) | `SeamlessBlenderImpl::getOpFisheye2SphereMap`, `bcv::flow::FDSFlow` | `optflow`, `fdsflow` | exact |
+| 12b | [Photos](photos.md) (.insp): JPEG decoding, one RGB texture, refined optical flow | `ImageStitcherImp`, `VariationalRefinement::calcUV` | `photo`, `jpeg`, `refine`, `kernels/photo.cl` | exact; HDR sets open |
 | 12a | Dynamic and AI stitch, stitch fusion | – | – | open |
 | 13 | Colour plus, denoise, defringe, deflicker, exposure ... definition | – | – | open |
 | 14 | Video export: the picture through YUV, RGB and YUV again, 8 bit 4:2:0 to the encoder | GL programs 36, 39, 33, 42, 45 in our captures | `kernels/export.cl`, `color.to_yuv`, `color.back` | exact up to the encoder's input |
@@ -43,6 +44,7 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 - [FlowState stabilisation](flowstate.md)
 - [Direction lock](direction-lock.md)
 - [Optical flow stitch](optical-flow.md)
+- [Photos](photos.md)
 - [Video export](video-export.md)
 
 ## Order of calls (template mode)

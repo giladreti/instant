@@ -1,6 +1,7 @@
 """Dense flow between the two seam strips (bcv::flow::FDSFlow): inverse patch search, coarse to fine, with memory between frames"""
 import cv2, numpy as np
 from numba import njit, prange
+from .refine import refine
 
 F = np.float32
 FINEST, COARSEST, PATCH, STRIDE, STRIPES, STEPS, BORDER = 1, 2, 8, 3, 8, 6, 16
@@ -174,8 +175,10 @@ def _shrink(a, level):
 
 
 class Flow:
-    """Flow of one direction; `far` and `near` are the limits of the displacement (x, y) in full-size pixels"""
-    def __init__(self, far, near):
+    """Flow of one direction; `far` and `near` are the limits of the displacement (x, y) in full-size pixels.
+    photo: as set by `resetOptFlowForStitchImage`: always a full search, variational refinement, and for memory only the pass before"""
+    def __init__(self, far, near, photo=False):
+        self.photo = photo
         self.lo, self.hi = [np.array([F(F(F(v) / F(1 << l)) / F(1 << l)) for v in near], F) for l in range(3)], [np.array([F(F(F(v) / F(1 << l)) / F(1 << l)) for v in far], F) for l in range(3)]
         self.count, self.hint, self.still = 0, None, None
         a, b = self.hi[FINEST][0], self.lo[FINEST][0]; self.scale = F(10 if a >= b else -10); self.low = b; self.bins = int(F(F(a - b) * self.scale))
@@ -198,15 +201,19 @@ class Flow:
         U, V = (np.zeros(lv[COARSEST][0].shape, F) for _ in range(2)); self.trace = {}
         for l in range(COARSEST, FINEST - 1, -1):
             I0, I1, J1, K0, K1, W, gx, gy, T = lv[l]; Sx, Sy = (np.zeros(T.shape[1:], F) for _ in range(2))
-            _search(I0, J1, K0, K1, W, gx, gy, T, U, V, *self.hint[l], heavy[l], self.count % INTERVAL == 0, self.lo[l], self.hi[l], Sx, Sy); self.trace[l] = Sx.copy(), Sy.copy()
-            if l == FINEST: self.plain = self._plain(T[5]); self._remember(I0, I1, Sx, Sy); _median(Sx, self.past, self.held, self.low, self.scale, self.bins)
+            _search(I0, J1, K0, K1, W, gx, gy, T, U, V, *self.hint[l], heavy[l], self.photo or self.count % INTERVAL == 0, self.lo[l], self.hi[l], Sx, Sy); self.trace[l] = Sx.copy(), Sy.copy()
+            if l == FINEST: self.plain = self._plain(T[5])
+            if l == FINEST and not self.photo: self._remember(I0, I1, Sx, Sy); _median(Sx, self.past, self.held, self.low, self.scale, self.bins)
             _densify(I0, I1, Sx, Sy, None, U, V)
+            if self.photo: U, V = refine(I0, I1, U, V)
             if moved:
                 old = [_shrink(held[..., k], l) * F(1 / (1 << l)) for k in (0, 1)]
                 U, V = (np.where(moved[l] != 0, m, m * F(.02) + h * F(.98)) for m, h in zip((U, V), old))
             if l > FINEST: size = lv[l - 1][0].shape[::-1]; U, V = (cv2.resize(m, size, interpolation=cv2.INTER_LINEAR) * F(2) for m in (U, V))
         if self.count > 2: self.still = self._still(Sx, fine[3], F(w * 2 // 12))
-        self.count += 1; return cv2.resize(cv2.merge([U, V]), (w * 2, h * 2), interpolation=cv2.INTER_LINEAR) * F(2)
+        self.count += 1; out = cv2.resize(cv2.merge([U, V]), (w * 2, h * 2), interpolation=cv2.INTER_LINEAR) * F(2)
+        if self.photo: self.hint = {l: tuple(_shrink(out[..., k], l) * F(1 / (1 << l)) for k in (0, 1)) for l in lv}
+        return out
 
     def _remember(self, I0, I1, Sx, Sy):
         U, V = (np.zeros(I0.shape, F) for _ in range(2)); fine, coarse = self.masks; _densify(I0, I1, Sx, Sy, fine, U, V); self.hint[FINEST] = U, V

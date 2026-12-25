@@ -401,15 +401,16 @@ def _follow(reference, now):
 class Seam:
     """The stitch of one clip. Frames must come in order: the flow, the masks and the motion reference carry over."""
 
-    def __init__(self, lenses, camera, maps, size=(200, 100)):
-        """maps: the unstabilised lens maps"""
+    def __init__(self, lenses, camera, maps, size=(200, 100), photo=False):
+        """maps: the unstabilised lens maps. photo: both lenses are in one picture, and so are the maps given to `frame`"""
+        self.photo = photo
         self.balanced = camera in ("X4 Air", "X6")                 # field 1093
         self.lenses, self.tables = lenses, edge_tables(lenses, camera, maps)
         self.to_sphere = [strip_to_sphere(right, size) for right in (False, True)]
         self.weight = seam_weight(size, 16)
         self.to_strip = sphere_to_strip(self.weight, size)
         near, far = F(-1.9998900890350342), F(60)
-        self.flows = [fdsflow.Flow((s * far, -s * near), (s * F(-3.9997801780700684), s * near)) for s in (1, -1)]
+        self.flows = [fdsflow.Flow((s * far, -s * near), (s * F(-3.9997801780700684), s * near), photo) for s in (1, -1)]
         self.rects = self.mask = self.reference = None
         self.held = [None, None]
 
@@ -417,15 +418,16 @@ class Seam:
         """The two (h, w, 2) lens maps, left first, with the seam moved to where the pictures agree"""
         lines = [lens_strip(m, at, i == 0) for i, (m, at) in enumerate(zip(maps, self.to_sphere))]
         strips = [picture_strip(a, l) for a, l in zip(lumas, lines)]
+        own = [np.dstack([l[..., 0] * 2 - F(i), l[..., 1]]) for i, l in enumerate(lines)] if self.photo else lines
         if self.balanced and self.rects is None:
-            self.rects = grids(strip_mask(lines, self.lenses, self.tables, False))
+            self.rects = grids(strip_mask(own, self.lenses, self.tables, False))
         if self.balanced:
             strips = balance(*strips, *self.rects)
         strips = [smooth(a) for a in strips]
         if self.mask is None:
-            self.mask = strip_mask(lines, self.lenses, self.tables, True)
+            self.mask = strip_mask(own, self.lenses, self.tables, True)
         else:
-            trim([self.mask, self.mask], lines, self.lenses, self.tables)       # the SDK's two masks share one buffer by now
+            trim([self.mask, self.mask], own, self.lenses, self.tables)       # the SDK's two masks share one buffer by now
         moved, passes = None, 3
         if self.reference is None:
             self.reference = strips

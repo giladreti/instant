@@ -26,14 +26,15 @@ LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
 STEADY = {"flowstate": [], "lock": ["--direction-lock"], "unstabilised": ["--no-flowstate"]}
+ENDINGS = {"video": ".mp4", "photo": ".jpg"}
 KEPT = 200                                       # preview pictures on disk
 
 
 def find(target):
     target = Path(target).expanduser().resolve()
-    clips = [target] if target.is_file() else sorted(p for p in target.rglob("*") if p.suffix.lower() == ".insv" and p.is_file())
+    clips = [target] if target.is_file() else sorted(p for p in target.rglob("*") if p.suffix.lower() in (".insv", ".insp") and p.is_file())
     if not clips:
-        raise ValueError(f"no .insv clip in {target}")
+        raise ValueError(f"no .insv clip or .insp photo in {target}")
     return clips
 
 
@@ -86,7 +87,7 @@ class App:
 
     def about(self, n):
         c = self.clip(n)
-        return {"name": c.path.name, "camera": c.camera, "lens": list(c.size), "rate": c.rate, "frames": c.frames, "bits": 10 if c.ten_bit else 8,
+        return {"name": c.path.name, "camera": c.camera, "lens": list(c.size), "rate": c.rate, "frames": c.frames, "bits": 10 if c.ten_bit else 8, "photo": c.photo,
                 "firmware": c.meta.get("fw_version", "")}
 
     def listing(self):
@@ -128,7 +129,7 @@ class App:
     def add(self, o):
         n = _number(o, "clip", 0, len(self.clips) - 1)
         c = self.clip(n)
-        kind = _choice(o, "kind", ("video", "frames"), "video")
+        kind = "photo" if c.photo else _choice(o, "kind", ("video", "frames"), "video")
         width = _choice(o, "width", SIZES, 5760)
         start = _number(o, "start", 0, c.frames - 1, 0)
         count = _number(o, "count", 1, c.frames - start, c.frames - start)
@@ -136,16 +137,18 @@ class App:
         steady = _choice(o, "steady", tuple(STEADY), "flowstate")
         args = ["--size", f"{width}x{width // 2}", "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady]]
         name = f"{c.path.stem}_{width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}_{start}-{start + count - 1}"
+        if kind == "photo":
+            args = ["--size", f"{width}x{width // 2}", "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else [])]
+            name = name.rsplit("_", 1)[0]
         if kind == "video":
             args += ["--codec", _choice(o, "codec", ("libx264", "libx265"), "libx264"), "--crf", str(_number(o, "crf", 0, 51, 18)),
                      "--preset", _choice(o, "preset", PRESETS, "fast"), "--progress"]
         with self.wake:
-            taken = {j["path"].stem if j["kind"] == "video" else j["path"].name for j in self.jobs.values()}
-            stem, i = name, 1
-            while stem in taken or (self.out / stem).exists() or (self.out / f"{stem}.mp4").exists():
+            taken, end = {j["path"] for j in self.jobs.values()}, ENDINGS.get(kind, "")
+            path, i = self.out / f"{name}{end}", 1
+            while path in taken or path.exists():
                 i += 1
-                stem = f"{name}_{i}"
-            path = self.out / (f"{stem}.mp4" if kind == "video" else stem)
+                path = self.out / f"{name}_{i}{end}"
             job = {"id": next(self.ids), "kind": kind, "path": path, "state": "waiting", "done": 0, "count": count, "start": start, "error": "", "process": None,
                    "args": [kind, str(c.path), str(path), *args]}
             self.jobs[job["id"]] = job
@@ -224,7 +227,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def file(self, path):
+    def file(self, path, kind):
         """The export, with byte ranges so that a browser can seek in it"""
         size = path.stat().st_size
         a, b, code = 0, size - 1, 200
@@ -233,7 +236,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if a > b:
                 return self.reply({"error": "no such range"}, code=416)
         self.send_response(code)
-        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(b - a + 1))
         self.send_header("Accept-Ranges", "bytes")
         if code == 206:
@@ -288,8 +291,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply([app.show(j) for j in list(app.jobs.values())])
         if parts[:2] == ["api", "file"] and len(parts) == 3:
             j = app.jobs[int(parts[2])]
-            if j["kind"] == "video" and j["state"] == "done":
-                return self.file(j["path"])
+            if j["kind"] in ENDINGS and j["state"] == "done":
+                return self.file(j["path"], "image/jpeg" if j["kind"] == "photo" else "video/mp4")
         raise KeyError
 
     def index(self, text):

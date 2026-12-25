@@ -30,6 +30,7 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
 .job{border-top:1px solid var(--line);padding:8px 0}.job b{font-weight:500;overflow-wrap:anywhere;display:block}
 .job progress{width:100%;height:6px;accent-color:var(--acc)}.job div{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--dim)}
 .job .failed{color:var(--bad)}.job .done{color:var(--ok)}.job a{color:var(--acc)}.job p{margin:4px 0 0;color:var(--bad);overflow-wrap:anywhere}
+.photo .video{display:none}
 .dim{color:var(--dim);overflow-wrap:anywhere}
 @media(max-width:900px){#app{grid-template-columns:1fr;height:auto}main{height:70vh;order:-1}nav{max-height:30vh}nav,aside{border:0;border-top:1px solid var(--line)}}
 </style></head>
@@ -38,8 +39,8 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
 <main>
  <div id="stage"><canvas id="c" aria-label="Stitched frame. Drag to look around, scroll to zoom."></canvas><div id="note" role="status"></div></div>
  <div id="bar">
-  <button id="prev" aria-label="Previous frame">◀</button><button id="next" aria-label="Next frame">▶</button>
-  <input id="seek" type="range" min="0" max="0" value="0" aria-label="Frame"><span id="time"></span>
+  <button id="prev" class="video" aria-label="Previous frame">◀</button><button id="next" class="video" aria-label="Next frame">▶</button>
+  <input id="seek" class="video" type="range" min="0" max="0" value="0" aria-label="Frame"><span id="time" class="video"></span>
   <select id="view" aria-label="View"><option value="sphere">Look around</option><option value="flat">Whole sphere</option></select>
   <select id="pw" aria-label="Preview size"></select>
  </div>
@@ -48,13 +49,13 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
  <h2>Clip</h2><dl id="about"></dl>
  <h2>Stitch</h2>
  <label class="f"><span>Method</span><select id="stitch"><option value="optflow">Optical flow</option><option value="template">Template</option></select></label>
- <label class="f"><span>FlowState</span><select id="steady"><option value="flowstate">Level, fixed heading</option><option value="lock">Level, follow the camera</option><option value="unstabilised">Off</option></select></label>
+ <label class="f"><span>FlowState</span><select id="steady"><option value="flowstate">Level, fixed heading</option><option value="lock" class="video">Level, follow the camera</option><option value="unstabilised">Off</option></select></label>
  <h2>Export</h2>
- <label class="f"><span>Make</span><select id="kind"><option value="video">Video (MP4)</option><option value="frames">Frames (PNG)</option></select></label>
+ <label class="f video"><span>Make</span><select id="kind"><option value="video">Video (MP4)</option><option value="frames">Frames (PNG)</option></select></label>
  <label class="f"><span>Size</span><select id="width"></select></label>
- <div class="f"><span id="l1">First frame</span><span class="set"><input type="number" id="start" min="0" aria-labelledby="l1"><button id="here1">Current</button></span></div>
- <div class="f"><span id="l2">Last frame</span><span class="set"><input type="number" id="end" min="0" aria-labelledby="l2"><button id="here2">Current</button></span></div>
- <div id="enc">
+ <div class="f video"><span id="l1">First frame</span><span class="set"><input type="number" id="start" min="0" aria-labelledby="l1"><button id="here1">Current</button></span></div>
+ <div class="f video"><span id="l2">Last frame</span><span class="set"><input type="number" id="end" min="0" aria-labelledby="l2"><button id="here2">Current</button></span></div>
+ <div id="enc" class="video">
   <label class="f"><span>Codec</span><select id="codec"><option value="libx264">H.264</option><option value="libx265">H.265</option></select></label>
   <label class="f"><span>Quality (CRF)</span><input type="number" id="crf" min="0" max="51" value="18"></label>
   <label class="f"><span>Encoder speed</span><select id="preset"></select></label>
@@ -128,9 +129,9 @@ async function pick(id){
  for(const b of $("clips").children)b.setAttribute("aria-current",b.dataset.id==id);
  say("Reading the clip …");
  let i;try{i=await api("/api/clip/"+id)}catch(e){if(clip===id)say(e.message,true);return}
- if(clip!==id)return;info=i;
+ if(clip!==id)return;info=i;$("app").classList.toggle("photo",i.photo);
  const row=(a,b)=>[el("dt",{textContent:a}),el("dd",{textContent:b})],[n,d]=i.rate.split("/").map(Number);
- $("about").replaceChildren(...row("Camera","Insta360 "+i.camera),...row("Lenses",`2 × ${i.lens[0]}×${i.lens[1]}`),...row("Rate",+(n/(d||1)).toFixed(2)+" fps"),...row("Length",clock(i.frames)),...row("Depth",i.bits+" bit"),...row("Firmware",i.firmware||"unknown"));
+ $("about").replaceChildren(...row("Camera","Insta360 "+i.camera),...row("Lenses",`2 × ${i.lens[0]}×${i.lens[1]}`),...(i.photo?row("Kind","photo"):[...row("Rate",+(n/(d||1)).toFixed(2)+" fps"),...row("Length",clock(i.frames)),...row("Depth",i.bits+" bit")]),...row("Firmware",i.firmware||"unknown"));
  $("seek").max=$("start").max=$("end").max=i.frames-1;$("start").value=0;$("end").value=i.frames-1;$("go").disabled=false;go(0,0)}
 
 // exports
@@ -147,7 +148,7 @@ async function jobs(){
  $("jobs").replaceChildren(...l.reverse().map(j=>{
   const live=j.state==="waiting"||j.state==="running",right=el("span");
   if(live)right.append(el("button",{textContent:"Cancel",onclick:async()=>{await api(`/api/jobs/${j.id}/cancel`,{});jobs()}}));
-  else if(j.state==="done"&&j.kind==="video")right.append(el("a",{textContent:"Open",href:"/api/file/"+j.id,target:"_blank"}));
+  else if(j.state==="done"&&j.kind!=="frames")right.append(el("a",{textContent:"Open",href:"/api/file/"+j.id,target:"_blank"}));
   const e=el("div",{className:"job"},el("b",{textContent:j.name}));
   if(j.state==="running")e.append(el("progress",{max:j.count,value:j.done}));
   e.append(el("div",{},el("span",{className:j.state,textContent:j.state==="running"?`${j.done} of ${j.count} frames`:j.state[0].toUpperCase()+j.state.slice(1)}),right));

@@ -199,12 +199,12 @@ def mount(lens, first_of_two):
 class Stabiliser:
     """FlowState of one clip: the two lens maps and the view matrix of any frame."""
 
-    def __init__(self, path, m, lenses, src, size=(200, 100), lock=None):
-        """lock: for direction lock, how many frames the clip has"""
+    def __init__(self, path, m, lenses, src, size=(200, 100), lock=None, photo=False):
+        """lock: for direction lock, how many frames the clip has. photo: one moment for all rows, given by the metadata"""
         self.lenses, self.src, self.size = lenses, src, size
         self.track = gyro.Track(*gyro.orientation(gyro.samples(path)))
-        self.times = gyro.frame_times(path, m)
-        self.sweep = m["rolling_shutter_time"] / 1000.
+        self.times = np.full((2, 1), m["first_frame_timestamp"] / 1e6) if photo else gyro.frame_times(path, m)
+        self.sweep = 0. if photo else m["rolling_shutter_time"] / 1000.
         self.mounts = [mount(l, i == 0) for i, l in enumerate(lenses)]
         self.heading = None
         if lock:

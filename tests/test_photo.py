@@ -1,0 +1,36 @@
+"""Photos against dumps from the running SDK and its pictures (.oracle/geometry_photo)."""
+import json
+from pathlib import Path
+import cv2, numpy as np, pytest
+from insv import flowstate, jpeg, meta, render
+from insv.refine import refine
+from clstep import Cap
+O = Path(__file__).resolve().parent.parent / ".oracle/geometry_photo"
+C = Path.home() / "Pictures/Insta360/Madeira"
+photo = lambda n: next((C / "DCIM/Camera01").glob(f"*_{n[:3]}.insp"))
+pytestmark = pytest.mark.skipif(not O.exists() or not C.exists(), reason="no photo captures")
+
+def test_steps():
+    """What the SDK gave to its draw call: the decoded picture, the lens maps, the seam weights and the view"""
+    g = Cap(O / "p003_cap/gl"); p = render.Clip.open(photo("003")); t = render.Template(p, (1024, 512))
+    assert np.array_equal(jpeg.decode(p.path.read_bytes()), g.tex(0, "samplerImage")[..., :3])
+    uv, rotation = t.geometry(0); par, maps = t.tables(uv, rotation)
+    assert np.array_equal(flowstate.merge(*uv), g.tex(0, "leftUVLookupMap")) and np.array_equal(np.ravel(rotation).astype("f4"), g.uni(0, "FSParam")[:16])
+
+def test_refinement():
+    man = json.loads((O / "var/man.json").read_text()); n = 0
+    get = lambda k: np.fromfile(O / f"var/{k}.bin", np.uint8 if man[k][0] == 0 else np.float32).reshape(man[k][1:])
+    while f"v{n}_Uo" in man:
+        u, v = refine(*(get(f"v{n}_{k}") for k in ("I0", "I1", "U", "V"))); assert np.array_equal(u, get(f"v{n}_Uo")) and np.array_equal(v, get(f"v{n}_Vo")); n += 1
+    assert n
+
+@pytest.mark.parametrize("d", sorted(p.name for p in (O / "out").glob("*") if list(p.glob("out.*"))))
+def test_pictures(d, tmp_path):
+    f = next((O / "out" / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
+    render.Clip.open(photo(d)).save(b.shape[1::-1], out, "_off" not in d, "optflow" if "_opt" in d else "template")
+    assert (cv2.imread(str(out)) != b).any(-1).sum() == 0
+    if f.suffix == ".jpg": assert out.read_bytes() == f.read_bytes()
+
+def test_not_a_photo(tmp_path):
+    (tmp_path / "a.insp").write_bytes(b"\0" * 99)
+    with pytest.raises(ValueError, match="not a photo"): render.Clip.open(tmp_path / "a.insp")

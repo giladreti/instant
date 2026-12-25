@@ -83,12 +83,16 @@ float3 yuv2rgb(const float *cm, float y, float u, float v, float3 gain, float3 f
   return clamp(fma(c, fuse, (float3)(-1.0f)), 0.0f, 1.0f);
 }
 
-/* Mesh coordinates of a pixel from the two tables of mesh.axis: the quad's upper left triangle
+/* Mesh coordinates of a pixel from the two tables of mesh.axis and mesh.slopes: the quad's upper left triangle
  * reckons x from the low vertex and y from the high one, the lower right triangle the reverse.
  * Distances are multiples of 1/512 and widths of 1/256, so the comparison is exact. */
-float2 mesh_uv(float4 x, float4 y) {
-  bool upper = (long)(y.z * 512.0f) * (long)(x.w * 256.0f) > (long)(x.z * 512.0f) * (long)(y.w * 256.0f);
-  return upper ? (float2)(x.x, y.y) : (float2)(x.y, y.x);
+float2 mesh_uv(int2 p, read_only image2d_t params) {
+  float4 x = stack4(params, (int2)(p.x, 0), 1), y = stack4(params, (int2)(p.y, 4), 1);
+  int k = (int)((x.w - read_imagef(params, PIX, (int2)(39, 8)).x) * 768.0f) + (int)((y.w - read_imagef(params, PIX, (int2)(40, 8)).x) * 256.0f);
+  float sx = read_imagef(params, PIX, (int2)(41 + k, 8)).x, sy = read_imagef(params, PIX, (int2)(50 + k, 8)).x;
+  if ((long)(y.z * 512.0f) * (long)(x.w * 256.0f) > (long)(x.z * 512.0f) * (long)(y.w * 256.0f))
+    return (float2)(fma(x.z * sx, x.y - x.x, x.x), fma((y.w - y.z) * sy, y.x - y.y, y.y));
+  return (float2)(fma((x.w - x.z) * sx, x.x - x.y, x.y), fma(y.z * sy, y.y - y.x, y.x));
 }
 
 float3 stitch_pixel(float2 o, int2 msz, float2 src, float2 bs, const float *rot, const float *cm, read_only image2d_t maps,
@@ -112,7 +116,7 @@ float3 stitch_pixel(float2 o, int2 msz, float2 src, float2 bs, const float *rot,
 /* The filter kernel, as ffmpeg's program_opencl calls it.
  *   main    only gives the output its format (rgba)
  *   params  float: rows 0-3 the mesh table of x, 4-7 that of y, row 8 the numbers: rotation (16), colour matrix (16),
- *           chroma offset, box width and height, map width and height, source width and height
+ *           chroma offset, box width and height, map width and height, source width and height, then mesh.slopes
  *   maps    float: five planes one below the other: the lens map's left u, v and right u, v, the left lens's weight */
 kernel void stitch(write_only image2d_t dst, unsigned int frame, read_only image2d_t main, read_only image2d_t params, read_only image2d_t maps,
                    read_only image2d_t ly, read_only image2d_t lu, read_only image2d_t lv,
@@ -120,7 +124,7 @@ kernel void stitch(write_only image2d_t dst, unsigned int frame, read_only image
   int2 p = (int2)(get_global_id(0), get_global_id(1));
   float n[39];
   for (int i = 0; i < 39; i++) n[i] = read_imagef(params, PIX, (int2)(i, 8)).x;
-  float2 o = mesh_uv(stack4(params, (int2)(p.x, 0), 1), stack4(params, (int2)(p.y, 4), 1));
+  float2 o = mesh_uv(p, params);
   float3 v = stitch_pixel(o, convert_int2(vload2(0, n + 35)), vload2(0, n + 37), vload2(0, n + 33), n, n + 16, maps, ly, lu, lv, ry, ru, rv);
   /* the first row of the SDK's framebuffer is the bottom row of its image */
   int2 at = (int2)(p.x, get_global_size(1) - 1 - p.y);
