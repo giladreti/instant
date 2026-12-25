@@ -1,0 +1,406 @@
+"""Optical flow stitch, `ins::stitcher::SeamlessBlenderImpl`: the seam strip of both lenses, the flow between them
+and the correction it makes to the lens maps. Everything is float32 in the SDK's order of operations."""
+import cv2
+import numba
+import numpy as np
+
+from . import alpha, fdsflow, mask
+from .alpha import F, _turn, acosf, atan2f, cosf, sinf
+
+ROWS, COLS = 1080, 60                    # the strip: along the seam (400 degrees, so both ends overlap) and across it
+LON = F(-200), F(200)
+STEP = F(400) / F(ROWS - 1)
+SCALE = F(1) * (F(360) / STEP / F(6.2831855))      # columns per unit of tan(angle from the seam)
+_atanf, _fmodf = alpha._libm("atanf", 1), alpha._libm("fmodf", 2)
+_RAD = F(0.017453292)
+
+# usable half field of view at each angle around the lens edge, `calcPhiRadiusTableV6`
+_OLD = ((0, 92.5), (11, 92.5), (47, 100)), ((0, 92.5), (10, 92.5), (18, 94.5), (24, 96), (28, 97.5), (42, 100))
+_NEW = ((0, 93.5), (10, 93.5), (13, 94), (18, 94.5), (40, 100)), ((0, 93.5), (13, 93.5), (36, 100))
+EDGE = {"X4": _OLD, "X5": _OLD, "X4 Air": _NEW, "X6": _NEW}
+
+
+# --- sampling
+
+def corners(m, x, y):
+    """Bilinear weights and corner values, clamped at the edges (0x59f38b0)"""
+    h, w = m.shape[:2]
+    one = F(1)
+    x, y = np.minimum(x, F(w - 1)), np.minimum(y, F(h - 1))
+    px, py = x > 0, y > 0
+    ix, iy = np.where(px, x, 0).astype(int), np.where(py, y, 0).astype(int)
+    a = np.where(px, (one - x) + ix.astype(F), one).astype(F)
+    b = np.where(py, (one - y) + iy.astype(F), one).astype(F)
+    fx = np.where(px, one - a, F(0))
+    w00, w01 = np.where(py, a * b, a), np.where(py, b - a * b, fx)
+    w10, w11 = a - w00, (fx - b) + w00
+    jx, jy = np.minimum(np.where(px, ix + 1, 1), w - 1), np.minimum(np.where(py, iy + 1, 1), h - 1)
+    return (w00, w01, w10, w11), (m[iy, ix], m[iy, jx], m[jy, ix], m[jy, jx])
+
+
+def sample(m, x, y, valid=False):
+    """valid: zero unless all four corners are inside the lens"""
+    w, c = corners(m, x, y)
+    r = ((c[0] * w[0][..., None] + c[1] * w[1][..., None]) + w[2][..., None] * c[2]) + w[3][..., None] * c[3]
+    if valid:
+        r = np.where(np.all([k[..., 0] >= F(1e-8) for k in c], 0)[..., None], r, F(0))
+    return r.astype(F)
+
+
+def _sample_around(m, x, y):
+    """Transform::slerpFloat: bilinear, wrapping at both edges"""
+    h, w = m.shape[:2]
+
+    def into(v, n):
+        out = (v < 0) | (v >= n)
+        v = v.copy()
+        v[out] = _fmodf(v[out], F(n)) + np.where(v[out] < 0, F(n), F(0))
+        return v.astype(F)
+    x, y, one = into(x, w), into(y, h), F(1)
+    ix, iy = x.astype(int), y.astype(int)
+    jx, jy = (ix + 1) % w, (iy + 1) % h
+    a, b = (one - x) + ix.astype(F), (one - y) + iy.astype(F)
+    w00 = a * b
+    w01, w10, w11 = b - w00, a - w00, ((one - a) - b) + w00
+    e = lambda v: v[..., None]
+    return (((m[iy, ix] * e(w00) + m[iy, jx] * e(w01)) + m[jy, ix] * e(w10)) + m[jy, jx] * e(w11)).astype(F)
+
+
+# --- geometry, the same for every frame
+
+def _yaw(deg):
+    return _turn(np.eye(3, dtype=F), "yaw", F(deg))
+
+
+def _apply(r, x, y, z):
+    return [((r[i, 0] * x + r[i, 1] * y) + r[i, 2] * z).astype(F) for i in range(3)]
+
+
+def strip_to_sphere(right, size=(200, 100)):
+    """Where on the equirect grid each strip pixel is (2584, 2680)"""
+    w, h = size
+    pi2 = F(6.2831855)
+    ang = ((np.arange(ROWS).astype(F) * STEP + LON[0]).astype(float) * np.pi / 180).astype(F)
+    x = ((F(COLS - 1) * F(.5)) - np.arange(COLS).astype(F)) / SCALE
+    s, c = sinf(ang), cosf(ang)
+    x, s = np.meshgrid(-x if right else x, s if right else -s)
+    x, y, z = _apply(_yaw(-180. if right else -0.), x, s, np.repeat(c[:, None], COLS, 1))
+    n = np.sqrt((x * x + y * y) + z * z)
+    lon, lat = atan2f(y / n, x / n), acosf(z / n)
+    u = _fmodf((pi2 + pi2) + (pi2 - lon), pi2) * F(w) / pi2
+    v = ((F(h - 1) * lat).astype(float) / np.pi).astype(F)
+    return np.stack([u, v], -1)
+
+
+def seam_weight(size, blend):
+    """getLeftSphereAlpha: 1 on the left lens's side, a linear ramp `blend` degrees wide across the seam"""
+    x, y, z = alpha.sphere(*size)
+    half = F(blend) * F(.5)
+    r = _yaw(180)[0]
+    lon = np.fmod((atan2f(y, x) * F(180)).astype(float) / np.pi + 360. + 180., 360.).astype(F)
+    d = (x * r[0] + y * r[1]) + z * r[2]
+    ang = ((acosf(-d) * F(180)).astype(float) / np.pi).astype(F)
+    ramp = np.where(F(90) - half < ang, F(1) - (ang - (F(90) - half)) / (half + half), F(1))
+    return np.where((ang >= 0) & (half + F(90) >= ang) & (lon >= 0) & (lon <= 360), ramp, F(0)).astype(F)
+
+
+def sphere_to_strip(weight, size=(200, 100)):
+    """Strip coordinates of the grid points inside the seam (2104), -1 elsewhere"""
+    k = (weight > 0) & (weight < 1)
+    x, y, z = _apply(_yaw(0), *(v[k] for v in alpha.sphere(*size)))
+    n = np.sqrt((x * x + y * y) + z * z)
+    x, y, z = x / n, y / n, z / n
+    h = x * (F(1) / np.sqrt(y * y + z * z))
+    ang = np.fmod((atan2f(-y, z) / _RAD + F(360)).astype(float), 360.).astype(F)
+    ang = np.where(ang >= LON[1] - F(20), ang - F(360), ang)
+    out = np.full((size[1], size[0], 2), F(-1))
+    out[k] = np.stack([F(COLS - 1) * F(.5) - SCALE * h, (ang - LON[0]) / STEP], -1)
+    return out
+
+
+def edge_tables(lenses, camera, maps):
+    """calcPhiRadiusTableV6: per lens (angles, radii in units of the lens width, slopes)"""
+    out = []
+    for i, (l, table) in enumerate(zip(lenses, EDGE[camera])):
+        a = np.array([t[0] for t in table], F)
+        r = np.array([np.sqrt(mask._square_radius(l, i == 0, maps[i][..., :2], deg, around, 1)) for around, deg in table], F)
+        out.append((a, r, (r[1:] - r[:-1]) / (a[1:] - a[:-1])))
+    return out
+
+
+# --- per frame
+
+def lens_strip(m, at, left):
+    """The lens map along the strip. From the first jump away from the middle column outwards it is invalid (filterFisheye2LineMap)."""
+    out = _sample_around(m, at[..., 0], at[..., 1])
+    u, mid = out[..., 0], COLS // 2
+    if left:
+        jump = np.abs(u[:, mid + 1:] - u[:, mid:-1]) > F(.005)
+        out[:, mid + 1:][np.logical_or.accumulate(jump, 1)] = F(-20)
+    else:
+        jump = np.abs(u[:, 1:mid + 2] - u[:, :mid + 1]) > F(.005)
+        out[:, :mid + 1][np.logical_or.accumulate(jump[:, ::-1], 1)[:, ::-1]] = F(-20)
+    return out
+
+
+@numba.njit(cache=True)
+def _trim(m, u, v, ang, cx, cy, a, r, slope, y0, y1, left):
+    """Clear a row from the lens's outer edge inwards while it is past the radius for its angle, and fill holes up to the first valid pixel."""
+    w = m.shape[1]
+    for y in range(y0, y1):
+        for i in range(w):
+            x = w - 1 - i if left else i
+            if v[y, x] <= 0 or u[y, x] > 1 or u[y, x] <= 0 or v[y, x] > 1:
+                continue
+            dx, dy = u[y, x] - cx, v[y, x] - cy
+            lim = np.float32(1)
+            for k in range(len(a) - 1):
+                if ang[y, x] >= a[k] and a[k + 1] > ang[y, x]:
+                    q = (ang[y, x] - a[k]) * slope[k] + r[k]
+                    lim = q * q
+                    break
+            if dx * dx + dy * dy > lim:
+                m[y, x] = 0
+            elif m[y, x]:
+                break
+            else:
+                m[y, x] = 255
+
+
+def valid(line):
+    """Strip pixels inside the lens's picture"""
+    u, v = line[..., 0], line[..., 1]
+    return np.where((v > 1) | (v <= 0) | (u > 1) | (u <= 0), 0, 255).astype(np.uint8)
+
+
+def trim(masks, lines, lenses, tables):
+    """erodeBeltMasksUsingFovTable: apply the usable field of view to the first and last fifth of the strip, in place"""
+    ends = (0, int(F(.2) * F(ROWS))), (int(F(ROWS) * F(.8)), ROWS)
+    for i, (m, line, l, t) in enumerate(zip(masks, lines, lenses, tables)):
+        u, v, full = line[..., 0].copy(), line[..., 1].copy(), F(l.size[0])
+        cx, cy = (F(l.c[0]) if i == 0 else (F(l.c[0]) + full) - full) / full, F(l.c[1]) / full
+        ang = np.zeros(u.shape, F)
+        for a, b in ends:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                ang[a:b] = ((_atanf(np.abs((u[a:b] - cx) / (v[a:b] - cy))) * F(180)).astype(float) / np.pi).astype(F)
+            _trim(m, u, v, ang, cx, cy, *t, a, b, i == 0)
+
+
+def strip_mask(lines, lenses, tables, erode):
+    """calcLineImageMask: where both lenses have a usable picture on the strip"""
+    m = [valid(l) for l in lines]
+    if erode:
+        m = [cv2.erode(a, np.ones((9, 9), np.uint8), borderType=cv2.BORDER_CONSTANT) for a in m]
+    trim(m, lines, lenses, tables)
+    return m[0] & m[1]
+
+
+def picture_strip(luma, line):
+    """The lens's luma along the strip, three times finer both ways, then averaged down. luma: uint8, or uint16 with 10 bits"""
+    h, w = 3 * ROWS, 3 * COLS
+    x, y = np.meshgrid(np.arange(w).astype(F) * (F(COLS) / F(w)), np.arange(h).astype(F) * (F(ROWS) / F(h)))
+    uv = sample(line, x, y)
+    v = sample(luma.astype(F)[..., None], uv[..., 0] * F(luma.shape[1]), uv[..., 1] * F(luma.shape[0]))[..., 0].astype(int)
+    if luma.dtype == np.uint16:                    # getImageNormUchar; the 8 bit reader blanks what is left of or above the picture instead
+        v = np.minimum((v.astype(F) * (F(255) / F(1023)) + F(.5)).astype(int), 255)
+    else:
+        v = np.where((uv > 0).all(-1), v, 0)
+    s = v.reshape(ROWS, 3, COLS, 3).sum((1, 3))
+    return np.rint(s.astype(F) * (F(1) / F(9))).astype(np.uint8)
+
+
+def _half(a):
+    h, w = a.shape
+    return ((a.reshape(h // 2, 2, w // 2, 2).astype(int).sum((1, 3)) + 2) >> 2).astype(np.uint8)
+
+
+def grids(m):
+    """Rectangles whose brightness is compared, one or two (across the ends) per row of the half size strip"""
+    m = cv2.resize(m, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    h, w = m.shape
+    any_ = (m > 0).any(1)
+    first = np.where(any_, (m > 0).argmax(1), w // 2)
+    last = np.where(any_, w - 1 - (m > 0)[:, ::-1].argmax(1), w // 2)
+    out = []
+    for y in range(h):
+        a, b, seg = y - 4, y + 4, []
+        if a < 0:
+            seg.append((a + h, h))
+        elif b > h:
+            seg.append((0, b - h))
+        seg.append((max(a, 0), min(b, h)))
+        r = []
+        for s, e in seg:
+            lo, hi = first[s:e].max(), last[s:e].min()
+            if lo > hi:
+                lo = hi = w // 2
+            x = max(w // 2 - w // 3, lo)
+            r.append((x, s, min(w // 2 + w // 3, hi) - x, e - s))
+        out.append(r)
+    return np.array([r for g in out for r in g], np.int64), np.cumsum([0] + [len(g) for g in out])
+
+
+@numba.njit(cache=True)
+def _middle(hist, n):
+    """Mean of the middle half of the values"""
+    if n == 0:
+        return np.float32(0)
+    lo, hi = int(.25 * n), int(n * .75)
+    cum = got = 0
+    total = np.float32(0)
+    for v in range(256):
+        c = hist[v]
+        cum += c
+        k = 0
+        if hi < cum:
+            if hi >= cum - c:
+                k, got = hi - lo - got, hi - lo
+        elif lo <= cum:
+            k, got = cum - lo - got, cum - lo
+        total = np.float32(total + np.float32(v * k))
+    return np.float32(total / np.float32(hi - lo))
+
+
+@numba.njit(cache=True)
+def _means(img, rects, start):
+    out = np.zeros(len(start) - 1, np.float32)
+    for i in range(len(out)):
+        hist, n = np.zeros(256, np.int64), 0
+        for x, y, w, h in rects[start[i]:start[i + 1]]:
+            if w * h <= 0:
+                continue
+            for r in range(y, y + h):
+                for c in range(x, x + w):
+                    hist[img[r, c]] += 1
+            n += w * h
+        out[i] = _middle(hist, n)
+    return out
+
+
+def balance(left, right, rects, start):
+    """adjustIntensityOfInputImage: brighten the darker lens row by row"""
+    d = _means(_half(left), rects, start) - _means(_half(right), rects, start)
+    dim_left = F(sum(d.tolist(), 0.)) / len(d) <= 0
+    v = -d if dim_left else d
+    h = len(d)
+    f = (np.arange(ROWS) + .5) * .5 - .5
+    i = np.floor(f).astype(int)
+    f = (f - i).astype(F)
+    lo, hi = i < 0, i >= h - 1
+    f[lo | hi] = 0
+    i = np.clip(i, 0, h - 1)
+    j = np.minimum(i + 1, h - 1)
+    up = v[i] + (v[j] - v[i]) * f
+    img = left if dim_left else right
+    img = np.clip(np.rint(img.astype(F) + up[:, None]), 0, 255).astype(np.uint8)
+    return (img, right) if dim_left else (left, img)
+
+
+def smooth(a):
+    """5x5 Gaussian, sigma 0.8, in OpenCV's 8 bit fixed point"""
+    k = (6, 58, 128, 58, 6)
+    p = np.pad(a.astype(np.int32), 2, mode="reflect")
+    t = sum(k[i] * p[:, i:p.shape[1] - 4 + i] for i in range(5))
+    s = sum(k[i] * t[i:t.shape[0] - 4 + i] for i in range(5))
+    return ((s + (1 << 15)) >> 16).astype(np.uint8)
+
+
+def close_ring(flow, width=2.):
+    """blendFlow: the strip covers 400 degrees; make both copies of the rows around -180 / 180 agree. Rows change in place, in order."""
+    flow, a = flow.copy(), F(width)
+    n = len(flow)
+    lo, hi = LON
+    step = (hi - lo) / F(n - 1)
+    start, end = F(-180) - F(F(.5) * a), F(F(.5) * a) - F(180)
+    first = int((start - lo) / step)
+    if first < 0:
+        end = end + F(360)
+        first = int((start + F(360) - lo) / step)
+    for i in range(max(first, 0), min(n, int((end - lo) / step))):
+        deg = F(i) * step + lo
+        other = deg + F(360)
+        if other > hi:
+            other = other - F(360)
+        j = int((other - lo) / step)
+        if 0 <= j < n:
+            t = max(min(np.abs(deg - start) / a, F(1)), F(0))
+            flow[i] = flow[j] = flow[i] * t + flow[j] * (F(1) - t)
+    return flow
+
+
+def shift(base, line, flow, weight, at):
+    """Move the lens map of the grid points in the seam along the flow, further the less this lens counts there"""
+    out, one = base.copy(), F(1)
+    k = (weight > 0) & (weight < 1)
+    p = at[k]
+    q = (one - weight[k])[:, None] * sample(flow, p[:, 0], p[:, 1]) + p
+    h, w = line.shape[:2]
+    v = sample(line, np.minimum(np.maximum(q[:, 0], F(0)), F(w - 1)), np.minimum(np.maximum(q[:, 1], F(0)), F(h - 1)), True)
+    good = (v > F(1e-8)).all(1)
+    y, x = np.nonzero(k)
+    out[y[good], x[good]] = v[good]
+    return out
+
+
+def motion(now, reference):
+    """calcMotion: 255 where a fifth of the 13x21 neighbourhood changed, 1 where only the pixel did, else 0"""
+    d = np.maximum(*(np.abs(a.astype(np.int16) - b) for a, b in zip(now, reference)))
+    m = (d >= 10).astype(np.uint8)
+    h, w = m.shape
+    s = cv2.integral(m)
+    y, x = np.arange(h), np.arange(w)
+    y0, y1, x0, x1 = np.maximum(y - 10, 0), np.minimum(y + 10, h - 1), np.maximum(x - 6, 0), np.minimum(x + 6, w - 1)
+    n = s[y1 + 1][:, x1 + 1] + s[y0 + 1][:, x0 + 1] - s[y1 + 1][:, x0 + 1] - s[y0 + 1][:, x1 + 1]
+    area = ((y1 - y0)[:, None] * (x1 - x0)[None]).astype(F) * F(.2)
+    return np.where(n >= area.astype(int), 255, m).astype(np.uint8)
+
+
+def _follow(reference, now):
+    """Running average, 30% new. cv::addWeighted fuses the first product."""
+    p = reference.astype(np.longdouble) * np.longdouble(F(1) - F(.3)) + (now.astype(F) * F(.3)).astype(np.longdouble)
+    return np.rint(p.astype(F)).astype(np.uint8)
+
+
+class Seam:
+    """The stitch of one clip. Frames must come in order: the flow, the masks and the motion reference carry over."""
+
+    def __init__(self, lenses, camera, maps, size=(200, 100)):
+        """maps: the unstabilised lens maps"""
+        self.balanced = camera in ("X4 Air", "X6")                 # field 1093
+        self.lenses, self.tables = lenses, edge_tables(lenses, camera, maps)
+        self.to_sphere = [strip_to_sphere(right, size) for right in (False, True)]
+        self.weight = seam_weight(size, 16)
+        self.to_strip = sphere_to_strip(self.weight, size)
+        near, far = F(-1.9998900890350342), F(60)
+        self.flows = [fdsflow.Flow((s * far, -s * near), (s * F(-3.9997801780700684), s * near)) for s in (1, -1)]
+        self.rects = self.mask = self.reference = None
+        self.held = [None, None]
+
+    def frame(self, maps, lumas):
+        """The two (h, w, 2) lens maps, left first, with the seam moved to where the pictures agree"""
+        lines = [lens_strip(m, at, i == 0) for i, (m, at) in enumerate(zip(maps, self.to_sphere))]
+        strips = [picture_strip(a, l) for a, l in zip(lumas, lines)]
+        if self.balanced and self.rects is None:
+            self.rects = grids(strip_mask(lines, self.lenses, self.tables, False))
+        if self.balanced:
+            strips = balance(*strips, *self.rects)
+        strips = [smooth(a) for a in strips]
+        if self.mask is None:
+            self.mask = strip_mask(lines, self.lenses, self.tables, True)
+        else:
+            trim([self.mask, self.mask], lines, self.lenses, self.tables)       # the SDK's two masks share one buffer by now
+        moved, passes = None, 3
+        if self.reference is None:
+            self.reference = strips
+        else:
+            moved, passes = motion(strips, self.reference), 1
+            self.reference = [_follow(r, a) for r, a in zip(self.reference, strips)]
+        left, right = strips
+        for _ in range(passes):
+            flows = [f(a, b, self.mask, self.mask, moved, h) for f, a, b, h in zip(self.flows, (right, left), (left, right), self.held)]
+        a, b = self.flows
+        if a.still is not None:
+            a.still = b.still = a.still | b.still                    # mergeSmallDisparityRowsForFDS
+        self.held = flows = [close_ring(f) for f in flows]
+        self.last = dict(lines=lines, strips=strips, flows=flows, moved=moved)      # for the tests
+        return [shift(m, l, f, w, self.to_strip) for m, l, f, w in zip(maps, lines, flows, (self.weight, F(1) - self.weight))]

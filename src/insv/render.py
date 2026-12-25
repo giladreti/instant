@@ -15,11 +15,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import alpha, color, flowstate, lens, mask, mesh, meta
+from . import alpha, color, flowstate, lens, mask, mesh, meta, optflow
 
 F = np.float32
 MAP = 200, 100
 KERNELS = Path(__file__).parent / "kernels"
+STITCH = "template", "optflow"
 BOTTOM = {"X5": 15., "X6": 15.}                # wider seam at the nadir, degrees
 
 
@@ -83,16 +84,18 @@ class Template:
         self.masks = mask.masks(L, clip.camera, self.uv)          # made once, from the unstabilised maps
         self.stabiliser = flowstate.Stabiliser(clip.path, clip.meta, L, clip.size, MAP) if stabilise else None
 
-    def frame(self, n):
+    def geometry(self, n):
+        """(lens maps, view matrix)"""
+        return self.stabiliser.frame(n) if self.stabiliser else (self.uv, np.eye(4))
+
+    def tables(self, uv, rotation):
         """(params, maps)"""
-        if self.stabiliser:
-            uv, rotation = self.stabiliser.frame(n)
-            table = flowstate.merge(*uv)
-        else:
-            uv, rotation = self.uv, np.eye(4)
-            table = lens.merge(*uv, self.src[0])
+        table = flowstate.merge(*uv) if self.stabiliser else lens.merge(*uv, self.src[0])
         weight = alpha.weights(self.lenses, uv, self.masks, MAP, bottom=self.bottom)
         return params(self.size, self.cells, rotation, self.colour, self.box, MAP, self.src), maps(table, weight)
+
+    def frame(self, n):
+        return self.tables(*self.geometry(n))
 
 
 _worker = None
@@ -103,8 +106,20 @@ def _start(*a):
     _worker = Template(*a)
 
 
+def _bytes(tables):
+    return [a.astype("<f4").tobytes() for a in tables]
+
+
 def _tables(n):
-    return [a.astype("<f4").tobytes() for a in _worker.frame(n)]
+    return _bytes(_worker.frame(n))
+
+
+def _geometry(n):
+    return _worker.geometry(n)
+
+
+def _finish(uv, rotation):
+    return _bytes(_worker.tables(uv, rotation))
 
 
 class _Pipe(threading.Thread):
@@ -131,15 +146,46 @@ class _Pipe(threading.Thread):
                 pass
 
 
-def _window(pool, first, count, ahead):
-    """pool.map without computing further ahead of ffmpeg than `ahead` frames"""
+def _ahead(jobs, n):
+    """Results of a generator of futures, in order, keeping up to n of them in flight"""
     waiting = collections.deque()
-    for n in range(first, first + count):
-        waiting.append(pool.submit(_tables, n))
-        if len(waiting) >= ahead:
+    for job in jobs:
+        waiting.append(job)
+        if len(waiting) >= n:
             yield waiting.popleft().result()
     while waiting:
         yield waiting.popleft().result()
+
+
+def _lumas(clip, start, count):
+    """The decoded brightness of both lenses, left first"""
+    w, h = clip.size
+    g = ";".join(f"[0:v:{t}]trim=end_frame={count},format={clip.pix_fmt},extractplanes=y[{n}]" for n, t in (("l", 1), ("r", 0)))
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", *_seek(clip, start), "-i", str(clip.path), "-filter_complex", g + ";[l][r]vstack=shortest=1[o]",
+           "-map", "[o]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray10le" if clip.ten_bit else "gray", "-"]
+    kind = np.dtype("<u2" if clip.ten_bit else "u1")
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+    try:
+        for i in range(count):
+            data = p.stdout.read(2 * w * h * kind.itemsize)
+            if len(data) < 2 * w * h * kind.itemsize:
+                raise ValueError(f"could not decode frame {start + i}")
+            yield np.frombuffer(data, kind).reshape(2, h, w)
+    finally:
+        p.kill()
+        p.wait()
+
+
+def _optflow(pool, clip, start, count, workers):
+    """Tables of an optical flow stitch. Maps and weights are made in parallel, the flow in order in between."""
+    seam = optflow.Seam(_worker.lenses, clip.camera, _worker.uv)
+    geometry = _ahead((pool.submit(_geometry, n) for n in range(start, start + count)), 2 * workers)
+
+    def jobs():
+        for (uv, rotation), luma in zip(geometry, _lumas(clip, start, count)):
+            moved = seam.frame([m[..., :2] for m in uv], luma)
+            yield pool.submit(_finish, [np.dstack([a, m[..., 2]]) for a, m in zip(moved, uv)], rotation)
+    return _ahead(jobs(), workers)
 
 
 def _seek(clip, frame):
@@ -151,21 +197,25 @@ def _raw(path, shape):
     return ["-f", "rawvideo", "-pix_fmt", "grayf32le", "-s", f"{shape[1]}x{shape[0]}", "-r", "25", "-i", str(path)]
 
 
-def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None):
-    """Render `count` frames from frame `start` to `out`, an ffmpeg output such as frames/%05d.png"""
+def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow"):
+    """Render `count` frames from frame `start` to `out`, an ffmpeg output such as frames/%05d.png
+    stitch: template or optflow. The flow carries over between frames and starts afresh at `start`, as in the SDK."""
+    if stitch not in STITCH:
+        raise ValueError(f"stitch must be one of {', '.join(STITCH)}")
+    moving = stabilise or stitch == "optflow"
     w, h = size
     left = clip.frames - start
     count = left if count is None else min(count, left)
     if count < 1:
         raise ValueError(f"the clip has {clip.frames} frames")
     _start(clip, size, stabilise)                                  # workers are forked from here and share it
-    first = _worker.frame(start)
+    first = _worker.frame(start)                                  # for the shapes, and all there is when nothing moves
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
     with tempfile.TemporaryDirectory(prefix="insv-") as d:
         d = Path(d)
         (d / "stitch.cl").write_text(kernels())
         pipes = d / "params", d / "maps"
-        if stabilise:
+        if moving:
             for p in pipes:
                 os.mkfifo(p)
         else:
@@ -186,11 +236,14 @@ def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, wor
         cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path),
                *_raw(pipes[0], first[0].shape), *_raw(pipes[1], first[1].shape),
                "-filter_complex", ";".join(g), "-map", "[out]", "-fps_mode", "passthrough", *options, str(out)]
-        if not stabilise:
+        if not moving:
             subprocess.run(cmd, check=True)
             return
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
-            jobs = _window(pool, start, count, 3 * workers)
+            if stitch == "optflow":
+                jobs = _optflow(pool, clip, start, count, workers)
+            else:
+                jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
             head = next(jobs)                                      # forks the workers before there is a thread
             p = subprocess.Popen(cmd)
             try:
