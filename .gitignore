@@ -1,11 +1,12 @@
-.venv/
+.venv
 __pycache__/
 *.pyc
 *.egg-info/
-.sdk/
-.oracle/
+.sdk
+.oracle
 build/
 dist/
 *.insv
 *.insp
 *.lrv
+.work

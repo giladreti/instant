@@ -4,7 +4,7 @@ Stitches Insta360 clips (`.insv`) into 360 video or pictures, on the command lin
 algorithms of Insta360's MediaSDK 3.2.0, rebuilt step by step in Python with the pixel work in ffmpeg's OpenCL filter,
 and checked against the SDK frame by frame. The SDK is not needed to run it.
 
-[docs/pipeline.md](docs/pipeline.md) describes the SDK's pipeline and says for each step whether ours is exact.
+[docs/sdk](docs/sdk/README.md) describes what the SDK does: an overview that says for each step whether ours is exact, and a file per feature.
 
 ## What matches the SDK
 

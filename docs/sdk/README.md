@@ -1,0 +1,54 @@
+# What the SDK does, step by step
+
+MediaSDK 3.2.0 (linux64), read in IDA and confirmed by running it under gdb and a GL recorder.
+This is the overview; each feature has a file of its own. Steps marked *open* are not analysed yet.
+
+Status: **exact** = every value equal to the SDK's; checked on X4, X4 Air (2 clips), X5 (2 clips) and X6.
+
+Steps 1–11 chained, from the .insv file to the exported PNG through ffmpeg and OpenCL, differ in **0 pixels** on the first two
+frames of each of the six clips, with FlowState and without, and on eight later frames with it (`tests/test_end_to_end.py`, 1024x512).
+
+| # | Step | SDK code | Ours | Status |
+|---|------|----------|------|--------|
+| 1 | Read clip metadata, pick the lens offset, apply the window crop | `ins_video_metadata.cc`, `extra_info.proto` | `meta` | exact (offset string equal) |
+| 2 | Decode both tracks; the left lens is the second track | `FFmpegDecoderImpl` (software HEVC in our runs) | ffmpeg | exact, all planes |
+| 3 | Parse offset string | `Insta360Lens::OffsetParser::Parse` | `lens.parse` | exact (through step 4) |
+| 4 | Lens map: equirect grid to lens texture coordinates | `CalFlowstateMap` -> `FlowstateRender2::FlowMapCpu` -> `OmniProjection<RadtanDistortPro>::Project` | `lens.lens_map` | exact |
+| 5 | Seam weights on the sphere | `TemplateBlenderImpl::getAlpha` -> `getLeftSphereAlpha` | `alpha.seam` | exact |
+| 5a | Seam rotation (IMU to body) from the offset | `getRotationFromIMUToBody` | `alpha.rotation` | exact |
+| 6 | Fisheye masks, one table per camera | `calcFisheyeMaskv` -> `...C9` (X6), `...B2` (X4 Air), `...ONEX5`, `...ONEX4` | `mask.masks` | exact |
+| 7 | Refine the weights with the masks, straighten the bottom rows | `getAlphaIndex`, `RefineAlphaWithFishmask` | `alpha.index_map`, `alpha.refine` | exact |
+| 8 | Merge both lens maps into one texture | `arvrender::MergeUVMap` | `lens.merge` | exact |
+| 9 | Draw: box filter, blend, YUV to RGB | GL program `DynamicStitchDoubleFisheye2TextureStitchProgram_YUV` | `mesh.axis`, `kernels/stitch.cl` | exact given the SDK's textures: 0 differing pixels at 1024x512, 1920x960 and 5760x2880, FlowState on and off |
+| 10 | Colour matrix, box size, mesh size | `GetColorConvertMatrixOfYUV2RGB`, `RenderModelCreator` | `color`, `render.template` | exact for BT.709, 8 and 10 bit |
+| 11a | Gyro samples to orientations | `GyroProcessImpl::inputGyroDataBatchWithBoxGravityFilter` | `gyro.orientation` | exact |
+| 11b | Gyro time of every frame and lens | `FixedExposureRawData`, `GyroTimeConverter::StaticAddDeltaTime` | `gyro.frame_times` | exact |
+| 11c | View direction of a frame: mean of the two lenses' orientations | `averageQuaternions` | `gyro.average` | exact |
+| 11d | Lens maps with rolling shutter correction | `MultiFlowstateSystem::getEquirectangleFlowMap`, `FlowMapCpu` | `flowstate.lens_map` | exact |
+| 11e | The draw call's view matrix | `DynamicStitchDoubleFisheyeStitchObject::UpdateParams` | `flowstate.rotation` | exact |
+| 11f | Direction lock, other stabilisation modes and gyro types | – | – | open |
+| 12 | Optical flow stitch, the SDK's default (`-stitch_type optflow`) | `SeamlessBlenderImpl::getOpFisheye2SphereMap`, `bcv::flow::FDSFlow` | `optflow`, `fdsflow` | exact |
+| 12a | Dynamic and AI stitch, stitch fusion | – | – | open |
+| 13 | Colour plus, denoise, defringe, deflicker, exposure ... definition | – | – | open |
+| 14 | Video export: the picture through YUV, RGB and YUV again, 8 bit 4:2:0 to the encoder | GL programs 36, 39, 33, 42, 45 in our captures | `kernels/export.cl`, `color.to_yuv`, `color.back` | exact up to the encoder's input |
+| 14a | 10 bit export (`-enable_10bit`), the encoder's own settings | – | – | open |
+
+## Deep dives
+
+- [Inputs: metadata, decoding, colour matrix](inputs.md)
+- [Lens map](lens-map.md)
+- [Seam weights, fisheye masks and their refinement (template stitch)](seam-weights.md)
+- [The draw call](draw.md)
+- [FlowState stabilisation](flowstate.md)
+- [Optical flow stitch](optical-flow.md)
+- [Video export](video-export.md)
+
+## Order of calls (template mode)
+
+Once, at the first frame: `StitcherImpl::InitCommon` -> `CreateStaticDewarpMap`; `SureInitBlender` -> `TemplateBlenderImpl::init`
+-> `calcFisheyeMaskv`, `getMapAndAlpha` -> `getAlpha`.
+Per frame, in `StitcherImpl::Process` -> `FlowstateAndBlenderToMap`: `CalFlowstateMap`, `GetTemplateStitchResult` ->
+`RefineAlphaWithFishmask`, then `MergeUVMap`, texture upload and one draw call.
+
+`TemplateBlenderImpl::getMap` also contains an older polynomial lens model (`ins::Dewarp::getMap`). It only runs for
+offsets of version 0 and is **not** used by these clips.
