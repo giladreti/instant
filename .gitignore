@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.sdk/
+.oracle/
+build/
+dist/
+*.insv
+*.insp
+*.lrv
