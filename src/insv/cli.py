@@ -1,10 +1,11 @@
 """insv: stitch Insta360 clips with the MediaSDK's own arithmetic."""
 import argparse
+import signal
 import subprocess
 import sys
 from pathlib import Path
 
-from . import meta, render
+from . import meta, render, web
 
 
 def size(text):
@@ -39,7 +40,9 @@ def video(a):
         raise ValueError(f"the clip has {c.frames} frames")
 
     def progress(n):
-        if sys.stderr.isatty():
+        if a.progress:
+            print("frame", n + 1, file=sys.stderr, flush=True)
+        elif sys.stderr.isatty():
             print(f"\r{n + 1}/{count}", end="", file=sys.stderr, flush=True)
     options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(a.crf)]), "-preset", a.preset]
     if a.codec == "libx265":
@@ -77,8 +80,15 @@ def main(argv=None):
     q.add_argument("--crf", type=int, default=18, help="quality, lower is better; default 18")
     q.add_argument("--bitrate", help="such as 60M, in place of --crf")
     q.add_argument("--preset", default="fast", help="encoder preset, default fast")
+    q.add_argument("--progress", action="store_true", help="print a line for every frame")
     q.set_defaults(run=video)
+    q = s.add_parser("web", help="the web UI, on this computer only")
+    q.add_argument("path", type=Path, nargs="?", default=Path("."), help="a clip or a folder of clips; default: this folder")
+    q.add_argument("--out", type=Path, default=Path("exports"), help="folder for exports, default ./exports")
+    q.add_argument("--port", type=int, default=8360)
+    q.set_defaults(run=lambda a: web.serve(a.path, a.out, a.port))
     a = p.parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))          # so that temporary files go, as after Ctrl-C
     try:
         a.run(a)
     except (ValueError, NotImplementedError, OSError, subprocess.CalledProcessError) as e:

@@ -30,7 +30,8 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 12 | Optical flow stitch, the SDK's default (`-stitch_type optflow`) | `SeamlessBlenderImpl::getOpFisheye2SphereMap`, `bcv::flow::FDSFlow` | `optflow`, `fdsflow` | exact |
 | 12a | Dynamic and AI stitch, stitch fusion | – | – | open |
 | 13 | Colour plus, denoise, defringe, deflicker, exposure ... definition | – | – | open |
-| 14 | RGB to YUV and encoding for video export | – | – | open |
+| 14 | Video export: the picture through YUV, RGB and YUV again, 8 bit 4:2:0 to the encoder | GL programs 36, 39, 33, 42, 45 in our captures | `kernels/export.cl`, `color.to_yuv`, `color.back` | exact up to the encoder's input |
+| 14a | 10 bit export (`-enable_10bit`), the encoder's own settings | – | – | open |
 
 ## Order of calls (template mode)
 
@@ -169,3 +170,18 @@ State carries over from frame to frame, so a frame depends on where the run star
 that were asked for and starts from scratch at the first one. `insv frames --start` does the same.
 
 Two resizes in the SDK go through Intel's IPP, which interpolates as `a + (b - a) * f`; OpenCV's own form differs in the last bit.
+
+## 14. Video export
+
+The SDK does not encode the stitched picture directly. For every frame it draws
+
+1. the stitch, as in step 9, to an 8 bit RGB target (10 bit for 10 bit clips);
+2. luma and chroma of it at the same depth. A chroma sample is made from one pixel, the lower left of its 2x2 block, not from the mean;
+3. that YUV picture back to an 8 bit RGB target, with the chroma interpolated;
+4. luma and chroma again, now 8 bit. The encoder gets these as yuv420p.
+
+Colours are BT.709; the range (full or limited) is the clip's. The 10 bit target rounds as `rt_unorm10` in `kernels/mesa.cl` says.
+
+Differences we keep: in the one export looked at (X6), the SDK writes the last frame twice, 325 frames from 324; we write each
+frame once. It encodes the sound anew, we copy it.
+Its x264 (baseline profile, the clip's own bitrate) is not reproduced: the pictures are the same up to the encoder, the files are not.

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>insv</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#131519;--panel:#1c1f25;--line:#30343d;--text:#e6e8ec;--dim:#9aa1ad;--acc:#4da3ff;--bad:#ff7b7b;--ok:#6fdc8c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,sans-serif}
+#app{display:grid;grid-template-columns:250px minmax(0,1fr) 300px;height:100%}
+nav,aside{background:var(--panel);overflow-y:auto;padding:12px;min-height:0}
+nav{border-right:1px solid var(--line)}aside{border-left:1px solid var(--line)}
+h2{font-size:12px;font-weight:600;color:var(--dim);margin:0 0 8px}h2:not(:first-child){margin-top:20px}
+.clip{display:block;width:100%;text-align:left;background:none;border:1px solid transparent;padding:6px 8px;margin:0 0 2px;overflow-wrap:anywhere}
+.clip small{display:block;color:var(--dim)}
+.clip[aria-current=true]{background:#22324a;border-color:var(--acc)}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+#stage{position:relative;flex:1;min-height:0;background:#000;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}canvas.drag{cursor:grabbing}
+#note{position:absolute;left:12px;bottom:12px;background:rgba(0,0,0,.7);padding:5px 10px;border-radius:5px;max-width:80%}#note:empty{display:none}#note.bad{color:var(--bad)}
+#bar{display:flex;gap:10px;align-items:center;padding:8px 12px;background:var(--panel);border-top:1px solid var(--line);flex-wrap:wrap}
+#seek{flex:1;min-width:120px;accent-color:var(--acc)}
+#time{font-variant-numeric:tabular-nums;color:var(--dim);white-space:nowrap}
+button,select,input[type=number]{font:inherit;color:var(--text);background:#2a2e36;border:1px solid var(--line);border-radius:5px;padding:5px 9px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#go{background:#2563a8;border-color:#2f79cc;width:100%;margin-top:10px}
+.f{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px;align-items:center;margin:0 0 8px}.f>span{color:var(--dim)}.f select,.f input[type=number]{width:100%}
+.f .set{display:flex;gap:6px}.f .set button{white-space:nowrap}
+label.ck{display:flex;gap:8px;align-items:center;margin:0 0 8px}
+dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
+.job{border-top:1px solid var(--line);padding:8px 0}.job b{font-weight:500;overflow-wrap:anywhere;display:block}
+.job progress{width:100%;height:6px;accent-color:var(--acc)}.job div{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--dim)}
+.job .failed{color:var(--bad)}.job .done{color:var(--ok)}.job a{color:var(--acc)}.job p{margin:4px 0 0;color:var(--bad);overflow-wrap:anywhere}
+.dim{color:var(--dim);overflow-wrap:anywhere}
+@media(max-width:900px){#app{grid-template-columns:1fr;height:auto}main{height:70vh;order:-1}nav{max-height:30vh}nav,aside{border:0;border-top:1px solid var(--line)}}
+</style></head>
+<body><div id="app">
+<nav aria-label="Clips"><h2>Clips</h2><div id="clips"></div></nav>
+<main>
+ <div id="stage"><canvas id="c" aria-label="Stitched frame. Drag to look around, scroll to zoom."></canvas><div id="note" role="status"></div></div>
+ <div id="bar">
+  <button id="prev" aria-label="Previous frame">◀</button><button id="next" aria-label="Next frame">▶</button>
+  <input id="seek" type="range" min="0" max="0" value="0" aria-label="Frame"><span id="time"></span>
+  <select id="view" aria-label="View"><option value="sphere">Look around</option><option value="flat">Whole sphere</option></select>
+  <select id="pw" aria-label="Preview size"></select>
+ </div>
+</main>
+<aside>
+ <h2>Clip</h2><dl id="about"></dl>
+ <h2>Stitch</h2>
+ <label class="f"><span>Method</span><select id="stitch"><option value="optflow">Optical flow</option><option value="template">Template</option></select></label>
+ <label class="ck"><input type="checkbox" id="flowstate" checked> FlowState stabilisation</label>
+ <h2>Export</h2>
+ <label class="f"><span>Make</span><select id="kind"><option value="video">Video (MP4)</option><option value="frames">Frames (PNG)</option></select></label>
+ <label class="f"><span>Size</span><select id="width"></select></label>
+ <div class="f"><span id="l1">First frame</span><span class="set"><input type="number" id="start" min="0" aria-labelledby="l1"><button id="here1">Current</button></span></div>
+ <div class="f"><span id="l2">Last frame</span><span class="set"><input type="number" id="end" min="0" aria-labelledby="l2"><button id="here2">Current</button></span></div>
+ <div id="enc">
+  <label class="f"><span>Codec</span><select id="codec"><option value="libx264">H.264</option><option value="libx265">H.265</option></select></label>
+  <label class="f"><span>Quality (CRF)</span><input type="number" id="crf" min="0" max="51" value="18"></label>
+  <label class="f"><span>Encoder speed</span><select id="preset"></select></label>
+ </div>
+ <button id="go" disabled>Export</button>
+ <h2>Exports</h2><div class="dim" id="out"></div><div id="jobs"></div>
+</aside></div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+async function api(path,body){
+ const r=await fetch(path,body?{method:"POST",headers:{"X-Insv":"1"},body:JSON.stringify(body)}:{}),j=await r.json();
+ if(!r.ok)throw new Error(j.error);return j}
+let clip=null,info=null,frame=0;
+const say=(t,bad)=>{$("note").textContent=t;$("note").className=bad?"bad":""};
+
+// viewer
+const cv=$("c"),gl=cv.getContext("webgl"),cam={yaw:0,pitch:0,fov:1.7};let shown=false;
+function shader(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);return o}
+let U={};
+if(gl){
+ const p=gl.createProgram();
+ gl.attachShader(p,shader(gl.VERTEX_SHADER,"attribute vec2 a;varying vec2 v;void main(){v=a;gl_Position=vec4(a,0.,1.);}"));
+ gl.attachShader(p,shader(gl.FRAGMENT_SHADER,`precision highp float;varying vec2 v;uniform sampler2D t;uniform vec2 size;uniform vec3 cam;uniform bool flat_;
+ void main(){
+  float r=size.x/size.y;
+  if(flat_){vec2 q=v*(r>2.?vec2(r/2.,1.):vec2(1.,2./r));if(abs(q.x)>1.||abs(q.y)>1.){gl_FragColor=vec4(0.,0.,0.,1.);return;}gl_FragColor=texture2D(t,vec2(q.x,-q.y)*.5+.5);return;}
+  float k=tan(cam.z*.5);vec3 d=normalize(vec3(v.x*k,v.y*k/r,1.));
+  d=vec3(d.x,d.y*cos(cam.y)+d.z*sin(cam.y),d.z*cos(cam.y)-d.y*sin(cam.y));
+  float lon=atan(d.x,d.z)+cam.x;
+  gl_FragColor=texture2D(t,vec2(fract(lon/6.283185307+.5),.5-asin(clamp(d.y,-1.,1.))/3.141592654));}`));
+ gl.linkProgram(p);gl.useProgram(p);
+ gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+ gl.enableVertexAttribArray(0);gl.bindAttribLocation(p,0,"a");gl.vertexAttribPointer(gl.getAttribLocation(p,"a"),2,gl.FLOAT,false,0,0);
+ for(const n of["size","cam","flat_"])U[n]=gl.getUniformLocation(p,n);
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+ for(const[k,x]of[[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,k,x);
+}else say("This browser has no WebGL, so frames cannot be shown. Exports still work.",true);
+function draw(){
+ if(!gl)return;const s=devicePixelRatio||1,w=Math.round(cv.clientWidth*s),h=Math.round(cv.clientHeight*s);
+ if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+ gl.viewport(0,0,w,h);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);if(!shown)return;
+ gl.uniform2f(U.size,w,h);gl.uniform3f(U.cam,cam.yaw,cam.pitch,cam.fov);gl.uniform1i(U.flat_,$("view").value==="flat");gl.drawArrays(gl.TRIANGLES,0,3)}
+new ResizeObserver(draw).observe(cv);
+let drag=null;
+cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId);cv.classList.add("drag")};
+cv.onpointermove=e=>{if(!drag)return;const k=cam.fov/cv.clientWidth;cam.yaw-=(e.clientX-drag[0])*k;cam.pitch=Math.max(-1.57,Math.min(1.57,cam.pitch+(e.clientY-drag[1])*k));drag=[e.clientX,e.clientY];draw()};
+cv.onpointerup=cv.onpointercancel=()=>{drag=null;cv.classList.remove("drag")};
+cv.addEventListener("wheel",e=>{e.preventDefault();cam.fov=Math.max(.3,Math.min(2.6,cam.fov*Math.exp(e.deltaY*.001)));draw()},{passive:false});
+$("view").onchange=draw;
+
+// frames
+let want=0,timer;
+async function load(){
+ if(clip===null||!gl)return;const me=++want;say("Stitching frame "+frame+" …");
+ const q=new URLSearchParams({n:frame,width:$("pw").value,stitch:$("stitch").value,flowstate:$("flowstate").checked?1:0});
+ try{
+  const r=await fetch(`/api/frame/${clip}?${q}`);
+  if(!r.ok){const j=await r.json();if(me===want&&r.status!==409)say(j.error,true);return}
+  const b=await createImageBitmap(await r.blob());if(me!==want)return;
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,b);shown=true;say("");draw();
+ }catch(e){if(me===want)say("The server does not answer. Is insv web still running?",true)}}
+function clock(n){const[a,b]=info.rate.split("/").map(Number),t=n*(b||1)/a;return Math.floor(t/60)+":"+(t%60).toFixed(2).padStart(5,"0")}
+function go(n,wait=250){if(!info)return;frame=Math.max(0,Math.min(info.frames-1,n));$("seek").value=frame;$("time").textContent=`${clock(frame)}, frame ${frame} of ${info.frames}`;clearTimeout(timer);timer=setTimeout(load,wait)}
+$("seek").oninput=e=>go(+e.target.value);$("prev").onclick=()=>go(frame-1);$("next").onclick=()=>go(frame+1);
+for(const i of["pw","stitch","flowstate"])$(i).addEventListener("change",()=>go(frame,0));
+addEventListener("keydown",e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;const s=e.shiftKey?30:1;if(e.key==="ArrowLeft")go(frame-s);if(e.key==="ArrowRight")go(frame+s)});
+
+async function pick(id){
+ clip=id;info=null;shown=false;want++;draw();$("go").disabled=true;$("about").replaceChildren();
+ for(const b of $("clips").children)b.setAttribute("aria-current",b.dataset.id==id);
+ say("Reading the clip …");
+ let i;try{i=await api("/api/clip/"+id)}catch(e){if(clip===id)say(e.message,true);return}
+ if(clip!==id)return;info=i;
+ const row=(a,b)=>[el("dt",{textContent:a}),el("dd",{textContent:b})],[n,d]=i.rate.split("/").map(Number);
+ $("about").replaceChildren(...row("Camera","Insta360 "+i.camera),...row("Lenses",`2 × ${i.lens[0]}×${i.lens[1]}`),...row("Rate",+(n/(d||1)).toFixed(2)+" fps"),...row("Length",clock(i.frames)),...row("Depth",i.bits+" bit"),...row("Firmware",i.firmware||"unknown"));
+ $("seek").max=$("start").max=$("end").max=i.frames-1;$("start").value=0;$("end").value=i.frames-1;$("go").disabled=false;go(0,0)}
+
+// exports
+$("here1").onclick=()=>{$("start").value=frame};$("here2").onclick=()=>{$("end").value=frame};
+$("kind").onchange=()=>{$("enc").hidden=$("kind").value!=="video"};
+$("go").onclick=async()=>{
+ const start=+$("start").value,count=+$("end").value-start+1;
+ if(count<1)return say("The last frame comes before the first.",true);
+ try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,flowstate:$("flowstate").checked,codec:$("codec").value,crf:+$("crf").value,preset:$("preset").value});say("");jobs()}
+ catch(e){say(e.message,true)}};
+let poll;
+async function jobs(){
+ clearTimeout(poll);let l;try{l=await api("/api/jobs")}catch(e){poll=setTimeout(jobs,5000);return}
+ $("jobs").replaceChildren(...l.reverse().map(j=>{
+  const live=j.state==="waiting"||j.state==="running",right=el("span");
+  if(live)right.append(el("button",{textContent:"Cancel",onclick:async()=>{await api(`/api/jobs/${j.id}/cancel`,{});jobs()}}));
+  else if(j.state==="done"&&j.kind==="video")right.append(el("a",{textContent:"Open",href:"/api/file/"+j.id,target:"_blank"}));
+  const e=el("div",{className:"job"},el("b",{textContent:j.name}));
+  if(j.state==="running")e.append(el("progress",{max:j.count,value:j.done}));
+  e.append(el("div",{},el("span",{className:j.state,textContent:j.state==="running"?`${j.done} of ${j.count} frames`:j.state[0].toUpperCase()+j.state.slice(1)}),right));
+  if(j.error)e.append(el("p",{textContent:j.error}));return e}));
+ if(l.some(j=>j.state==="waiting"||j.state==="running"))poll=setTimeout(jobs,1000)}
+
+(async()=>{
+ let l;try{l=await api("/api/clips")}catch(e){return say("The server does not answer. Is insv web still running?",true)}
+ for(const w of l.sizes){$("width").append(new Option(`${w} × ${w/2}`,w,w===5760,w===5760));if(w>1024&&w<=5760)$("pw").append(new Option(w+" px",w,w===1920,w===1920))}
+ for(const p of l.presets)$("preset").append(new Option(p,p,p==="fast",p==="fast"));
+ $("out").textContent="Saved in "+l.out;
+ $("clips").replaceChildren(...l.clips.map(c=>{const b=el("button",{className:"clip",onclick:()=>pick(c.id)},c.name,el("small",{textContent:`${c.folder}, ${c.mb} MB`}));b.dataset.id=c.id;return b}));
+ jobs();pick(l.clips[0].id)})();
+</script></body></html>

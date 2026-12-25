@@ -62,3 +62,18 @@ def test_unpack(k):
         y, u, v = (c.tex(i, s) for s in ("samplerImage", "samplerImage_sub0", "samplerImage_sub1"))
         yuv = image(np.vstack([y, np.hstack([u, v])]), "gray16" if ten else "gray8"); h, w = y.shape
         assert (run(P.unpack, (w, h), "rgba8", yuv, yuv)[..., :3] != c.out(i)[::-1, :, :3]).sum() == 0, i
+
+ENCODER = sorted(d.name for d in (ROOT / ".oracle/gdb/encof").glob("*") if (d / "frames.txt").exists())
+
+@pytest.mark.parametrize("k", ENCODER)
+def test_encoder_input(k, tmp_path):
+    """The whole export, with optical flow, against the pictures the SDK handed to its encoder"""
+    import re
+    from insv import render
+    d = ROOT / ".oracle/gdb/encof" / k
+    clip = Path(re.search(r"file: (.*?\.insv) video stream", (d / "gdb.log").read_text(errors="replace"))[1])
+    if not clip.exists(): pytest.skip("clip not on this machine")
+    n = len((d / "frames.txt").read_text().splitlines())
+    render.video(render.Clip.open(clip), (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo"], True, 2, audio=False)
+    ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(n, -1)
+    for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i

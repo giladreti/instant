@@ -1,0 +1,54 @@
+"""The web server, without rendering"""
+import http.client
+import json
+import threading
+import time
+from pathlib import Path
+import pytest
+from insv import render, web
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    (tmp_path / "a.insv").write_bytes(b"x")
+    clip = render.Clip(tmp_path / "a.insv", {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100)
+    monkeypatch.setattr(render.Clip, "open", classmethod(lambda cls, p: clip))
+    # stands in for `insv video`: reports frames and writes the file, or waits for ever when asked for frame 7
+    monkeypatch.setattr(web, "_spawn", lambda args: web.subprocess.Popen(
+        ["sh", "-c", '[ "$2" = 7 ] && sleep 60; echo frame 3 >&2; printf 0123456789 > "$1"', "sh", args[2], args[args.index("--start") + 1]],
+        stderr=web.subprocess.PIPE, text=True, start_new_session=True))
+    s, app = web.server(tmp_path, tmp_path / "out", 0)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    def ask(method, path, body=None, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", s.server_address[1], timeout=10)
+        c.request(method, path, json.dumps(body) if body is not None else None, headers); r = c.getresponse(); data = r.read(); c.close()
+        return r.status, data
+    yield ask
+    s.shutdown(); s.server_close(); app.close()
+
+def wait(ask, state):
+    for _ in range(100):
+        j = json.loads(ask("GET", "/api/jobs")[1])[-1]
+        if j["state"] == state: return j
+        time.sleep(.05)
+    raise AssertionError(j)
+
+def test_only_this_page(site):
+    assert site("GET", "/api/clips", Host="evil.example")[0] == 403
+    assert site("POST", "/api/jobs", {"clip": 0})[0] == 403
+    assert site("GET", "/api/clip/1")[0] == 404
+    assert site("GET", "/api/clip/-1")[0] == 404
+    assert site("GET", "/../pyproject.toml")[0] == 404
+
+@pytest.mark.parametrize("bad", [{"clip": 5}, {"clip": 0, "start": 100}, {"clip": 0, "count": 101}, {"clip": 0, "width": 123}, {"clip": 0, "stitch": "--x"}, {"clip": 0, "crf": "1"}, []])
+def test_bad_exports(site, bad): assert site("POST", "/api/jobs", bad, **{"X-Insv": "1"})[0] == 400
+
+def test_export(site):
+    assert site("POST", "/api/jobs", {"clip": 0, "start": 1, "count": 9}, **{"X-Insv": "1"})[0] == 200
+    j = wait(site, "done"); assert j["done"] == 9
+    assert site("GET", "/api/file/1") == (200, b"0123456789")
+    assert site("GET", "/api/file/1", Range="bytes=2-4") == (206, b"234")
+
+def test_cancel(site):
+    site("POST", "/api/jobs", {"clip": 0, "start": 7}, **{"X-Insv": "1"}); wait(site, "running")
+    assert site("POST", "/api/jobs/1/cancel", {}, **{"X-Insv": "1"})[0] == 200
+    wait(site, "cancelled")
