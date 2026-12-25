@@ -116,3 +116,67 @@ def refine(alphas, maps, masks, index):
         if y > h * .8:
             _straighten(out[y])
     return out
+
+
+# Lens types whose rotation is built from the image's own axes; the others swap the two axes.
+_UPRIGHT = {71, 77} | {76 + b for b in range(56) if 0x801EA0C0000D0D >> b & 1} | {140 + b for b in range(60) if 0xD20000000010787 >> b & 1}
+
+
+def _turn(m, axis, deg):
+    """ins::Transform::rotPitch, rotYaw and rotRoll: m = m * R in float32"""
+    a = F(np.fmod(F(deg), F(360))) * F(0.017453292)
+    s, c = sinf(a), cosf(a)
+    r = {"pitch": [[c, 0, s], [0, 1, 0], [-s, 0, c]], "yaw": [[c, -s, 0], [s, c, 0], [0, 0, 1]], "roll": [[1, 0, 0], [0, c, -s], [0, s, c]]}[axis]
+    r = np.array(r, F)
+    return (m[:, :1] * r[:1] + m[:, 1:2] * r[1:2]) + m[:, 2:] * r[2:]
+
+
+def _inv(m):
+    """cv::invert of a 3x3 float matrix: closed form in double"""
+    m = m.astype(float)
+    c = lambda a, b, e, f: m[a] * m[b] - m[e] * m[f]
+    det = m[0, 0] * c((1, 1), (2, 2), (1, 2), (2, 1)) - m[0, 1] * c((1, 0), (2, 2), (1, 2), (2, 0)) + m[0, 2] * c((1, 0), (2, 1), (1, 1), (2, 0))
+    d = 1. / det
+    return np.array([[c((1, 1), (2, 2), (1, 2), (2, 1)) * d, c((0, 2), (2, 1), (0, 1), (2, 2)) * d, c((0, 1), (1, 2), (0, 2), (1, 1)) * d],
+                     [c((1, 2), (2, 0), (1, 0), (2, 2)) * d, c((0, 0), (2, 2), (0, 2), (2, 0)) * d, c((0, 2), (1, 0), (0, 0), (1, 2)) * d],
+                     [c((1, 0), (2, 1), (1, 1), (2, 0)) * d, c((0, 1), (2, 0), (0, 0), (2, 1)) * d, c((0, 0), (1, 1), (0, 1), (1, 0)) * d]]).astype(F)
+
+
+def _unit(v):
+    n = np.sqrt((v.astype(float) ** 2).sum())
+    return v * F(1. / n)
+
+
+def rotation(lenses):
+    """getRotationFromIMUToBody: the plane of the seam, midway between the two lenses' own planes"""
+    m = []
+    for i, l in enumerate(lenses):
+        yaw, pitch, roll = l.euler
+        r = _turn(_turn(_turn(np.eye(3, dtype=F), "pitch", F(F(pitch) + F(90))), "yaw", yaw), "roll", roll)
+        m.append(_inv(_turn(r, "yaw", 180) if i == 0 else r))
+    ax = [_unit(k[:, 2]) for k in m]
+    if 1. - abs(float(ax[0].astype(float) @ ax[1].astype(float))) >= F(0.0001):
+        raise NotImplementedError("lenses more than 0.8 degrees out of line")
+    if lenses[0].type in _UPRIGHT:
+        z, y = _unit(-m[0][:, 1]), _unit(-m[0][:, 0])
+    else:
+        z, y = _unit(-m[0][:, 0]), _unit(m[0][:, 1])
+    x = _unit(np.array([y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]], F))
+    return _inv(np.stack([x, y, z], 1))
+
+
+def index_map(alphas):
+    """getAlphaIndex: bit i set where lens i has weight"""
+    return sum(((a > 0).astype(np.uint8) << i for i, a in enumerate(alphas)), np.zeros(alphas[0].shape, np.uint8))
+
+
+def weights(lenses, maps, masks, size=(200, 100), blend=6., bottom=0.):
+    """The left lens's weight texture. blend: band width in degrees, bottom: width near the nadir when positive."""
+    if bottom > 0:
+        wide = max(blend, bottom) / 2
+        widths = (1.1, blend / 2), (-0.9063077569007874, blend / 2), (-0.9848077297210693, wide), (-1.1, wide)
+    else:
+        widths = (1.1, blend / 2), (-1.1, blend / 2)
+    a = seam(size, rotation(lenses), widths)
+    a = a, 1 - a
+    return refine(a, maps, masks, index_map(a))

@@ -3,13 +3,13 @@ name = "insv"
 version = "0.1.0"
 description = "Insta360 stitcher (CLI and web UI) that reproduces the MediaSDK pipeline step by step with ffmpeg and OpenCL"
 requires-python = ">=3.12"
-dependencies = ["numpy>=2"]
+dependencies = ["numpy>=2", "opencv-python-headless"]
 
 [project.scripts]
 insv = "insv.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "pillow", "pyopencl", "capstone", "opencv-python-headless", "scipy"]
+dev = ["pytest", "pillow", "pyopencl", "capstone", "scipy"]
 
 [build-system]
 requires = ["hatchling"]
