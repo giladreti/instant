@@ -1,9 +1,10 @@
 /* The SDK's double-fisheye stitch, operation for operation
  * (its program DynamicStitchDoubleFisheye2TextureStitchProgram_YUV). */
 constant sampler_t LIN = CLK_NORMALIZED_COORDS_TRUE | CLK_ADDRESS_CLAMP_TO_EDGE | CLK_FILTER_LINEAR;
+constant sampler_t PIX = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_CLAMP_TO_EDGE | CLK_FILTER_NEAREST;
 
 /* Direction of an output pixel in the lens maps: equirect -> sphere -> rotated -> equirect. */
-float2 map_plane_uv(float2 uv, constant float *m) {
+float2 map_plane_uv(float2 uv, const float *m) {
   float th = 6.283185482025146484375f * uv.x, ph = PI_F * (1.0f - uv.y);
   float sp = native_sin(ph), cp = native_cos(ph);
   float px = -sp * native_sin(th), pz = sp * native_cos(th);
@@ -17,27 +18,34 @@ float2 map_plane_uv(float2 uv, constant float *m) {
   return clamp((float2)(0.15915493667125701904296875f * t, phi * 0.3183098733425140380859375f), 0.0f, 1.0f);
 }
 
-typedef struct { int4 at; float2 w; } Tap;   /* four texel offsets and the weights */
-
-/* tex2DBiLinear: bilinear between texel centres; x wraps, y is held at the edge. */
+/* tex2DBiLinear: bilinear between texel centres; x wraps, y is held at the edge. Four texels and the weights. */
+typedef struct { int2 a, b, c, d; float2 w; } Tap;
 Tap tap(float2 c, int2 sz) {
   float2 p = c * convert_float2(sz), f = p - floor(p), i = floor(p);
   int2 lo = convert_int2(i) - convert_int2(select((int2)(0), (int2)(1), f < 0.5f));
   float2 w = f + select((float2)(-0.5f), (float2)(0.5f), f < 0.5f);
   int x0 = (lo.x % sz.x + sz.x) % sz.x, x1 = ((lo.x + 1) % sz.x + sz.x) % sz.x;
   int y0 = clamp(lo.y, 0, sz.y - 1), y1 = clamp(lo.y + 1, 0, sz.y - 1);
-  Tap t = {(int4)(y0 * sz.x + x0, y0 * sz.x + x1, y1 * sz.x + x0, y1 * sz.x + x1), w};
+  Tap t = {(int2)(x0, y0), (int2)(x1, y0), (int2)(x0, y1), (int2)(x1, y1), w};
   return t;
 }
-#define LERP(T, NAME)                                                              \
-  T NAME(global const T *m, Tap t) {                                               \
-    T a = m[t.at.x], b = m[t.at.z];                                                \
-    a = fma((T)(t.w.x), m[t.at.y] - a, a);                                         \
-    b = fma((T)(t.w.x), m[t.at.w] - b, b);                                         \
-    return fma((T)(t.w.y), b - a, a);                                              \
-  }
-LERP(float4, lerp4)
-LERP(float, lerp1)
+/* The value at `at` in four planes of height h stacked in one float image. */
+float4 stack4(read_only image2d_t m, int2 at, int h) {
+  return (float4)(read_imagef(m, PIX, at).x, read_imagef(m, PIX, at + (int2)(0, h)).x,
+                  read_imagef(m, PIX, at + (int2)(0, 2 * h)).x, read_imagef(m, PIX, at + (int2)(0, 3 * h)).x);
+}
+float4 lerp4(read_only image2d_t m, Tap t, int h) {
+  float4 a = stack4(m, t.a, h), b = stack4(m, t.c, h);
+  a = fma((float4)(t.w.x), stack4(m, t.b, h) - a, a);
+  b = fma((float4)(t.w.x), stack4(m, t.d, h) - b, b);
+  return fma((float4)(t.w.y), b - a, a);
+}
+float lerp1(read_only image2d_t m, Tap t, int2 at) {
+  float a = read_imagef(m, PIX, t.a + at).x, b = read_imagef(m, PIX, t.c + at).x;
+  a = fma(t.w.x, read_imagef(m, PIX, t.b + at).x - a, a);
+  b = fma(t.w.x, read_imagef(m, PIX, t.d + at).x - b, b);
+  return fma(t.w.y, b - a, a);
+}
 
 /* boxSampling: the mean over a box of source pixels, taken two pixels at a time with the
  * hardware's bilinear filter. */
@@ -65,7 +73,7 @@ float box(read_only image2d_t im, float2 c, float2 size, float2 bs) {
 
 /* cm: the SDK's colour matrix (column major), then the chroma offset.  `gain` and `fuse` are the
  * colour-adjust and image-fusion values, 1 when those are off; (v + 1) * fuse - 1 still rounds. */
-float3 yuv2rgb(constant float *cm, float y, float u, float v, float3 gain, float3 fuse) {
+float3 yuv2rgb(const float *cm, float y, float u, float v, float3 gain, float3 fuse) {
   u -= cm[16]; v -= cm[16];
   float3 c;
   c.x = fma(cm[8], v, fma(cm[0], y, fma(cm[4], u, cm[12])));
@@ -75,18 +83,23 @@ float3 yuv2rgb(constant float *cm, float y, float u, float v, float3 gain, float
   return clamp(fma(c, fuse, (float3)(-1.0f)), 0.0f, 1.0f);
 }
 
-float3 stitch_pixel(int2 p, int2 out, int2 mesh, int2 msz, float2 src, float2 bs,
-                    constant float *rot, constant float *cm,
-                    global const float4 *uvmap, global const float *amap,
+/* Mesh coordinates of a pixel from the two tables of mesh.axis: the quad's upper left triangle
+ * reckons x from the low vertex and y from the high one, the lower right triangle the reverse.
+ * Distances are multiples of 1/512 and widths of 1/256, so the comparison is exact. */
+float2 mesh_uv(float4 x, float4 y) {
+  bool upper = (long)(y.z * 512.0f) * (long)(x.w * 256.0f) > (long)(x.z * 512.0f) * (long)(y.w * 256.0f);
+  return upper ? (float2)(x.x, y.y) : (float2)(x.y, y.x);
+}
+
+float3 stitch_pixel(float2 o, int2 msz, float2 src, float2 bs, const float *rot, const float *cm, read_only image2d_t maps,
                     read_only image2d_t ly, read_only image2d_t lu, read_only image2d_t lv,
                     read_only image2d_t ry, read_only image2d_t ru, read_only image2d_t rv) {
-  float2 o = (float2)(mesh_coord(p.x, out.x, mesh.x), mesh_coord(p.y, out.y, mesh.y));
   float2 uv = map_plane_uv(o, rot);
   uv.y = fma(uv.y, (float)msz.y - 1.0f, 0.5f) * native_recip((float)msz.y);
   uv.x = fma(0.5f, native_recip((float)msz.x), uv.x);
   Tap t = tap(uv, msz);
-  float4 f = lerp4(uvmap, t);
-  float alpha = lerp1(amap, t);
+  float4 f = lerp4(maps, t, msz.y);
+  float alpha = lerp1(maps, t, (int2)(0, 4 * msz.y));
   float2 cl = (float2)(f.x * 2.0f, f.y), cr = (float2)((f.z - 0.5f) * 2.0f, f.w);
   float3 one = (float3)(1.0f);
   float3 a = yuv2rgb(cm, box(ly, cl, src, bs), box(lu, cl, src * 0.5f, bs), box(lv, cl, src * 0.5f, bs), one, one);
@@ -94,4 +107,21 @@ float3 stitch_pixel(int2 p, int2 out, int2 mesh, int2 msz, float2 src, float2 bs
   float la = alpha, ra = 1.0f - alpha;
   if (fmax(la, ra) > 0.0f) alpha = la * native_recip(la + ra);
   return fma((float3)(alpha), a - b, b);
+}
+
+/* The filter kernel, as ffmpeg's program_opencl calls it.
+ *   main    only gives the output its format (rgba)
+ *   params  float: rows 0-3 the mesh table of x, 4-7 that of y, row 8 the numbers: rotation (16), colour matrix (16),
+ *           chroma offset, box width and height, map width and height, source width and height
+ *   maps    float: five planes one below the other: the lens map's left u, v and right u, v, the left lens's weight */
+kernel void stitch(write_only image2d_t dst, unsigned int frame, read_only image2d_t main, read_only image2d_t params, read_only image2d_t maps,
+                   read_only image2d_t ly, read_only image2d_t lu, read_only image2d_t lv,
+                   read_only image2d_t ry, read_only image2d_t ru, read_only image2d_t rv) {
+  int2 p = (int2)(get_global_id(0), get_global_id(1));
+  float n[39];
+  for (int i = 0; i < 39; i++) n[i] = read_imagef(params, PIX, (int2)(i, 8)).x;
+  float2 o = mesh_uv(stack4(params, (int2)(p.x, 0), 1), stack4(params, (int2)(p.y, 4), 1));
+  float3 v = stitch_pixel(o, convert_int2(vload2(0, n + 35)), vload2(0, n + 37), vload2(0, n + 33), n, n + 16, maps, ly, lu, lv, ry, ru, rv);
+  /* the first row of the SDK's framebuffer is the bottom row of its image */
+  write_imagef(dst, (int2)(p.x, get_global_size(1) - 1 - p.y), (float4)(rt_unorm8(v) / 255.0f, 1.0f));
 }

@@ -2,8 +2,8 @@
 import json
 from pathlib import Path
 import numpy as np, pyopencl as cl
+from insv.render import kernels, maps, params
 ROOT = Path(__file__).resolve().parent.parent
-K = ROOT / "src/insv/kernels"
 ctx = cl.Context(cl.get_platforms()[0].get_devices()); q = cl.CommandQueue(ctx)
 mf = cl.mem_flags
 
@@ -31,24 +31,18 @@ def img(a):
 def buf(a): return cl.Buffer(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=np.ascontiguousarray(a))
 def build(src, opts=()): return cl.Program(ctx, src).build(options=list(opts))
 
-STITCH = """
-kernel void run(global uchar4 *dst, int2 out, int2 mesh, int2 msz, float2 src, float2 bs, constant float *rot, constant float *cm,
-  global const float4 *uvm, global const float *am, read_only image2d_t a, read_only image2d_t b, read_only image2d_t c,
-  read_only image2d_t d, read_only image2d_t e, read_only image2d_t f) {
-  int2 p = (int2)(get_global_id(0), get_global_id(1));
-  float3 v = stitch_pixel(p, out, mesh, msz, src, bs, rot, cm, uvm, am, a, b, c, d, e, f);
-  dst[p.y * out.x + p.x] = (uchar4)(convert_uchar3(rt_unorm8(v)), 255);
-}"""
-def stitch(cap, i, opts=()):
-    prg = build((K / "mesa.cl").read_text() + (K / "stitch.cl").read_text() + STITCH, opts)
+def fimg(a): return cl.Image(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, cl.ImageFormat(cl.channel_order.R, cl.channel_type.FLOAT), shape=a.shape[1::-1], hostbuf=np.ascontiguousarray(a, np.float32))
+_prg = []
+def stitch(cap, i):
+    """The draw step on the inputs the SDK had"""
+    if not _prg: _prg.append(build(kernels()))
     r = cap.r[i]; w, h = r["out"]["dim"]; tf = cap.uni(i, "TexFormatParam"); fs = cap.uni(i, "FSParam")
-    cm = np.concatenate([tf[16:32], tf[32:33]]); mw, mh = fs[16:18].astype(int)
-    out = cl.Buffer(ctx, mf.WRITE_ONLY, w * h * 4)
     n = r["count"] // 6; st = int(round((n / 2) ** .5))
-    prg.run(q, (w, h), None, out, np.array([w, h], np.int32), np.array([2 * st, st], np.int32), np.array([mw, mh], np.int32), tf[36:38], tf[34:36],
-            buf(fs[:16]), buf(cm), buf(cap.tex(i, "leftUVLookupMap")), buf(cap.tex(i, "leftAlphaLookupMap")),
-            *[img(cap.tex(i, s)) for s in ("samplerImage", "samplerImage_sub0", "samplerImage_sub1", "samplerImageRight", "samplerImageRight_sub0", "samplerImageRight_sub1")])
-    a = np.empty((h, w, 4), np.uint8); cl.enqueue_copy(q, a, out); return a
+    par = params((w, h), (2 * st, st), fs[:16], tf[16:33], tf[34:36], fs[16:18], tf[36:38])
+    out = cl.Image(ctx, mf.WRITE_ONLY, cl.ImageFormat(cl.channel_order.RGBA, cl.channel_type.UNORM_INT8), shape=(w, h))
+    Y = [img(cap.tex(i, s)) for s in ("samplerImage", "samplerImage_sub0", "samplerImage_sub1", "samplerImageRight", "samplerImageRight_sub0", "samplerImageRight_sub1")]
+    p = fimg(par); _prg[0].stitch(q, (w, h), None, out, np.uint32(i), Y[0], p, fimg(maps(cap.tex(i, "leftUVLookupMap"), cap.tex(i, "leftAlphaLookupMap"))), *Y)
+    a = np.empty((h, w, 4), np.uint8); cl.enqueue_copy(q, a, out, origin=(0, 0), region=(w, h)); return a[::-1]
 def report(name, a, b):
     d = np.abs(a.astype(int) - b.astype(int))[..., :3]
     print(f"{name}: max {d.max()}  differing {100 * (d.max(-1) > 0).mean():.4f}%  >1 {(d.max(-1) > 1).sum()} px")

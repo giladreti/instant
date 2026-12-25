@@ -36,6 +36,21 @@ class Lens:
         return replace(self, f=(self.f[0] * s[0], self.f[1] * s[1]), c=(self.c[0] * s[0], self.c[1] * s[1]), size=(w, h))
 
 
+def crop(offset, src, dst):
+    """The offset string of a version 6 lens after the camera cropped its `src` (w, h) image to `dst` around the centre"""
+    p = offset.strip().split("_")
+    n = int(p[0])
+    step = (len(p) - 2) // n
+    num = lambda v: f"{v:.3f}"
+    for i in range(n):
+        o = 1 + i * step
+        cx, cy = float(p[o + 3]), float(p[o + 4])
+        p[o + 3] = num(cx - i * src[0] - (src[0] - dst[0]) / 2 + i * dst[0])
+        p[o + 4] = num(cy - (src[1] - dst[1]) / 2)
+        p[o + step - 3], p[o + step - 2] = str(n * dst[0]), str(dst[1])
+    return "_".join(p)
+
+
 def parse(offset):
     """A version 6 lens offset string to its lenses."""
     p = offset.strip().split("_")

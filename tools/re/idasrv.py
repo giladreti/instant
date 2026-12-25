@@ -1,10 +1,10 @@
 """Decompiler service: keeps the SDK library open in headless IDA and answers on a unix socket.
-Start:  python3 tools/re/idasrv.py &      Ask: tools/re/ida.sh [-l] [-a] REGEX|0xADDR ...
-Auto-analysis stays off; function bounds come from .eh_frame."""
+Start:  .sdk/idavenv/bin/python tools/re/idasrv.py &      Ask: tools/re/ida.sh [-l] [-a] REGEX|0xADDR ...
+-e CODE runs python in the server, with `db` the ida_domain Database. Auto-analysis stays off; function bounds come from .eh_frame."""
 import sys, re, os, socket, struct, json, traceback
-sys.path.insert(0, "/home/gilad/ida-pro-9.5/idalib/python")
-import idapro
-idapro.open_database(".sdk/ida/libMediaSDK.so.i64", False)
+from ida_domain import Database
+from ida_domain.database import IdaCommandOptions
+db = Database.open(".sdk/ida/libMediaSDK.so.i64", IdaCommandOptions(auto_analysis=False), save_on_close=False)
 import ida_hexrays, idautils, ida_funcs, idc, ida_auto, ida_bytes, ida_segment, ida_ua, idaapi, ida_nalt
 ida_auto.enable_auto(False)
 ida_hexrays.init_hexrays_plugin()
@@ -88,9 +88,9 @@ while True:
         if q and q[0] == "-e":      # evaluate python in the server
             import io, contextlib
             b = io.StringIO()
-            with contextlib.redirect_stdout(b): exec(q[1], globals())
+            with contextlib.redirect_stdout(b): exec(q[1], dict(globals()))
             c.sendall(b.getvalue().encode()); continue
         c.sendall(answer(q).encode())
     except Exception: c.sendall(traceback.format_exc().encode())
     finally: c.close()
-idapro.close_database(False)
+db.close()

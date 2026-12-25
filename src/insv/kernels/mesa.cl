@@ -1,4 +1,4 @@
-/* GLSL built-ins as Mesa lowers them, and the interpolation of the SDK's mesh.
+/* GLSL built-ins as Mesa lowers them.
  *
  * The SDK renders with GLSL.  acos() and atan() there are polynomials, not the correctly rounded
  * OpenCL built-ins, and the difference (up to 1e-4 rad) moves pixels.  sin() and cos() are the
@@ -32,21 +32,6 @@ float gl_atan2(float y, float x) {
   float arc = fabs(fma(r, p, low ? 0.0f : -PI_2_F));
   arc = fma(flip ? 1.0f : 0.0f, PI_2_F, arc);
   return fmin(y, rt) < 0.0f ? -arc : arc;
-}
-
-/* The mesh coordinate at a pixel centre.  The SDK draws a grid of `cells` quads over `size`
- * pixels; the rasteriser snaps each vertex to 1/256 pixel and the coordinate runs linearly
- * between the snapped vertices, so it is not exactly (p + 0.5) / size. */
-float mesh_coord(int p, int size, int cells) {
-  float x = (float)p + 0.5f, step = (float)size / (float)cells;
-  int i = clamp((int)(x / step), 0, cells - 1);
-#define SNAP(k) (rint((float)(k) * step * 256.0f) / 256.0f)
-  if (x < SNAP(i) && i > 0) i--;
-  else if (x >= SNAP(i + 1) && i < cells - 1) i++;
-  float a = SNAP(i), b = SNAP(i + 1);
-#undef SNAP
-  float u0 = (float)i / (float)cells, u1 = (float)(i + 1) / (float)cells;
-  return fma((x - a) / (b - a), u1 - u0, u0);
 }
 
 /* What the GPU stores for a float written to an 8-bit render target.  The blender first drops the

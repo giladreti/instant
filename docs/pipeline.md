@@ -3,12 +3,15 @@
 MediaSDK 3.2.0 (linux64), read in IDA and confirmed by running it under gdb and a GL recorder.
 Scope so far: **template stitch, FlowState off, 200x100 lookup maps**. Sections marked *open* are not analysed yet.
 
-Status: **exact** = every value equal to the SDK's; checked on X4, X4 Air (2 clips), X5 (2 clips) and X6; **±1** = 8-bit result with the stated number of pixels off by one.
+Status: **exact** = every value equal to the SDK's; checked on X4, X4 Air (2 clips), X5 (2 clips) and X6.
+
+Steps 1–10 chained, from the .insv file to the exported PNG through ffmpeg and OpenCL, differ in **0 pixels** on two frames of
+each of the six clips (`tests/test_end_to_end.py`, 1024x512).
 
 | # | Step | SDK code | Ours | Status |
 |---|------|----------|------|--------|
-| 1 | Read clip metadata, pick the lens offset (V6 if present) | `ins_video_metadata.cc` | – | open |
-| 2 | Decode both tracks | `FFmpegDecoderImpl` (software HEVC in our runs) | – | open |
+| 1 | Read clip metadata, pick the lens offset, apply the window crop | `ins_video_metadata.cc`, `extra_info.proto` | `meta` | exact (offset string equal) |
+| 2 | Decode both tracks; the left lens is the second track | `FFmpegDecoderImpl` (software HEVC in our runs) | ffmpeg | exact, all planes |
 | 3 | Parse offset string | `Insta360Lens::OffsetParser::Parse` | `lens.parse` | exact (through step 4) |
 | 4 | Lens map: equirect grid to lens texture coordinates | `CalFlowstateMap` -> `FlowstateRender2::FlowMapCpu` -> `OmniProjection<RadtanDistortPro>::Project` | `lens.lens_map` | exact |
 | 5 | Seam weights on the sphere | `TemplateBlenderImpl::getAlpha` -> `getLeftSphereAlpha` | `alpha.seam` | exact |
@@ -16,8 +19,8 @@ Status: **exact** = every value equal to the SDK's; checked on X4, X4 Air (2 cli
 | 6 | Fisheye masks, one table per camera | `calcFisheyeMaskv` -> `...C9` (X6), `...B2` (X4 Air), `...ONEX5`, `...ONEX4` | `mask.masks` | exact |
 | 7 | Refine the weights with the masks, straighten the bottom rows | `getAlphaIndex`, `RefineAlphaWithFishmask` | `alpha.index_map`, `alpha.refine` | exact |
 | 8 | Merge both lens maps into one texture | `arvrender::MergeUVMap` | `lens.merge` | exact |
-| 9 | Draw: box filter, blend, YUV to RGB | GL program `DynamicStitchDoubleFisheye2TextureStitchProgram_YUV` | `kernels/stitch.cl` | ±1 on 1–5 of 524,288 px, given the SDK's inputs |
-| 10 | Colour matrix, box size, mesh size | – | – | open |
+| 9 | Draw: box filter, blend, YUV to RGB | GL program `DynamicStitchDoubleFisheye2TextureStitchProgram_YUV` | `mesh.axis`, `kernels/stitch.cl` | exact given the SDK's textures: 0 differing pixels at 1024x512, 1920x960 and 5760x2880, FlowState on and off |
+| 10 | Colour matrix, box size, mesh size | `GetColorConvertMatrixOfYUV2RGB`, `RenderModelCreator` | `color`, `render.template` | exact for BT.709, 8 and 10 bit |
 | 11 | FlowState, direction lock | `GyroStabilizer`, step 4 with time slices | – | open |
 | 12 | Optical flow, dynamic and AI stitch, stitch fusion | `SeamlessBlenderImpl`, `DISOpticalFlowImpl` | – | open |
 | 13 | Colour plus, denoise, defringe, deflicker, exposure ... definition | – | – | open |
@@ -80,9 +83,24 @@ Each lens's weight is multiplied by its mask, sampled bilinearly at the lens map
 at all; then the left weight is normalised by the sum. Rows below 80 % of the height are straightened: one run of zeros in
 the middle, ones at both ends and straight ramps between them.
 
+## 1, 2 and 10. Inputs of the draw call
+
+- Offset: `offset_v6` (field 111), else v3, v2, v1. The window crop (field 27) moves each centre by half the size difference
+  and replaces the lens size.
+- Limited range 10 bit uses 1023/876 for luma and 1023/896 for chroma, and all colours are multiplied by 64 because the samples sit in
+  the low bits of a 16 bit texture. The BT.709 matrix is the rounded 1.5748, -0.1873, -0.4681, 1.8556.
+- Box size: int(source width x 2 / output width); 2 or less means a plain bilinear sample.
+- Mesh: 200x100 quads for X3 to X6 when the height or twice the width of a track is above 5759, else 100x50.
+
 ## 9. Draw call
 
-See `kernels/stitch.cl`. Points that matter for exactness: vertices snap to 1/256 px and texture coordinates are linear between the
-snapped vertices; the shader's `acos`/`atan` are Mesa's polynomials; the render target truncates its input to a
-float with fewer bits (2^-15 steps in [0.5,1), halving per octave down to 2^-18) before rounding half up. The
-last point is specific to this Intel GPU, so the reference is this SDK on this machine.
+See `kernels/stitch.cl`. The panorama is a grid of 100x50 quads (X6) or 200x100 (the others), two triangles each. What matters for exactness:
+
+- Vertices snap to 1/256 px. A pixel's weight inside a triangle is float(distance) * float(1/width), counted from a
+  different corner in each of the two triangles, so neighbours can differ in the last bit (`mesh.axis`).
+- `acos` and `atan` in the shader are Mesa's polynomials, not correctly rounded functions.
+- The render target truncates its input to a float with fewer bits (2^-15 steps in [0.5,1), halving per octave down
+  to 2^-18) before rounding half up.
+
+These are properties of this GPU and driver (Intel Iris Xe, Mesa 26.1), so the reference is this SDK on this machine.
+The framebuffer is stored bottom row first; the exported PNG is the same image flipped, with no further processing.
