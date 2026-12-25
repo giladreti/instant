@@ -39,7 +39,7 @@ def test_only_this_page(site):
     assert site("GET", "/api/clip/-1")[0] == 404
     assert site("GET", "/../pyproject.toml")[0] == 404
 
-@pytest.mark.parametrize("bad", [{"clip": 5}, {"clip": 0, "start": 100}, {"clip": 0, "count": 101}, {"clip": 0, "width": 123}, {"clip": 0, "stitch": "--x"}, {"clip": 0, "crf": "1"}, []])
+@pytest.mark.parametrize("bad", [{"clip": 5}, {"clip": 0, "start": 100}, {"clip": 0, "count": 101}, {"clip": 0, "width": 123}, {"clip": 0, "stitch": "--x"}, {"clip": 0, "crf": "1"}, {"clip": 0, "adjust": {"exposure": 101}}, {"clip": 0, "adjust": {"--out": 1}}, {"clip": 0, "adjust": [1]}, []])
 def test_bad_exports(site, bad): assert site("POST", "/api/jobs", bad, **{"X-Insv": "1"})[0] == 400
 
 def test_export(site):
@@ -52,3 +52,11 @@ def test_cancel(site):
     site("POST", "/api/jobs", {"clip": 0, "start": 7}, **{"X-Insv": "1"}); wait(site, "running")
     assert site("POST", "/api/jobs/1/cancel", {}, **{"X-Insv": "1"})[0] == 200
     wait(site, "cancelled")
+
+def test_colour(site):
+    assert site("POST", "/api/jobs", {"clip": 0, "start": 1, "count": 9, "adjust": {"exposure": -20, "tint": 0}}, **{"X-Insv": "1"})[0] == 200
+    assert "_adjusted_" in wait(site, "done")["name"]
+    assert site("GET", "/api/frame/0?exposure=200")[0] == 400
+
+def test_colour_options():
+    assert web._sliders({"exposure": -20, "tint": 0, "definition": 5}) == ["--exposure=-20", "--definition=5"]

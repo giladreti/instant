@@ -19,7 +19,7 @@ import threading
 import urllib.parse
 from pathlib import Path
 
-from . import render
+from . import adjust, render
 
 PAGE = Path(__file__).with_name("web.html")
 LOCAL = "127.0.0.1", "localhost"
@@ -69,6 +69,13 @@ def _choice(o, key, values, default):
     return v
 
 
+def _sliders(o):
+    """The colour sliders that are not at 0, as options of the command line"""
+    if not isinstance(o, dict):
+        raise ValueError("adjust must be an object")
+    return [f"--{k}={v}" for k, v in adjust.check(o).items()]
+
+
 class App:
     def __init__(self, target, out):
         self.clips, self.out = find(target), Path(out).expanduser().resolve()
@@ -92,20 +99,20 @@ class App:
 
     def listing(self):
         return {"clips": [{"id": i, "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6)} for i, p in enumerate(self.clips)],
-                "out": str(self.out), "sizes": SIZES, "presets": PRESETS}
+                "out": str(self.out), "sizes": SIZES, "presets": PRESETS, "sliders": adjust.SLIDERS}
 
     # --- preview ----------------------------------------------------------------------------------------------------
-    def picture(self, n, frame, width, stitch, steady):
-        """Path of the stitched frame as PNG. A newer request ends the one before."""
+    def picture(self, n, frame, width, stitch, steady, look=()):
+        """Path of the stitched frame as PNG. look: more options of the command line. A newer request ends the one before."""
         c = self.clip(n)
         if not 0 <= frame < c.frames:
             raise ValueError(f"the clip has {c.frames} frames")
-        d = Path(self.cache.name) / hashlib.sha256(repr((n, width, stitch, steady)).encode()).hexdigest()[:16]
+        d = Path(self.cache.name) / hashlib.sha256(repr((n, width, stitch, steady, look)).encode()).hexdigest()[:16]
         file = d / f"{frame}.png"
         if file.exists():
             os.utime(file)
             return file
-        args = ["frames", str(c.path), str(d), "--size", f"{width}x{width // 2}", "--start", str(frame), "--stitch", stitch, *STEADY[steady]]
+        args = ["frames", str(c.path), str(d), "--size", f"{width}x{width // 2}", "--start", str(frame), "--stitch", stitch, *STEADY[steady], *look]
         with self.lock:
             if self.showing:
                 _stop(self.showing)
@@ -135,10 +142,11 @@ class App:
         count = _number(o, "count", 1, c.frames - start, c.frames - start)
         stitch = _choice(o, "stitch", render.STITCH, "optflow")
         steady = _choice(o, "steady", tuple(STEADY), "flowstate")
-        args = ["--size", f"{width}x{width // 2}", "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady]]
-        name = f"{c.path.stem}_{width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}_{start}-{start + count - 1}"
+        look = _sliders(o.get("adjust", {}))
+        args = ["--size", f"{width}x{width // 2}", "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady], *look]
+        name = f"{c.path.stem}_{width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}{'_adjusted' if look else ''}_{start}-{start + count - 1}"
         if kind == "photo":
-            args = ["--size", f"{width}x{width // 2}", "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else [])]
+            args = ["--size", f"{width}x{width // 2}", "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else []), *look]
             name = name.rsplit("_", 1)[0]
         if kind == "video":
             args += ["--codec", _choice(o, "codec", ("libx264", "libx265"), "libx264"), "--crf", str(_number(o, "crf", 0, 51, 18)),
@@ -285,7 +293,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.about(self.index(parts[2])))
         if parts[:2] == ["api", "frame"] and len(parts) == 3:
             o = {"width": int(q.get("width", 1920)), "stitch": q.get("stitch", "template")}
-            f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _choice(o, "stitch", render.STITCH, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"))
+            f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _choice(o, "stitch", render.STITCH, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
+                            _sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}))
             return self.reply(f.read_bytes(), "image/png")
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])

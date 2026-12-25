@@ -11,12 +11,13 @@ and checked against the SDK frame by frame. The SDK is not needed to run it.
 With the SDK run on the same computer (Intel GPU, software decoding), 1024x512 pictures, clips from X4, X4 Air, X5 and X6:
 
 - pictures with the template and the optical flow stitch, with and without FlowState: every pixel equal;
+- the colour sliders on top of that: every pixel equal;
 - video: the bytes handed to the encoder are equal. The encoder's settings are our own.
 
 Another GPU may round differently, both here and in the SDK.
 
-Not there yet: the dynamic and AI stitch, stitch fusion, colour adjustments, denoise, deflicker, defringe, colour plus,
-10 bit export, lens guards and cases, photos (`.insp`), and colour spaces other than BT.709.
+Not there yet: the dynamic and AI stitch, stitch fusion, denoise, deflicker, defringe, colour plus,
+10 bit export, lens guards and cases, and colour spaces other than BT.709.
 
 ## Install
 
@@ -33,8 +34,12 @@ uv run insv info clip.insv
 uv run insv video clip.insv out.mp4                          # 5760x2880, optical flow, FlowState
 uv run insv video clip.insv out.mp4 --size 3840x1920 --codec libx265 --crf 20
 uv run insv frames clip.insv folder --start 100 --count 5     # folder/100.png ...
+uv run insv photo picture.insp out.jpg                        # quality 100, as the SDK writes it
 uv run insv web ~/Videos --out ~/Videos/exports               # http://127.0.0.1:8360/
 ```
+
+The SDK's colour sliders are `--exposure`, `--highlights`, `--shadows`, `--contrast`, `--brightness`, `--blackpoint`, `--saturation`, `--vibrance`,
+`--warmth`, `--tint` (-100 to 100) and `--definition` (0 to 100, local contrast), for `frames` and `video` and on the web page.
 
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.

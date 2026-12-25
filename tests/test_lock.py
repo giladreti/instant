@@ -32,7 +32,7 @@ def test_frames(d, tmp_path):
     f = sorted(int(p.stem) for p in (O / d).glob("*.png")); runs = [[f[0]]]
     for i in f[1:]: runs[-1].append(i) if i == runs[-1][-1] + 1 else runs.append([i])
     for r in runs:
-        render.frames(render.Clip.open(clip(d)), (1024, 512), tmp_path / "%d.png", r[0], len(r), ["-start_number", str(r[0])], True, 2, "template" if d.endswith("tmpl") else "optflow", True)
+        render.frames(render.Clip.open(clip(d)), (1024, 512), tmp_path / "%d.png", r[0], len(r), ["-start_number", str(r[0])], True, 2, "template" if d.endswith("tmpl") else "optflow", lock=True)
         for i in r:
             a, b = (np.asarray(Image.open(p / f"{i}.png").convert("RGB")) for p in (tmp_path, O / d)); assert (a != b).any(-1).sum() == 0, i
 

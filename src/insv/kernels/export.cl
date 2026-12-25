@@ -26,7 +26,8 @@ kernel void pack1(write_only image2d_t dst, unsigned int frame, read_only image2
   int3 s = yuv_source(p, get_image_dim(rgb));
   float4 c = read_imagef(rgb, PIX, s.xy);
 #if TEN
-  c = rint(c * 65535.0f / 64.0f) / 1023.0f;      /* 10 bits in the high bits of 16 */
+  if (get_image_channel_data_type(rgb) == CLK_UNORM_INT8) c.xyz = rt_unorm10(c.xyz) / 1023.0f;      /* after a pass, see render.py */
+  else c = rint(c * 65535.0f / 64.0f) / 1023.0f;      /* 10 bits in the high bits of 16 */
   uint v = (uint)(clamp(to_yuv10(c, RGB2YUV1 + 4 * s.z), 0.0f, 1.0f) * 1023.0f + 0.5f) << 6;
   write_imagef(dst, p, (float4)((float)v / 65535.0f));
 #else

@@ -211,16 +211,17 @@ def _raw(path, shape):
     return ["-f", "rawvideo", "-pix_fmt", "grayf32le", "-s", f"{shape[1]}x{shape[0]}", "-r", "25", "-i", str(path)]
 
 
-def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", lock=False):
+def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", passes=(), lock=False):
     """Render `count` frames from frame `start` to `out`, an ffmpeg output such as frames/%05d.png
     lock: direction lock, which includes FlowState
-    stitch: template or optflow. The flow carries over between frames and starts afresh at `start`, as in the SDK."""
+    stitch: template or optflow. The flow carries over between frames and starts afresh at `start`, as in the SDK.
+    passes: what the picture goes through after the stitch, in order; see `_chain`"""
     if clip.photo:
-        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch)     # the SDK has no direction lock for photos
-    _run(clip, size, out, start, count, options, stabilise, workers, stitch, False, lock=lock)
+        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch, passes)     # the SDK has no direction lock for photos
+    _run(clip, size, out, start, count, options, stabilise, workers, stitch, False, passes, lock=lock)
 
 
-def video(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", audio=True, progress=None, lock=False):
+def video(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", audio=True, progress=None, passes=(), lock=False):
     """Render `count` frames from frame `start` to a video. The encoder gets the pictures the SDK's encoder would get;
     `options` are ffmpeg's for the encoder. The sound is copied. progress(n) is called with the number of frames under way."""
     if clip.photo:
@@ -228,19 +229,41 @@ def video(clip, size, out, start=0, count=None, options=(), stabilise=True, work
     space = [f"-{o}" for o in ("color_primaries", "color_trc", "colorspace")]
     tags = ["-color_range", "pc" if clip.full_range else "tv", *itertools.chain(*((o, "bt709") for o in space))]
     sound = ["-map", "0:a:0?", "-c:a", "copy"] if audio else []
-    _run(clip, size, out, start, count, [*sound, *tags, *options], stabilise, workers, stitch, True, progress, lock)
+    _run(clip, size, out, start, count, [*sound, *tags, *options], stabilise, workers, stitch, True, passes, progress, lock)
 
 
 def _export_graph(d, size, ten):
-    """From [main] and the stitched [rgb] on the GPU to [out], yuv420p"""
+    """From [formats] and the picture [passed] on the GPU to [out], yuv420p"""
     w, h = size
-    cl = lambda k, h: f"program_opencl=source={d}/stitch.cl:kernel={k}:inputs=2:size={w}x{h}"
+    cl = lambda k, h: f"program_opencl=source={d}/export.cl:kernel={k}:inputs=2:size={w}x{h}"
     return [f"[formats]split=3[f0][f1][f2];[f0]format={'gray16le' if ten else 'gray'},hwupload[g0];[f1]format=rgba,hwupload[g1];[f2]format=gray,hwupload[g2]",
-            f"[g0][rgb]{cl('pack1', h * 3 // 2)}[y0];[g1][y0]{cl('unpack', h)}[r1];[g2][r1]{cl('pack2', h * 3 // 2)},hwdownload,format=gray,split=3[p0][p1][p2]",
+            f"[g0][passed]{cl('pack1', h * 3 // 2)}[y0];[g1][y0]{cl('unpack', h)}[r1];[g2][r1]{cl('pack2', h * 3 // 2)},hwdownload,format=gray,split=3[p0][p1][p2]",
             f"[p0]crop={w}:{h}:0:0[py];[p1]crop={w // 2}:{h // 2}:0:{h}[pu];[p2]crop={w // 2}:{h // 2}:{w // 2}:{h}[pv];[py][pu][pv]mergeplanes=0x001020:yuv420p[yuv]"]
 
 
-def _run(clip, size, out, start, count, options, stabilise, workers, stitch, export, progress=None, lock=False):
+def _chain(d, passes):
+    """The passes after the stitch, from [rgb] to [passed], all on the GPU. A pass is (source, steps): an OpenCL program and its
+    kernels in order, each as (kernel, inputs, output, size). Inputs and outputs are names of pictures: `in` is what the pass
+    gets, `out` what it must give, any other is its own. Every picture has the format of the stitched one (rgba, 8 or 16 bit)."""
+    g, picture = [], "rgb"
+    for n, (source, steps) in enumerate(passes):
+        (d / f"pass{n}.cl").write_text(source)
+        label = {"in": picture, "out": f"p{n}out"}
+        uses = collections.Counter(i for _, inputs, _, _ in steps for i in inputs)
+        for i, many in uses.items():
+            label.setdefault(i, f"p{n}{i}")
+            g.append(f"[{label[i]}]split={many}" + "".join(f"[p{n}{i}_{k}]" for k in range(many)))
+        for kernel, inputs, output, (w, h) in steps:
+            taken = ""
+            for i in inputs:
+                uses[i] -= 1
+                taken += f"[p{n}{i}_{uses[i]}]"
+            g.append(f"{taken}program_opencl=source={d}/pass{n}.cl:kernel={kernel}:inputs={len(inputs)}:size={w}x{h}[{label[output]}]")
+        picture = label["out"]
+    return [*g, f"[{picture}]null[passed]"]
+
+
+def _run(clip, size, out, start, count, options, stabilise, workers, stitch, export, passes=(), progress=None, lock=False):
     if stitch not in STITCH:
         raise ValueError(f"stitch must be one of {', '.join(STITCH)}")
     moving = stabilise or lock or stitch == "optflow"
@@ -254,8 +277,11 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, exp
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
     with tempfile.TemporaryDirectory(prefix="insv-") as d:
         d = Path(d)
-        (d / "stitch.cl").write_text(export_kernels(clip.full_range, clip.ten_bit) if export else kernels())
-        rgba = "rgba64le" if export and clip.ten_bit else "rgba"
+        ten = export and clip.ten_bit and not passes               # with a pass the picture has 10 bits only in a 10 bit export
+        (d / "stitch.cl").write_text(kernels(ten))
+        if export:
+            (d / "export.cl").write_text(export_kernels(clip.full_range, clip.ten_bit))
+        rgba = "rgba64le" if ten else "rgba"
         pipes = d / "params", d / "maps"
         if moving:
             for p in pipes:
@@ -274,8 +300,11 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, exp
             g.append(sel + (",split[m0][l0];[m0]crop=16:16:0:0" + (",split[formats]" if export else "") + f",format={rgba},hwupload[main];[l0]" if name == "l" else ",") + f"{raw}extractplanes=y+u+v[{name}ya][{name}ua][{name}va]")
             g += [f"[{name}{p}a]format={gray},hwupload[{name}{p}]" for p in "yuv"]
         g += [f"[1:v]{clock},hwupload[params]", f"[2:v]{clock},hwupload[maps]"]
-        g.append(f"[main][params][maps][ly][lu][lv][ry][ru][rv]program_opencl=source={d}/stitch.cl:kernel=stitch:inputs=9:size={w}x{h}" + ("[rgb]" if export else ",hwdownload,format=rgba[out]"))
-        if export:
+        g.append(f"[main][params][maps][ly][lu][lv][ry][ru][rv]program_opencl=source={d}/stitch.cl:kernel=stitch:inputs=9:size={w}x{h}[rgb]")
+        g += _chain(d, [p(size, ten) for p in passes])
+        if not export:
+            g.append("[passed]hwdownload,format=rgba[out]")
+        else:
             g += _export_graph(d, size, clip.ten_bit)
             rate = Fraction(clip.rate)
             g.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace=bt709[out]")

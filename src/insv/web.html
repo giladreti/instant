@@ -25,6 +25,7 @@ button{cursor:pointer}button:hover{border-color:var(--acc)}button:disabled{opaci
 #go{background:#2563a8;border-color:#2f79cc;width:100%;margin-top:10px}
 .f{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px;align-items:center;margin:0 0 8px}.f>span{color:var(--dim)}.f select,.f input[type=number]{width:100%}
 .f .set{display:flex;gap:6px}.f .set button{white-space:nowrap}
+.s{display:grid;grid-template-columns:80px minmax(0,1fr) 34px;gap:8px;align-items:center;margin:0 0 4px}.s span{color:var(--dim)}.s input{width:100%;accent-color:var(--acc)}.s output{text-align:right;font-variant-numeric:tabular-nums}
 label.ck{display:flex;gap:8px;align-items:center;margin:0 0 8px}
 dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
 .job{border-top:1px solid var(--line);padding:8px 0}.job b{font-weight:500;overflow-wrap:anywhere;display:block}
@@ -50,6 +51,7 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
  <h2>Stitch</h2>
  <label class="f"><span>Method</span><select id="stitch"><option value="optflow">Optical flow</option><option value="template">Template</option></select></label>
  <label class="f"><span>FlowState</span><select id="steady"><option value="flowstate">Level, fixed heading</option><option value="lock" class="video">Level, follow the camera</option><option value="unstabilised">Off</option></select></label>
+ <h2>Colour</h2><div id="sliders"></div><button id="zero" disabled>Reset colour</button>
  <h2>Export</h2>
  <label class="f video"><span>Make</span><select id="kind"><option value="video">Video (MP4)</option><option value="frames">Frames (PNG)</option></select></label>
  <label class="f"><span>Size</span><select id="width"></select></label>
@@ -107,11 +109,17 @@ cv.onpointerup=cv.onpointercancel=()=>{drag=null;cv.classList.remove("drag")};
 cv.addEventListener("wheel",e=>{e.preventDefault();cam.fov=Math.max(.3,Math.min(2.6,cam.fov*Math.exp(e.deltaY*.001)));draw()},{passive:false});
 $("view").onchange=draw;
 
+// colour
+const sliders=()=>[...$("sliders").querySelectorAll("input")],colour=()=>Object.fromEntries(sliders().filter(i=>+i.value).map(i=>[i.name,+i.value]));
+function numbers(){for(const i of sliders())i.nextElementSibling.value=i.value;$("zero").disabled=!sliders().some(i=>+i.value)}
+$("sliders").oninput=numbers;$("sliders").onchange=()=>go(frame,0);
+$("zero").onclick=()=>{for(const i of sliders())i.value=0;numbers();go(frame,0)};
+
 // frames
 let want=0,timer;
 async function load(){
  if(clip===null||!gl)return;const me=++want;say("Stitching frame "+frame+" …");
- const q=new URLSearchParams({n:frame,width:$("pw").value,stitch:$("stitch").value,steady:$("steady").value});
+ const q=new URLSearchParams({n:frame,width:$("pw").value,stitch:$("stitch").value,steady:$("steady").value,...colour()});
  try{
   const r=await fetch(`/api/frame/${clip}?${q}`);
   if(!r.ok){const j=await r.json();if(me===want&&r.status!==409)say(j.error,true);return}
@@ -140,7 +148,7 @@ $("kind").onchange=()=>{$("enc").hidden=$("kind").value!=="video"};
 $("go").onclick=async()=>{
  const start=+$("start").value,count=+$("end").value-start+1;
  if(count<1)return say("The last frame comes before the first.",true);
- try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,codec:$("codec").value,crf:+$("crf").value,preset:$("preset").value});say("");jobs()}
+ try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,adjust:colour(),codec:$("codec").value,crf:+$("crf").value,preset:$("preset").value});say("");jobs()}
  catch(e){say(e.message,true)}};
 let poll;
 async function jobs(){
@@ -159,6 +167,7 @@ async function jobs(){
  let l;try{l=await api("/api/clips")}catch(e){return say("The server does not answer. Is insv web still running?",true)}
  for(const w of l.sizes){$("width").append(new Option(`${w} × ${w/2}`,w,w===5760,w===5760));if(w>1024&&w<=5760)$("pw").append(new Option(w+" px",w,w===1920,w===1920))}
  for(const p of l.presets)$("preset").append(new Option(p,p,p==="fast",p==="fast"));
+ for(const k of l.sliders)$("sliders").append(el("label",{className:"s"},el("span",{textContent:k[0].toUpperCase()+k.slice(1)}),el("input",{type:"range",name:k,min:k==="definition"?0:-100,max:100,value:0}),el("output",{value:"0"})));
  $("out").textContent="Saved in "+l.out;
  $("clips").replaceChildren(...l.clips.map(c=>{const b=el("button",{className:"clip",onclick:()=>pick(c.id)},c.name,el("small",{textContent:`${c.folder}, ${c.mb} MB`}));b.dataset.id=c.id;return b}));
  jobs();pick(l.clips[0].id)})();

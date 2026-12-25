@@ -47,8 +47,8 @@ class Photo:
         p[8, 16:33], p[8, 37] = 0, 2 * self.size[0]                        # no colour matrix; the size is that of the whole picture
         return p, maps
 
-    def stitch(self, size, stabilise=True, stitch="optflow"):
-        """The stitched picture, uint8 (h, w, 3), RGB"""
+    def stitch(self, size, stabilise=True, stitch="optflow", passes=()):
+        """The stitched picture, uint8 (h, w, 3), RGB. passes: as in render.frames"""
         picture = jpeg.decode(self.path.read_bytes())
         tables = self.tables(size, picture, stabilise, stitch)
         (w, h), (sh, sw) = size, picture.shape[:2]
@@ -57,9 +57,10 @@ class Photo:
             (d / "photo.cl").write_text(render.kernels() + (render.KERNELS / "photo.cl").read_text())
             for name, a in zip(("params", "maps"), tables):
                 a.astype("<f4").tofile(d / name)
-            g = f"[0:v]format=rgba,hwupload[p];[1:v]hwupload[a];[2:v]hwupload[b];[p][a][b]program_opencl=source={d}/photo.cl:kernel=photo:inputs=3:size={w}x{h},hwdownload,format=rgba"
+            g = [f"[0:v]format=rgba,hwupload[p];[1:v]hwupload[a];[2:v]hwupload[b];[p][a][b]program_opencl=source={d}/photo.cl:kernel=photo:inputs=3:size={w}x{h}[rgb]",
+                 *render._chain(d, [p(size, False) for p in passes]), "[passed]hwdownload,format=rgba"]
             cmd = ["ffmpeg", "-v", "error", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{sw}x{sh}", "-i", "-",
-                   *render._raw(d / "params", tables[0].shape), *render._raw(d / "maps", tables[1].shape), "-filter_complex", g, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"]
+                   *render._raw(d / "params", tables[0].shape), *render._raw(d / "maps", tables[1].shape), "-filter_complex", ";".join(g), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"]
             out = subprocess.run(cmd, input=cv2.cvtColor(picture, cv2.COLOR_RGB2RGBA).tobytes(), stdout=subprocess.PIPE, check=True).stdout
         return np.frombuffer(out, np.uint8).reshape(h, w, 4)[..., :3]
 

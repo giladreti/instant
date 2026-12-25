@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import meta, render, web
+from . import adjust, meta, render, web
 
 
 def size(text):
@@ -33,7 +33,7 @@ def frames(a):
     c = render.Clip.open(a.clip)
     if c.frames and a.start >= c.frames:
         raise ValueError(f"the clip has {c.frames} frames")
-    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, lock=a.lock)
+    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, lock=a.lock, passes=passes(a))
 
 
 def photo(a):
@@ -41,7 +41,7 @@ def photo(a):
     if not c.photo:
         raise ValueError("not a photo; use insv frames")
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    c.save(a.size, a.out, a.flowstate, a.stitch)
+    c.save(a.size, a.out, a.flowstate, a.stitch, passes(a))
 
 
 def video(a):
@@ -58,9 +58,14 @@ def video(a):
     options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(a.crf)]), "-preset", a.preset]
     if a.codec == "libx265":
         options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
-    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress, lock=a.lock)
+    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress, passes=passes(a), lock=a.lock)
     if sys.stderr.isatty():
         print(file=sys.stderr)
+
+
+def passes(a):
+    """What the pictures go through after the stitch, in the SDK's order"""
+    return adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS})
 
 
 def clip_options(q):
@@ -73,6 +78,9 @@ def stitch_options(q):
     q.add_argument("--size", type=size, default=(5760, 2880), help="default 5760x2880")
     q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; it builds on the frames since --start. template is faster")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
+    g = q.add_argument_group("colour", "0, the default, changes nothing")
+    for k in adjust.SLIDERS:
+        g.add_argument(f"--{k}", type=int, default=0, metavar="N", help="0 to 100, local contrast" if k == "definition" else "-100 to 100")
 
 
 def main(argv=None):
