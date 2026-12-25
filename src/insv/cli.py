@@ -28,7 +28,7 @@ def frames(a):
     c = render.Clip.open(a.clip)
     if c.frames and a.start >= c.frames:
         raise ValueError(f"the clip has {c.frames} frames")
-    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)])
+    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate)
 
 
 def main(argv=None):
@@ -37,12 +37,13 @@ def main(argv=None):
     q = s.add_parser("info", help="what a clip says about itself")
     q.add_argument("clip", type=Path)
     q.set_defaults(run=info)
-    q = s.add_parser("frames", help="stitch frames to PNG (template stitch, no FlowState yet)")
+    q = s.add_parser("frames", help="stitch frames to PNG (template stitch)")
     q.add_argument("clip", type=Path)
     q.add_argument("out", type=Path, help="folder for N.png")
     q.add_argument("--size", type=size, default=(5760, 2880), help="default 5760x2880")
     q.add_argument("--start", type=int, default=0, help="first frame, from 0")
     q.add_argument("--count", type=int, default=1, help="how many frames")
+    q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
     q.set_defaults(run=frames)
     a = p.parse_args(argv)
     try:

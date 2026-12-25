@@ -3,7 +3,7 @@ import struct
 from .lens import crop
 
 MAGIC = b"8db42d694ccc418790edff439fe026bf"
-METADATA = 0x101
+METADATA, GYRO, EXPOSURE, EXPOSURE2, EDIT = 1, 3, 4, 12, 128
 FIELDS = {1: "serial_number", 2: "camera_type", 3: "fw_version", 5: "offset", 7: "creation_time", 10: "total_time", 12: "orientation",
           17: "original_offset", 20: "frame_rate", 24: "first_frame_timestamp", 25: "rolling_shutter_time", 27: "window_crop_info", 28: "gyro_timestamp",
           29: "is_has_gyro_timestamp", 31: "gyro_calib", 37: "orientation_calib", 41: "is_selfie", 50: "gyro_filter_type", 51: "gyro_type",
@@ -43,21 +43,26 @@ def message(b):
 
 
 def records(path):
-    """{record id: (file offset, size)} of the trailer, read from the end of the file"""
+    """{record id: (file offset, size)} of the trailer. The last record, 0, is an index of (id, format, size, offset from the
+    trailer's start) for the others; between them there can be padding."""
     with open(path, "rb") as f:
         end = f.seek(0, 2)
-        f.seek(end - 40)
-        size, _, magic = struct.unpack("<II32s", f.read(40))
+        f.seek(max(0, end - 78))
+        kind, n, _, size, _, magic = struct.unpack("<HI32sII32s", f.read(78))
         if magic != MAGIC:
             raise ValueError(f"{path}: no Insta360 metadata at the end of the file")
-        at, start, out = end - 72, end - size, {}
-        while at - 6 >= start:
-            f.seek(at - 6)
-            kind, n = struct.unpack("<HI", f.read(6))
-            if at - 6 - n < start or not (kind or n):
-                break
-            out.setdefault(kind, (at - 6 - n, n))
-            at -= 6 + n
+        start, at = end - size, end - 78 - n
+        if kind != 0 or n % 10 or at < start:
+            raise NotImplementedError("a trailer without an index")
+        f.seek(at)
+        index = f.read(n)
+    out = {}
+    for i in range(0, n, 10):
+        k, fmt, size, off = struct.unpack_from("<BBII", index, i)
+        if size:
+            if start + off + size > end:
+                raise ValueError(f"{path}: record {k} lies outside the file")
+            out[k] = start + off, size
     return out
 
 

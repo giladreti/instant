@@ -1,12 +1,12 @@
 # What the SDK does, step by step
 
 MediaSDK 3.2.0 (linux64), read in IDA and confirmed by running it under gdb and a GL recorder.
-Scope so far: **template stitch, FlowState off, 200x100 lookup maps**. Sections marked *open* are not analysed yet.
+Scope so far: **template stitch with FlowState on or off, 200x100 lookup maps**. Sections marked *open* are not analysed yet.
 
 Status: **exact** = every value equal to the SDK's; checked on X4, X4 Air (2 clips), X5 (2 clips) and X6.
 
-Steps 1–10 chained, from the .insv file to the exported PNG through ffmpeg and OpenCL, differ in **0 pixels** on two frames of
-each of the six clips (`tests/test_end_to_end.py`, 1024x512).
+Steps 1–11 chained, from the .insv file to the exported PNG through ffmpeg and OpenCL, differ in **0 pixels** on the first two
+frames of each of the six clips, with FlowState and without, and on eight later frames with it (`tests/test_end_to_end.py`, 1024x512).
 
 | # | Step | SDK code | Ours | Status |
 |---|------|----------|------|--------|
@@ -21,7 +21,12 @@ each of the six clips (`tests/test_end_to_end.py`, 1024x512).
 | 8 | Merge both lens maps into one texture | `arvrender::MergeUVMap` | `lens.merge` | exact |
 | 9 | Draw: box filter, blend, YUV to RGB | GL program `DynamicStitchDoubleFisheye2TextureStitchProgram_YUV` | `mesh.axis`, `kernels/stitch.cl` | exact given the SDK's textures: 0 differing pixels at 1024x512, 1920x960 and 5760x2880, FlowState on and off |
 | 10 | Colour matrix, box size, mesh size | `GetColorConvertMatrixOfYUV2RGB`, `RenderModelCreator` | `color`, `render.template` | exact for BT.709, 8 and 10 bit |
-| 11 | FlowState, direction lock | `GyroStabilizer`, step 4 with time slices | – | open |
+| 11a | Gyro samples to orientations | `GyroProcessImpl::inputGyroDataBatchWithBoxGravityFilter` | `gyro.orientation` | exact |
+| 11b | Gyro time of every frame and lens | `FixedExposureRawData`, `GyroTimeConverter::StaticAddDeltaTime` | `gyro.frame_times` | exact |
+| 11c | View direction of a frame: mean of the two lenses' orientations | `averageQuaternions` | `gyro.average` | exact |
+| 11d | Lens maps with rolling shutter correction | `MultiFlowstateSystem::getEquirectangleFlowMap`, `FlowMapCpu` | `flowstate.lens_map` | exact |
+| 11e | The draw call's view matrix | `DynamicStitchDoubleFisheyeStitchObject::UpdateParams` | `flowstate.rotation` | exact |
+| 11f | Direction lock, other stabilisation modes and gyro types | – | – | open |
 | 12 | Optical flow, dynamic and AI stitch, stitch fusion | `SeamlessBlenderImpl`, `DISOpticalFlowImpl` | – | open |
 | 13 | Colour plus, denoise, defringe, deflicker, exposure ... definition | – | – | open |
 | 14 | RGB to YUV and encoding for video export | – | – | open |
@@ -104,3 +109,31 @@ See `kernels/stitch.cl`. The panorama is a grid of 100x50 quads (X6) or 200x100 
 
 These are properties of this GPU and driver (Intel Iris Xe, Mesa 26.1), so the reference is this SDK on this machine.
 The framebuffer is stored bottom row first; the exported PNG is the same image flipped, with no further processing.
+
+## 11. FlowState
+
+Default in the SDK's sample program (type `kStill`, "box gravity" filter). All double precision up to 11e.
+
+**11a.** Samples are 20 bytes: u64 microseconds and six u16. acc = (v - 32768)/1024 g; gyro = (v - 32768)/32768 * (2000 * (pi/180)) rad/s.
+Single-sample spikes are removed, axes swapped for the camera (type 145, the only one seen), and the bias taken from still
+stretches (501 samples). Mid-point integration gives orientations stamped (t0 + t1)/2 + 1 ms. Gravity is the box mean of the rotated
+acceleration over 10 s, then a 2nd order 0.02 Hz Butterworth run forwards and backwards; the orientation is turned step by step so
+that gravity points down. A clip shorter than the window uses one mean. The whole recording is always integrated, also for a trimmed clip.
+
+**11b.** Frame n uses exposure record i + n, where i is the record nearest `first_frame_timestamp` (field 24). In a clip trimmed by the
+app, record 128 lists each frame's time in the original recording, and the frame uses the record nearest first_frame_timestamp + that time.
+
+    t = (ts/1000 - exposure * 500 + float32(gyro_timestamp)) * 0.001       ts in us, exposure in s, gyro_timestamp (field 28) in ms
+
+The exposure is looked up again by ts/1000 * 1000, which rounding sometimes pushes to the next record. Record 4 is the left lens
+and record 12, when present (X6, X4 Air), the right one; otherwise both lenses share a time.
+
+**11c, 11d.** Orientations are looked up by slerp at t (each lens) and at 51 times across the sensor's read-out (field 25), centred on t.
+For each point of the map: ray -> mount * q(row) * conj(mean), projected as in step 4 with a field of view limit of 1.2 x the
+table's. The row comes from the previous projection, starting with q(t), until the point moves less than 4 px (4 rounds at most).
+The mount is the lens rotation of step 4 taken through a 3x3 matrix and back. Outside a lens u and v are -1.
+The weights (steps 5 and 7) use these maps for sampling, but the masks of step 6 are made once, from the unstabilised maps.
+
+**11e.** float32. The mean orientation goes through a product with (-g, g, g, g) and (.5, -.5, -.5, .5), where g = 0.49999997, an inverse
+using `rcpps` with one Newton step, a matrix cast, a half turn whose sine is -8.7e-8, glm's 4x4 inverse and another half turn.
+`rcpps` is processor specific; the values here are Intel's.
