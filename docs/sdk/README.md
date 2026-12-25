@@ -26,7 +26,8 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 11c | View direction of a frame: mean of the two lenses' orientations | `averageQuaternions` | `gyro.average` | exact |
 | 11d | Lens maps with rolling shutter correction | `MultiFlowstateSystem::getEquirectangleFlowMap`, `FlowMapCpu` | `flowstate.lens_map` | exact |
 | 11e | The draw call's view matrix | `DynamicStitchDoubleFisheyeStitchObject::UpdateParams` | `flowstate.rotation` | exact |
-| 11f | Direction lock, other stabilisation modes and gyro types | – | – | open |
+| 11f | [Direction lock](direction-lock.md) | `OptOrientWithZDirectional` | `lock` | exact |
+| 11g | Other stabilisation modes and gyro types | – | – | open |
 | 12 | Optical flow stitch, the SDK's default (`-stitch_type optflow`) | `SeamlessBlenderImpl::getOpFisheye2SphereMap`, `bcv::flow::FDSFlow` | `optflow`, `fdsflow` | exact |
 | 12a | Dynamic and AI stitch, stitch fusion | – | – | open |
 | 13 | Colour plus, denoise, defringe, deflicker, exposure ... definition | – | – | open |
@@ -40,6 +41,7 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 - [Seam weights, fisheye masks and their refinement (template stitch)](seam-weights.md)
 - [The draw call](draw.md)
 - [FlowState stabilisation](flowstate.md)
+- [Direction lock](direction-lock.md)
 - [Optical flow stitch](optical-flow.md)
 - [Video export](video-export.md)
 

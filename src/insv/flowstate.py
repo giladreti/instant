@@ -1,4 +1,6 @@
 """FlowState with rolling shutter: `MultiFlowstateSystem::getEquirectangleFlowMap`, `FlowstateRender2::FlowMapCpu`."""
+from math import acos
+
 import numpy as np
 
 from . import gyro
@@ -33,7 +35,7 @@ class _Segments:
         a, b = q[:-1], q[1:]
         d = (a[:, 2] * b[:, 2] + b[:, 0] * a[:, 0]) + (a[:, 3] * b[:, 3] + b[:, 1] * a[:, 1])
         self.linear, self.sign = np.abs(d) >= .9999999999999998, np.where(d < 0, -1., 1.)
-        self.th = np.arccos(np.minimum(1, np.abs(d)))
+        self.th = np.array([acos(min(1., abs(v))) for v in d.tolist()])        # numpy's arccos is not libm's
         self.s = np.where(self.linear, 1., np.sin(self.th))
 
     def at(self, p):
@@ -153,20 +155,20 @@ def _inverse(m):
 _SPHERE = np.array([[-1, 0, -_S, 0], [0, 1, 0, 0], [_S, 0, -1, 0], [0, 0, 0, 1]], _F)
 
 
-def rotation(average):
-    """FSParam's 4x4 for the frame's average orientation (x, y, z, w)."""
-    m, s = _cast(_inverse_quat(_swap([_F(v) for v in average]))), _SPHERE
+def rotation(average, heading=None):
+    """FSParam's 4x4 for the frame's average orientation (x, y, z, w). heading: what direction lock turns the view by"""
+    matrix = lambda q: _cast(_inverse_quat(_swap([_F(v) for v in q])))
+    m, s = matrix(average), _SPHERE
+    if heading is not None:
+        d = matrix(heading)
+        m = np.stack([np.append((c[0] * d[0] + c[1] * d[1] + c[2] * d[2])[:3], c[3]) for c in m])
     p = np.stack([(s[2] * c[2] + s[3] * c[3]) + (s[0] * c[0] + s[1] * c[1]) for c in m])
     i = _inverse(p)
     return np.stack([_S * i[:, 2] - i[:, 0], i[:, 1], -_S * i[:, 0] - i[:, 2], i[:, 3]], 1)
 
 
-def mount(lens, first_of_two):
-    """IMU to lens. The SDK keeps the lens's rotation as a matrix and goes back to a quaternion (Eigen), which costs a few ulps."""
-    x, y, z, w = (float(v) for v in lens_rotation(lens, False))
-    tx, ty, tz = 2 * x, 2 * y, 2 * z
-    wx, wy, wz, xx, xy, xz, yy, yz, zz = tx * w, ty * w, tz * w, tx * x, ty * x, tz * x, ty * y, tz * y, tz * z
-    m = [[1 - (yy + zz), xy - wz, xz + wy], [xy + wz, 1 - (xx + zz), yz - wx], [xz - wy, yz + wx, 1 - (xx + yy)]]
+def quat(m):
+    """Eigen's quaternion of a rotation matrix, m[row][column]"""
     t = m[0][0] + m[1][1] + m[2][2]
     q = np.zeros(4)
     if t > 0:
@@ -182,18 +184,32 @@ def mount(lens, first_of_two):
         q[i] = .5 * t
         t = .5 / t
         q[3], q[j], q[k] = (m[k][j] - m[j][k]) * t, (m[j][i] + m[i][j]) * t, (m[k][i] + m[i][k]) * t
+    return q
+
+
+def mount(lens, first_of_two):
+    """IMU to lens. The SDK keeps the lens's rotation as a matrix and goes back to a quaternion (Eigen), which costs a few ulps."""
+    x, y, z, w = (float(v) for v in lens_rotation(lens, False))
+    tx, ty, tz = 2 * x, 2 * y, 2 * z
+    wx, wy, wz, xx, xy, xz, yy, yz, zz = tx * w, ty * w, tz * w, tx * x, ty * x, tz * x, ty * y, tz * y, tz * z
+    q = quat([[1 - (yy + zz), xy - wz, xz + wy], [xy + wz, 1 - (xx + zz), yz - wx], [xz - wy, yz + wx, 1 - (xx + yy)]])
     return qmul(q, np.array([0, 0, 1., 0])) if first_of_two else q
 
 
 class Stabiliser:
     """FlowState of one clip: the two lens maps and the view matrix of any frame."""
 
-    def __init__(self, path, m, lenses, src, size=(200, 100)):
+    def __init__(self, path, m, lenses, src, size=(200, 100), lock=None):
+        """lock: for direction lock, how many frames the clip has"""
         self.lenses, self.src, self.size = lenses, src, size
         self.track = gyro.Track(*gyro.orientation(gyro.samples(path)))
         self.times = gyro.frame_times(path, m)
         self.sweep = m["rolling_shutter_time"] / 1000.
         self.mounts = [mount(l, i == 0) for i, l in enumerate(lenses)]
+        self.heading = None
+        if lock:
+            from .lock import Lock
+            self.heading = Lock(lenses[0], self.track, self.times[0, :lock])
 
     def frame(self, n):
         """(left map, right map), 4x4"""
@@ -204,7 +220,7 @@ class Stabiliser:
         mean = gyro.average(middle.tolist())
         view = conj(mean)
         return [lens_map(l, self.mounts[i], view, middle[i], self.track.at(row_times(t[i], self.sweep)), self.size, self.src)
-                for i, l in enumerate(self.lenses)], rotation(mean)
+                for i, l in enumerate(self.lenses)], rotation(mean, self.heading and self.heading.at(t[0]))
 
 
 def merge(left, right):

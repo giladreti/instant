@@ -306,12 +306,17 @@ def _jacobi2(a, b, c, d):
 
 
 def average(quats):
-    """`averageQuaternions`: the first left singular vector of the sum of q q^T, by Eigen's JacobiSVD"""
+    """`averageQuaternions`"""
     m = [[0.] * 4 for _ in range(4)]
     for q in quats:
         for i in range(4):
             for j in range(4):
                 m[i][j] += q[i] * q[j]
+    return principal(m)
+
+
+def principal(m):
+    """The first left singular vector of a sum of q q^T, by Eigen's JacobiSVD"""
     k = max(abs(v) for r in m for v in r) or 1.
     m = [[v / k for v in r] for r in m]
     U = [[float(i == j) for j in range(4)] for i in range(4)]

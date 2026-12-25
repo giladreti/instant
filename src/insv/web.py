@@ -25,6 +25,7 @@ PAGE = Path(__file__).with_name("web.html")
 LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
+STEADY = {"flowstate": [], "lock": ["--direction-lock"], "unstabilised": ["--no-flowstate"]}
 KEPT = 200                                       # preview pictures on disk
 
 
@@ -93,17 +94,17 @@ class App:
                 "out": str(self.out), "sizes": SIZES, "presets": PRESETS}
 
     # --- preview ----------------------------------------------------------------------------------------------------
-    def picture(self, n, frame, width, stitch, flowstate):
+    def picture(self, n, frame, width, stitch, steady):
         """Path of the stitched frame as PNG. A newer request ends the one before."""
         c = self.clip(n)
         if not 0 <= frame < c.frames:
             raise ValueError(f"the clip has {c.frames} frames")
-        d = Path(self.cache.name) / hashlib.sha256(repr((n, width, stitch, flowstate)).encode()).hexdigest()[:16]
+        d = Path(self.cache.name) / hashlib.sha256(repr((n, width, stitch, steady)).encode()).hexdigest()[:16]
         file = d / f"{frame}.png"
         if file.exists():
             os.utime(file)
             return file
-        args = ["frames", str(c.path), str(d), "--size", f"{width}x{width // 2}", "--start", str(frame), "--stitch", stitch, *([] if flowstate else ["--no-flowstate"])]
+        args = ["frames", str(c.path), str(d), "--size", f"{width}x{width // 2}", "--start", str(frame), "--stitch", stitch, *STEADY[steady]]
         with self.lock:
             if self.showing:
                 _stop(self.showing)
@@ -132,9 +133,9 @@ class App:
         start = _number(o, "start", 0, c.frames - 1, 0)
         count = _number(o, "count", 1, c.frames - start, c.frames - start)
         stitch = _choice(o, "stitch", render.STITCH, "optflow")
-        flowstate = _choice(o, "flowstate", (True, False), True)
-        args = ["--size", f"{width}x{width // 2}", "--start", str(start), "--count", str(count), "--stitch", stitch, *([] if flowstate else ["--no-flowstate"])]
-        name = f"{c.path.stem}_{width}_{stitch}{'' if flowstate else '_unstabilised'}_{start}-{start + count - 1}"
+        steady = _choice(o, "steady", tuple(STEADY), "flowstate")
+        args = ["--size", f"{width}x{width // 2}", "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady]]
+        name = f"{c.path.stem}_{width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}_{start}-{start + count - 1}"
         if kind == "video":
             args += ["--codec", _choice(o, "codec", ("libx264", "libx265"), "libx264"), "--crf", str(_number(o, "crf", 0, 51, 18)),
                      "--preset", _choice(o, "preset", PRESETS, "fast"), "--progress"]
@@ -281,7 +282,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.about(self.index(parts[2])))
         if parts[:2] == ["api", "frame"] and len(parts) == 3:
             o = {"width": int(q.get("width", 1920)), "stitch": q.get("stitch", "template")}
-            f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _choice(o, "stitch", render.STITCH, "template"), q.get("flowstate") != "0")
+            f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _choice(o, "stitch", render.STITCH, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"))
             return self.reply(f.read_bytes(), "image/png")
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])

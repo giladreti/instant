@@ -16,7 +16,7 @@ With the SDK run on the same computer (Intel GPU, software decoding), 1024x512 p
 Another GPU may round differently, both here and in the SDK.
 
 Not there yet: the dynamic and AI stitch, stitch fusion, colour adjustments, denoise, deflicker, defringe, colour plus,
-direction lock, 10 bit export, lens guards and cases, photos (`.insp`), and colour spaces other than BT.709.
+10 bit export, lens guards and cases, photos (`.insp`), and colour spaces other than BT.709.
 
 ## Install
 
@@ -37,6 +37,7 @@ uv run insv web ~/Videos --out ~/Videos/exports               # http://127.0.0.1
 ```
 
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
+`--direction-lock` lets the view follow the camera's heading, smoothed.
 Optical flow builds on the frames before, so a picture depends a little on the frame the run started at; the SDK has this too.
 The web preview starts at the frame it shows.
 

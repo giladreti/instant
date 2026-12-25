@@ -30,7 +30,7 @@ def frames(a):
     c = render.Clip.open(a.clip)
     if c.frames and a.start >= c.frames:
         raise ValueError(f"the clip has {c.frames} frames")
-    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch)
+    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, lock=a.lock)
 
 
 def video(a):
@@ -47,7 +47,7 @@ def video(a):
     options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(a.crf)]), "-preset", a.preset]
     if a.codec == "libx265":
         options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
-    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress)
+    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress, lock=a.lock)
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
@@ -57,6 +57,7 @@ def clip_options(q):
     q.add_argument("--start", type=int, default=0, help="first frame, from 0")
     q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; it builds on the frames since --start. template is faster")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
+    q.add_argument("--direction-lock", dest="lock", action="store_true", help="FlowState that also follows the camera's heading, smoothly")
 
 
 def main(argv=None):

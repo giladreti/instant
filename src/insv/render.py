@@ -80,7 +80,7 @@ class Clip:
 class Template:
     """The kernel's inputs, frame by frame, for a template stitch. Without FlowState every frame has the same ones."""
 
-    def __init__(self, clip, size, stabilise=True):
+    def __init__(self, clip, size, stabilise=True, lock=False):
         self.lenses = L = lens.parse(meta.offset(clip.meta))
         sw, sh = clip.size
         self.src, self.size = clip.size, size
@@ -90,7 +90,7 @@ class Template:
         self.bottom = BOTTOM.get(clip.camera, 0.)
         self.uv = [lens.lens_map(l, i == 0, MAP, clip.size) for i, l in enumerate(L)]
         self.masks = mask.masks(L, clip.camera, self.uv)          # made once, from the unstabilised maps
-        self.stabiliser = flowstate.Stabiliser(clip.path, clip.meta, L, clip.size, MAP) if stabilise else None
+        self.stabiliser = flowstate.Stabiliser(clip.path, clip.meta, L, clip.size, MAP, clip.frames if lock else None) if stabilise or lock else None
 
     def geometry(self, n):
         """(lens maps, view matrix)"""
@@ -205,19 +205,20 @@ def _raw(path, shape):
     return ["-f", "rawvideo", "-pix_fmt", "grayf32le", "-s", f"{shape[1]}x{shape[0]}", "-r", "25", "-i", str(path)]
 
 
-def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow"):
+def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", lock=False):
     """Render `count` frames from frame `start` to `out`, an ffmpeg output such as frames/%05d.png
+    lock: direction lock, which includes FlowState
     stitch: template or optflow. The flow carries over between frames and starts afresh at `start`, as in the SDK."""
-    _run(clip, size, out, start, count, options, stabilise, workers, stitch, False)
+    _run(clip, size, out, start, count, options, stabilise, workers, stitch, False, lock=lock)
 
 
-def video(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", audio=True, progress=None):
+def video(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", audio=True, progress=None, lock=False):
     """Render `count` frames from frame `start` to a video. The encoder gets the pictures the SDK's encoder would get;
     `options` are ffmpeg's for the encoder. The sound is copied. progress(n) is called with the number of frames under way."""
     space = [f"-{o}" for o in ("color_primaries", "color_trc", "colorspace")]
     tags = ["-color_range", "pc" if clip.full_range else "tv", *itertools.chain(*((o, "bt709") for o in space))]
     sound = ["-map", "0:a:0?", "-c:a", "copy"] if audio else []
-    _run(clip, size, out, start, count, [*sound, *tags, *options], stabilise, workers, stitch, True, progress)
+    _run(clip, size, out, start, count, [*sound, *tags, *options], stabilise, workers, stitch, True, progress, lock)
 
 
 def _export_graph(d, size, ten):
@@ -229,16 +230,16 @@ def _export_graph(d, size, ten):
             f"[p0]crop={w}:{h}:0:0[py];[p1]crop={w // 2}:{h // 2}:0:{h}[pu];[p2]crop={w // 2}:{h // 2}:{w // 2}:{h}[pv];[py][pu][pv]mergeplanes=0x001020:yuv420p[yuv]"]
 
 
-def _run(clip, size, out, start, count, options, stabilise, workers, stitch, export, progress=None):
+def _run(clip, size, out, start, count, options, stabilise, workers, stitch, export, progress=None, lock=False):
     if stitch not in STITCH:
         raise ValueError(f"stitch must be one of {', '.join(STITCH)}")
-    moving = stabilise or stitch == "optflow"
+    moving = stabilise or lock or stitch == "optflow"
     w, h = size
     left = clip.frames - start
     count = left if count is None else min(count, left)
     if count < 1:
         raise ValueError(f"the clip has {clip.frames} frames")
-    _start(clip, size, stabilise)                                  # workers are forked from here and share it
+    _start(clip, size, stabilise, lock)                                  # workers are forked from here and share it
     first = _worker.frame(start)                                  # for the shapes, and all there is when nothing moves
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
     with tempfile.TemporaryDirectory(prefix="insv-") as d:
