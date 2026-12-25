@@ -123,5 +123,10 @@ kernel void stitch(write_only image2d_t dst, unsigned int frame, read_only image
   float2 o = mesh_uv(stack4(params, (int2)(p.x, 0), 1), stack4(params, (int2)(p.y, 4), 1));
   float3 v = stitch_pixel(o, convert_int2(vload2(0, n + 35)), vload2(0, n + 37), vload2(0, n + 33), n, n + 16, maps, ly, lu, lv, ry, ru, rv);
   /* the first row of the SDK's framebuffer is the bottom row of its image */
-  write_imagef(dst, (int2)(p.x, get_global_size(1) - 1 - p.y), (float4)(rt_unorm8(v) / 255.0f, 1.0f));
+  int2 at = (int2)(p.x, get_global_size(1) - 1 - p.y);
+#if TEN                                        /* for video export: 10 bits, in the high bits of 16 */
+  write_imagef(dst, at, (float4)(rt_unorm10(v) * 64.0f / 65535.0f, 1.0f));
+#else
+  write_imagef(dst, at, (float4)(rt_unorm8(v) / 255.0f, 1.0f));
+#endif
 }

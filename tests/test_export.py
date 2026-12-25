@@ -1,0 +1,64 @@
+"""The passes of a video export against captures of the SDK's (.oracle/*_video/gl)"""
+import pytest
+from clstep import *
+from insv.render import export_kernels
+CASES = [k for k in ("x4", "x6") if (ROOT / f".oracle/{k}_video/gl/draws.jsonl").exists()]
+TYPE = {"rgba8": (cl.channel_order.RGBA, cl.channel_type.UNORM_INT8, np.uint8, 4), "rgba16": (cl.channel_order.RGBA, cl.channel_type.UNORM_INT16, np.uint16, 4),
+        "gray8": (cl.channel_order.R, cl.channel_type.UNORM_INT8, np.uint8, 1), "gray16": (cl.channel_order.R, cl.channel_type.UNORM_INT16, np.uint16, 1)}
+
+def image(a, kind):
+    o, t, d, n = TYPE[kind]
+    return cl.Image(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, cl.ImageFormat(o, t), shape=a.shape[1::-1], hostbuf=np.ascontiguousarray(a, d))
+
+def run(kernel, size, kind, *args):
+    o, t, d, n = TYPE[kind]
+    out = cl.Image(ctx, mf.WRITE_ONLY, cl.ImageFormat(o, t), shape=size); kernel(q, size, None, out, np.uint32(0), *args)
+    a = np.empty((size[1], size[0], n), d); cl.enqueue_copy(q, a, out, origin=(0, 0), region=size); return a.squeeze()
+
+def planar(luma, chroma):
+    """The SDK's luma and interleaved chroma textures as our single picture"""
+    return np.vstack([luma, np.hstack([chroma[:, ::2], chroma[:, 1::2]])])
+
+def setup(k):
+    c = Cap(ROOT / f".oracle/{k}_video/gl"); ten = k == "x6"
+    return c, ten, build(export_kernels(not ten, ten)), lambda *p: [i for i, r in enumerate(c.r) if r["prog"] in p]
+
+def packed(c, i, pair, ten):
+    """Output of the luma draw i and the chroma draw after it"""
+    j = next(j for j in range(i + 1, len(c.r)) if c.r[j]["prog"] == pair); h = c.r[i]["viewport"][3]
+    k = c.out(i)[:h].reshape(h, -1), c.out(j)[h:h + h // 2].reshape(h // 2, -1)
+    return planar(*[a.copy().view("<u2") if ten else a for a in k])
+
+@pytest.mark.parametrize("k", CASES)
+def test_draw(k):
+    c, ten, P, at = setup(k); kind = "rgba16" if ten else "rgba8"
+    for i in at(18)[:3]:
+        r = c.r[i]; w, h = r["out"]["dim"]; tf, fs = c.uni(i, "TexFormatParam"), c.uni(i, "FSParam"); st = int(round((r["count"] / 12) ** .5))
+        Y = [img(c.tex(i, s)) for s in ("samplerImage", "samplerImage_sub0", "samplerImage_sub1", "samplerImageRight", "samplerImageRight_sub0", "samplerImageRight_sub1")]
+        a = run(P.stitch, (w, h), kind, Y[0], fimg(params((w, h), (2 * st, st), fs[:16], tf[16:33], tf[34:36], fs[16:18], tf[36:38])),
+                fimg(maps(c.tex(i, "leftUVLookupMap"), c.tex(i, "leftAlphaLookupMap"))), *Y)[::-1, :, :3]
+        g = c.out(i)[..., :3]
+        g = np.rint(g * 1023).astype(int) if ten else g
+        d = a // 64 != g if ten else a != g
+        assert d.sum() == 0, (i, int(d.sum()), int(np.abs(a.astype(int) // (64 if ten else 1) - g).max()))
+
+@pytest.mark.parametrize("k", CASES)
+def test_pack(k):
+    c, ten, P, at = setup(k)
+    for first in (True, False):
+        prog, pair = (36, 39) if first else (42, 45); t = ten and first
+        for i in at(prog)[:3]:
+            rgb = c.tex(i, "tex")[::-1]; h, w = rgb.shape[:2]
+            if t: rgb = np.rint(rgb * 1023) * 64
+            src = image(rgb, "rgba16" if t else "rgba8")
+            a = run(P.pack1 if first else P.pack2, (w, h * 3 // 2), "gray16" if t else "gray8", src, src)
+            j = [j for j in range(i + 1, len(c.r)) if c.r[j]["prog"] == pair]
+            if j and c.r[j[0]]["uniforms"]["tex"]["blob"] == c.r[i]["uniforms"]["tex"]["blob"]: assert (a != packed(c, i, pair, t)).sum() == 0, (first, i)
+
+@pytest.mark.parametrize("k", CASES)
+def test_unpack(k):
+    c, ten, P, at = setup(k)
+    for i in at(33)[:3]:
+        y, u, v = (c.tex(i, s) for s in ("samplerImage", "samplerImage_sub0", "samplerImage_sub1"))
+        yuv = image(np.vstack([y, np.hstack([u, v])]), "gray16" if ten else "gray8"); h, w = y.shape
+        assert (run(P.unpack, (w, h), "rgba8", yuv, yuv)[..., :3] != c.out(i)[::-1, :, :3]).sum() == 0, i

@@ -195,18 +195,55 @@ def strip_mask(lines, lenses, tables, erode):
     return m[0] & m[1]
 
 
+@numba.njit(cache=True)
+def _corner(v, n):
+    """Clamped position on an axis of n: index, next index, the two weights as `corners` has them, and whether v is positive"""
+    v = min(v, np.float32(n - 1))
+    if v > 0:
+        i = int(v)
+        a = (np.float32(1) - v) + np.float32(i)
+        return i, min(i + 1, n - 1), a, np.float32(1) - a, True
+    return 0, min(1, n - 1), np.float32(1), np.float32(0), False
+
+
+@numba.njit(cache=True)
+def _read(luma, line, ten_bit):
+    h, w = luma.shape
+    rows, cols = line.shape[:2]
+    out = np.zeros((rows, cols), np.uint8)
+    third = np.float32(cols) / np.float32(3 * cols), np.float32(rows) / np.float32(3 * rows)
+    scale, ninth = np.float32(255) / np.float32(1023), np.float32(1) / np.float32(9)
+    for r in range(rows):
+        for c in range(cols):
+            total = 0
+            for y in range(3 * r, 3 * r + 3):
+                j, j1, b, _, py = _corner(np.float32(y) * third[1], rows)
+                for x in range(3 * c, 3 * c + 3):
+                    i, i1, a, fx, _ = _corner(np.float32(x) * third[0], cols)
+                    w00 = a * b if py else a
+                    w01 = b - a * b if py else fx
+                    w10, w11 = a - w00, (fx - b) + w00
+                    u = ((line[j, i, 0] * w00 + line[j, i1, 0] * w01) + w10 * line[j1, i, 0]) + w11 * line[j1, i1, 0]
+                    v = ((line[j, i, 1] * w00 + line[j, i1, 1] * w01) + w10 * line[j1, i, 1]) + w11 * line[j1, i1, 1]
+                    if not ten_bit and not (u > 0 and v > 0):
+                        continue             # the 8 bit reader blanks what is left of or above the picture
+                    k, k1, p, fp, _ = _corner(u * np.float32(w), w)
+                    m, m1, q, _, qy = _corner(v * np.float32(h), h)
+                    w00 = p * q if qy else p
+                    w01 = q - p * q if qy else fp
+                    w10, w11 = p - w00, (fp - q) + w00
+                    t = ((np.float32(luma[m, k]) * w00 + np.float32(luma[m, k1]) * w01) + w10 * np.float32(luma[m1, k])) + w11 * np.float32(luma[m1, k1])
+                    n = int(t)
+                    if ten_bit:              # getImageNormUchar
+                        n = int(np.float32(n) * scale + np.float32(.5))
+                    total += min(n, 255)
+            out[r, c] = np.uint8(np.rint(np.float32(total) * ninth))
+    return out
+
+
 def picture_strip(luma, line):
     """The lens's luma along the strip, three times finer both ways, then averaged down. luma: uint8, or uint16 with 10 bits"""
-    h, w = 3 * ROWS, 3 * COLS
-    x, y = np.meshgrid(np.arange(w).astype(F) * (F(COLS) / F(w)), np.arange(h).astype(F) * (F(ROWS) / F(h)))
-    uv = sample(line, x, y)
-    v = sample(luma.astype(F)[..., None], uv[..., 0] * F(luma.shape[1]), uv[..., 1] * F(luma.shape[0]))[..., 0].astype(int)
-    if luma.dtype == np.uint16:                    # getImageNormUchar; the 8 bit reader blanks what is left of or above the picture instead
-        v = np.minimum((v.astype(F) * (F(255) / F(1023)) + F(.5)).astype(int), 255)
-    else:
-        v = np.where((uv > 0).all(-1), v, 0)
-    s = v.reshape(ROWS, 3, COLS, 3).sum((1, 3))
-    return np.rint(s.astype(F) * (F(1) / F(9))).astype(np.uint8)
+    return _read(luma, line, luma.dtype == np.uint16)
 
 
 def _half(a):

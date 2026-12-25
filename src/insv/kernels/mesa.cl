@@ -43,3 +43,12 @@ float3 rt_unorm8(float3 v) {
                            (float3)(65536.0f), v >= 0.25f), (float3)(32768.0f), v >= 0.5f);
   return floor(floor(v * k) / k * 255.0f + 0.5f);
 }
+
+/* The same for a 10 bit render target: below 1/8 the short form is rounded, not cut (multiples of 2^-17).
+ * 1023 = 1024 - 1, so k * 1023 / 2^n is exact in integers. */
+float3 rt_unorm10(float3 v) {
+  v = clamp(v, 0.0f, 1.0f);
+  float3 k = select(select((float3)(131072.0f), (float3)(65536.0f), v >= 0.25f), (float3)(32768.0f), v >= 0.5f);
+  uint3 n = convert_uint3(floor(fma(v, k, select((float3)(0.5f), (float3)(0.0f), v >= 0.125f)))), d = convert_uint3(k);
+  return convert_float3((n * 1023 + d / 2) / d);
+}

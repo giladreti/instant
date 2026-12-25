@@ -1,5 +1,6 @@
 """insv: stitch Insta360 clips with the MediaSDK's own arithmetic."""
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,6 +32,30 @@ def frames(a):
     render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch)
 
 
+def video(a):
+    c = render.Clip.open(a.clip)
+    count = c.frames - a.start if a.count is None else min(a.count, c.frames - a.start)
+    if count < 1:
+        raise ValueError(f"the clip has {c.frames} frames")
+
+    def progress(n):
+        if sys.stderr.isatty():
+            print(f"\r{n + 1}/{count}", end="", file=sys.stderr, flush=True)
+    options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(a.crf)]), "-preset", a.preset]
+    if a.codec == "libx265":
+        options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
+    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress)
+    if sys.stderr.isatty():
+        print(file=sys.stderr)
+
+
+def clip_options(q):
+    q.add_argument("--size", type=size, default=(5760, 2880), help="default 5760x2880")
+    q.add_argument("--start", type=int, default=0, help="first frame, from 0")
+    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; it builds on the frames since --start. template is faster")
+    q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="insv", description=__doc__)
     s = p.add_subparsers(dest="command", required=True)
@@ -40,16 +65,23 @@ def main(argv=None):
     q = s.add_parser("frames", help="stitch frames to PNG")
     q.add_argument("clip", type=Path)
     q.add_argument("out", type=Path, help="folder for N.png")
-    q.add_argument("--size", type=size, default=(5760, 2880), help="default 5760x2880")
-    q.add_argument("--start", type=int, default=0, help="first frame, from 0")
     q.add_argument("--count", type=int, default=1, help="how many frames")
-    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; it builds on the frames since --start. template is faster")
-    q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
+    clip_options(q)
     q.set_defaults(run=frames)
+    q = s.add_parser("video", help="stitch to a video, with the clip's sound")
+    q.add_argument("clip", type=Path)
+    q.add_argument("out", type=Path, help="such as out.mp4")
+    q.add_argument("--count", type=int, help="how many frames; all by default")
+    clip_options(q)
+    q.add_argument("--codec", choices=("libx264", "libx265"), default="libx264")
+    q.add_argument("--crf", type=int, default=18, help="quality, lower is better; default 18")
+    q.add_argument("--bitrate", help="such as 60M, in place of --crf")
+    q.add_argument("--preset", default="fast", help="encoder preset, default fast")
+    q.set_defaults(run=video)
     a = p.parse_args(argv)
     try:
         a.run(a)
-    except (ValueError, NotImplementedError, OSError) as e:
+    except (ValueError, NotImplementedError, OSError, subprocess.CalledProcessError) as e:
         sys.exit(f"insv: {e}")
 
 
