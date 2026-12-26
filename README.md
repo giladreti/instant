@@ -1,7 +1,7 @@
 # insv
 
-Stitches Insta360 clips (`.insv`) into 360 video or pictures, on the command line or in a browser. It uses only the
-algorithms of Insta360's MediaSDK 3.2.0, rebuilt step by step in Python with the pixel work in ffmpeg's OpenCL filter,
+Stitches Insta360 clips (`.insv`) into 360 video or pictures, on the command line or in a browser. Unless you ask for
+something of our own, it uses only the algorithms of Insta360's MediaSDK 3.2.0, rebuilt step by step in Python with the pixel work in ffmpeg's OpenCL filter,
 and checked against the SDK frame by frame. The SDK is not needed to run it.
 
 [docs/sdk](docs/sdk/README.md) describes what the SDK does: an overview that says for each step whether ours is exact, and a file per feature.
@@ -61,6 +61,9 @@ The times are seconds of the clip. All of this works for photos too, but for the
 
 `--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
 `auto` takes what an X4 noted in the clip. Without the option nothing is assumed, as in the SDK.
+
+Not the SDK's but our own is `--enhance natural` or `--enhance vivid`, with `--enhance-strength` 0 to 100: it sets brightness, contrast and colour by what is in the
+picture ([how](docs/own/enhance.md)). It is off by default, and with it the pictures are no longer those of the SDK.
 
 The SDK's colour plus, defringe and deflicker are neural networks that we do not have, only what is around them. `--sdk-colorplus`, `--sdk-defringe` and
 `--sdk-deflicker` (videos only, and only where the camera noted flickering lamps) run the networks in your own copy of the MediaSDK 3.2.0 for Linux, in a process of its own: name its folder, the one with `lib` and `bin/models`, with

@@ -304,6 +304,7 @@ def _chain(d, passes, size, form, picture="rgb", last="passed", used=0):
     """The passes after the stitch, from [picture] to [last], all on the GPU. A pass is (source, steps): an OpenCL program and its
     kernels in order, each as (kernel, inputs, output, size). Inputs and outputs are names of pictures: `in` is what the pass
     gets, `out` what it must give, any other is its own. Every picture has the format of the first one, `form` (rgba, 8 or 16 bit).
+    A kernel with a comma in it is a chain of ffmpeg's own filters instead, and may change the format for the kernels after it.
     In place of a kernel's name there can be a Python function of a small picture; see tap.Tap. used: how many there are already.
     Gives (the graph, the taps)."""
     g, taps = [], []
@@ -326,7 +327,8 @@ def _chain(d, passes, size, form, picture="rgb", last="passed", used=0):
                 taps.append(tap.Tap(d / f"tap{used + len(taps)}", kernel, sizes[inputs[0]], (w, h), form))
                 g += taps[-1].graph(2 + used + len(taps), taken[1:-1], label[output])
                 continue
-            g.append(f"{taken}program_opencl=source={d}/{n}.cl:kernel={kernel}:inputs={len(inputs)}:size={w}x{h}[{label[output]}]")
+            step = kernel if "," in kernel else f"program_opencl=source={d}/{n}.cl:kernel={kernel}:inputs={len(inputs)}:size={w}x{h}"
+            g.append(f"{taken}{step}[{label[output]}]")
         picture = label["out"]
     return [*g, f"[{picture}]null[{last}]"], taps
 

@@ -13,53 +13,23 @@ Rules that hold for every item:
 
 ## 1. Finish the core
 
-- [ ] **New defaults** (user, 2026-12-26): image fusion, denoise, defringe and deflicker on, in the command line and the web UI. What it takes:
-  - Each gets a way to turn it off, and one option such as `--plain` turns all off, `--accessory auto` too. The comparisons with the SDK use it.
-  - Defringe: our own version is the default. It left less violet than the SDK's, hardly touched real colours and needs no SDK (measured on two clips). `--sdk-defringe` stays.
-  - Deflicker: the SDK's version, which only acts where the camera noted flicker. Ours is tested on simulated light only, so it stays opt-in until there is a real clip. Without the SDK's folder the step is left out with a message, not an error.
-  - Denoise needs the SDK only for photos from ISO 400 on; without the folder it is left out there, with a message.
-  - Side effect, as in the SDK: denoise turns the video of a 10 bit clip into 10 bit H.265. Say so when it happens.
-  - Measure the time of a full-size export with all of them on. The preview may need to leave out the slow ones.
-
-- [ ] **Make `--accessory auto` the default**, in the command line and the web UI (user, 2026-12-26). What it takes:
-  - Now `auto` stops with an error when the clip does not say what was on the lenses. As the default it must go on without an accessory instead.
-  - `--accessory none` turns it off. The comparisons with the SDK's own default have to use it, or they compare two different things.
-  - `insv` says which accessory it used, and when a clip leaves the question open.
-  - `--stitch sdk-ai` refuses an accessory (next items). Until that is solved, an accessory found by `auto` is left out there, with a message; one that was asked for by name still stops with an error.
-
-- [ ] **Merge `geometry`** (photos, flat views, direction lock, lens guards and dive cases, colour spaces). *Done when* the full test suite passes and the branch is in `main`.
-- [ ] **First: AI stitch behind lens guards, dive cases and filters** (the user asked for it twice). `--stitch sdk-ai` with `--accessory` stops with an error. See "AI stitch and lens guards" below.
-- [ ] **AI stitch for photos.** Refused for the same reason: a photo has both lenses in one picture and other flow settings, and how the SDK runs the network on it was not worked out.
+- [x] **`geometry` merged**: photos, flat views, direction lock, lens guards and dive cases, colour spaces.
+- [ ] **Merge the new defaults and `enhance`** (branch `enhance-in`). Written and run on all four cameras and a photo: `--accessory auto`, image fusion, denoise, our own defringe, and the SDK's deflicker where the camera noted flicker; `--plain` turns them all off. *Done when* the full test suite passes.
+- [ ] **Exports with `--sdk-defringe` can hang** (seen three times out of three in one test, not in another run). Being looked into. The defaults do not use that option.
+- [ ] **AI stitch behind the other lens guards, dive cases and filters.** X4 with standard guards, the user's case, is exact over 14 frames, and `--accessory auto` uses it. The others run, but most are not compared with the SDK yet.
+- [ ] **AI stitch for photos.** Refused so far: a photo has both lenses in one picture and other flow settings, and how the SDK runs the network on it was not worked out.
 - [ ] **Compare more at full size, 5760x2880.** Most comparisons were made at 1024x512. At full size these are still to do: dynamic stitch, image fusion, AI stitch, defringe and colour plus on video. Sizes can pick other code paths, such as a finer mesh.
 - [ ] **Direction lock pointing exactly up or down** stops with an error, because the SDK nudges its "up" direction there and that step was not rebuilt. Rare, but a long export should not die of it.
 
-### AI stitch and lens guards
-
-It is a gap in `insv`, not a known limit of the SDK. The two features were rebuilt separately, and nobody checked how the SDK combines them, so `insv` refuses rather than give a picture that may be wrong.
-
-What a guard or case changes on the way to the network:
-
-- **The lens model:** glass bends the light, so the same direction lands elsewhere in the picture. This part is already done, for every stitch.
-- **The usable strip at the seam:** behind glass, optical flow uses only the middle of the strip where both lenses see the same thing. The AI stitch looks at a wider strip, and its network also gets masks of what each lens sees. Which width and masks the SDK gives it behind glass is not known.
-- **How far the picture may move:** the limits for the network's answer are worked out from those masks.
-
-*To do:* run the SDK with both options, compare it with ours with the refusal lifted, and read the code where they differ. *Done when* consecutive frames are identical for each accessory type and the refusal is gone.
-
-This matters for the user's own footage: the X4 had standard lens guards on. Until it is done:
-
-- `--accessory auto` with optical flow or dynamic stitch takes the guards into account.
-- `--stitch sdk-ai` without `--accessory` works on those clips and matches the SDK's default, which ignores the guards.
-
 ## 2. Connect our own replacements
 
-They stand in for the SDK's four locked networks, so that those features work without the SDK. All are finished on their own branches, off by default, and need their options in the command line and the web UI.
+They stand in for the SDK's four locked networks, so that those features work without the SDK. `enhance` and `defringe` are connected; the other two are finished on their own branches and need their options in the command line and the web UI.
 
-- [ ] **`--enhance natural|vivid`** (`own-colour`), instead of colour plus. Both looks stay; `vivid` is being moved closer to the SDK's. *Then* look at the new comparison sheet together. Also correct `docs/own/enhance.md`: it says the user ruled out an open network. The user never did; it was the coordinator's own conclusion, passed on wrongly.
-- [ ] **Pick the best method on quality alone** (user, 2026-12-26: "personal use only, use whatever is best"). Some open networks were rejected or not tried because of their licence. Being tested now:
-  - colour: AdaInt on all clips and smoothed over time, LUTwithBGrid, SVDLUT, against our `natural` and `vivid`;
-  - seam: S2M2 and Fast-FoundationStereo, against the present network of `parallax`.
-  *Done when* there is a comparison sheet for each, and the user has seen the colours, as those are a matter of taste.
-- [ ] **`--defringe`** (`own-defringe`), instead of the SDK's defringe. Its correction of each lens's colour shift needs a small hook before the stitch.
+- [x] **`--enhance natural|vivid`**, instead of colour plus, off by default. The user approved the new `vivid` on normal pictures.
+- [x] **Open networks for colour**, judged on quality alone: AdaInt, LUTwithBGrid and SVDLUT were worse than `vivid`; AdaInt with our protection steps came close ([enhance](docs/own/enhance.md)). None is added.
+- [ ] **Open networks for the seam**, judged on quality alone: S2M2 and Fast-FoundationStereo against the present network of `parallax`. *Done when* there is a comparison sheet.
+- [x] **`--defringe`**, on by default.
+- [ ] **Its correction of each lens's colour shift** needs a small hook before the stitch, and is not connected. It mattered on one of six clips (an X5).
 - [ ] **Own deflicker** (`own-deflicker`): works out the lamp's bands from the clip's exposure times. Needs a third input to the stitch. To be labelled "tested on simulated light only" until there is a real clip (section 8).
 - [ ] **`--stitch parallax`** (`own-aiflow`), instead of the AI stitch, marked experimental: things nearer than about 9 cm are cut, and edges of near things can be jagged. Its network is trained partly on research-only data. That is fine for personal use, and has to be looked at again if `insv` is ever distributed.
 
@@ -67,6 +37,7 @@ They stand in for the SDK's four locked networks, so that those features work wi
 
 An export at 5760x2880 with optical flow made about 2 frames per second. Measure on a quiet computer first, then change what holds it up.
 
+- [ ] **Measure a full-size export with all defaults on.** Denoise runs on every export now and is likely the slowest step.
 - [ ] **Decode on the GPU.** 480 frames were identical to the CPU's, 2.4 to 3.5 times as fast, so it can be the default. It needs a fallback to the CPU: the X4 Air run failed once with "hardware busy".
 - [ ] **Decode once.** Optical flow decodes the clip a second time to see the brightness at the seam.
 - [ ] **Denoise.** Its search works on full pictures on the CPU. Move it to OpenCL if that gains; default only if exact.
@@ -109,7 +80,6 @@ Maybe later: **music**. The raw sound is already a stage of its own between deco
 
 Small or rare; each is described in its file in `docs/sdk/`.
 
-- [ ] **Point out noted lens guards.** When a clip says a guard was on and `--accessory` is not given, `insv info` and the web UI should say so and suggest `auto`, without changing the picture.
 - [ ] **`--accessory auto` beyond X4.** The SDK goes on to a sensor value and a picture classifier on X5, X6 and X4 Air ([accessories](docs/sdk/accessories.md)).
 - [ ] **HDR photo brackets.** The SDK merges three or more photos before the stitch. Only read, as there is no sample ([photos](docs/sdk/photos.md)).
 - [ ] **Clips with both lenses in one video track** are refused, as are clips without exposure records and with an off-centre window crop. We have none.

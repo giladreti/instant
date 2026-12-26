@@ -55,8 +55,8 @@ VIOLET = ["--sdk-defringe", "--tint", "100", "--warmth", "-100", "--contrast", "
 WHAT = {"violet": VIOLET, "df": ["--sdk-defringe"], "cp": ["--sdk-colorplus"], "all": ["--sdk-defringe", "--sdk-colorplus", "--exposure", "30", "--definition", "40"]}
 WHAT |= {"mix": [*WHAT["all"], "--denoise"], "violetmix": [*VIOLET, "--denoise"]}      # these captures of the SDK on one core, see docs/sdk/denoise.md
 def chain(name):
-    k, what = name.removeprefix("enc_").split("_"); a = argparse.ArgumentParser(); cli.clip_options(a); a = a.parse_args(["--size", "1024x512", "--sdk", str(SDK), *WHAT[what]])
-    c = render.Clip.open(CLIPS[k]); ten = name.startswith("enc_") and a.sdk_defringe and c.ten_bit; return c, a.denoise, ten, *cli.passes(a, c, ten, name.startswith("enc_"))
+    k, what = name.removeprefix("enc_").split("_"); a = argparse.ArgumentParser(); cli.clip_options(a); a = a.parse_args(["--size", "1024x512", "--plain", "--sdk", str(SDK), *WHAT[what]])
+    c = render.Clip.open(CLIPS[k]); cli.settle(a, c); ten = name.startswith("enc_") and a.sdk_defringe and c.ten_bit; return c, a.denoise, ten, *cli.passes(a, c, ten, name.startswith("enc_"))
 
 @pytest.mark.parametrize("d", sorted(p.parent for p in NET.glob("*_*/7.png")), ids=lambda d: d.name)
 def test_pictures(d, tmp_path):

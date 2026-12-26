@@ -8,7 +8,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, export, meta, photodenoise, render, sdkdefringe, sdkdeflicker, sdknet, view, web
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, meta, photodenoise, render, sdkdefringe, sdkdeflicker, sdknet, view, web
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -28,6 +28,12 @@ def size(text):
     if min(w, h) < 16 or w % 2 or h % 2 or max(w, h) > 16384:
         raise argparse.ArgumentTypeError("width and height must be even, from 16 to 16384")
     return w, h
+
+
+def percent(text):
+    if not text.isdecimal() or int(text) > 100:
+        raise argparse.ArgumentTypeError(f"a whole number from 0 to 100, not {text!r}")
+    return int(text)
 
 
 def picture(a):
@@ -188,7 +194,8 @@ def passes(a, clip, ten=False, video=False):
                 last = sdkdefringe.last(network, rate)
     if a.denoise and not video and not clip.photo:
         out += denoise.passes(a.size)
-    return out + defringe.passes(a.defringe) + adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS}), last
+    own = defringe.passes(a.defringe) + (enhance.passes(a.enhance, a.enhance_strength) if a.enhance else [])          # defringe first: brightened things look like blown out light
+    return out + own + adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS}), last
 
 
 def clip_options(q):
@@ -212,6 +219,8 @@ def stitch_options(q):
     g = q.add_argument_group("our own, not the SDK's", "see docs/own")
     g.add_argument("--defringe", type=percent, metavar="N", help=f"take away blue and violet rims next to blown out light, 0 to 100; {DEFRINGE} by default, 0 with --sdk-defringe")
     g.add_argument("--no-defringe", dest="defringe", action="store_const", const=0)
+    g.add_argument("--enhance", choices=tuple(enhance.STYLES), help="off by default. Set brightness, contrast and colour by what is in the picture, before the sliders: natural is restrained, vivid has more punch")
+    g.add_argument("--enhance-strength", type=percent, default=100, metavar="N", help="0 to 100, the default")
     g = q.add_argument_group("what needs the MediaSDK", "these and --stitch sdk-ai use networks that run in your own copy of it, see docs/sdk/defringe-colour-plus.md, deflicker.md and ai-stitch.md")
     g.add_argument("--sdk", metavar="FOLDER", help="the SDK's folder, the one with lib and bin/models; default: the environment's INSV_SDK")
     g.add_argument("--sdk-colorplus", action="store_true", help="the SDK's colour plus: colours set by what is in the picture, and local contrast")

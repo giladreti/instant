@@ -21,7 +21,7 @@ import urllib.parse
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, export, render, sdknet, view
+from . import accessory, adjust, enhance, export, render, sdknet, view
 
 PAGE = Path(__file__).with_name("web.html")
 LOCAL = "127.0.0.1", "localhost"
@@ -82,6 +82,13 @@ def _filters(o):
     if any(k.startswith("--sdk") for k in on):                   # not for --no-sdk-
         sdknet.folder()
     return on
+
+
+def _enhance(o):
+    """Our own enhancement, as options of the command line"""
+    style = _choice(o, "enhance", ("", *enhance.STYLES), "")
+    strength = _number(o, "enhance-strength", 0, 100, 100)
+    return ["--enhance", style, "--enhance-strength", str(strength)] if style and strength else []
 
 
 def _stitch(o, default):
@@ -201,12 +208,13 @@ class App:
         steady = _choice(o, "steady", tuple(STEADY), "flowstate")
         look = _sliders(o.get("adjust", {}))
         adjusted, front = bool(look), [*_accessory(o, c), *_filters(o)]
+        ours = _enhance(o)
         size, flat = _view(o["view"], c) if o.get("view") else (f"{width}x{width // 2}", [])
         look += flat
-        args = ["--size", size, "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady], *front, *look]
-        name = f"{c.path.stem}_{size if flat else width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}{''.join('_' + x.lstrip('-') for x in front if x != '--accessory')}{'_adjusted' if adjusted else ''}{'_view' if flat else ''}_{start}-{start + count - 1}"
+        args = ["--size", size, "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady], *front, *ours, *look]
+        name = f"{c.path.stem}_{size if flat else width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}{''.join('_' + x.lstrip('-') for x in front if x != '--accessory')}{'_' + '-'.join(ours[1::2]) if ours else ''}{'_adjusted' if adjusted else ''}{'_view' if flat else ''}_{start}-{start + count - 1}"
         if kind == "photo":
-            args = ["--size", size, "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else []), *front, *look]
+            args = ["--size", size, "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else []), *front, *ours, *look]
             name = name.rsplit("_", 1)[0]
         if kind == "video":
             args += ["--codec", _choice(o, "codec", ("libx264", "libx265"), "libx264"), "--sound", _choice(o, "sound", export.SOUND, "sdk"), "--progress"]
@@ -359,7 +367,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             o = {"width": int(q.get("width", 1920)), "stitch": q.get("stitch", "template")}
             n = self.index(parts[2])
             f = app.picture(n, int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _stitch(o, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
-                            [*_accessory(q, app.clip(n)), *_sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}), *_filters({k: q[k] == "1" for k in USUAL + EXTRA if k in q})])
+                            [*_accessory(q, app.clip(n)), *_sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}), *_filters({k: q[k] == "1" for k in USUAL + EXTRA if k in q}),
+                             *_enhance({k: int(v) if k == "enhance-strength" else v for k, v in q.items()})])
             return self.reply(f.read_bytes(), "image/png")
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])

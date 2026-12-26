@@ -40,7 +40,7 @@ def test_only_this_page(site):
     assert site("GET", "/api/clip/-1")[0] == 404
     assert site("GET", "/../pyproject.toml")[0] == 404
 
-@pytest.mark.parametrize("bad", [{"clip": 5}, {"clip": 0, "start": 100}, {"clip": 0, "count": 101}, {"clip": 0, "width": 123}, {"clip": 0, "stitch": "--x"}, {"clip": 0, "crf": "1"}, {"clip": 0, "adjust": {"exposure": 101}}, {"clip": 0, "adjust": {"--out": 1}}, {"clip": 0, "adjust": [1]}, {"clip": 0, "sdk-defringe": "yes"}, []])
+@pytest.mark.parametrize("bad", [{"clip": 5}, {"clip": 0, "start": 100}, {"clip": 0, "count": 101}, {"clip": 0, "width": 123}, {"clip": 0, "stitch": "--x"}, {"clip": 0, "crf": "1"}, {"clip": 0, "adjust": {"exposure": 101}}, {"clip": 0, "adjust": {"--out": 1}}, {"clip": 0, "adjust": [1]}, {"clip": 0, "sdk-defringe": "yes"}, {"clip": 0, "enhance": "loud"}, {"clip": 0, "enhance": "vivid", "enhance-strength": 101}, []])
 def test_bad_exports(site, bad): assert site("POST", "/api/jobs", bad, **{"X-Insv": "1"})[0] == 400
 
 def test_export(site):
@@ -74,6 +74,13 @@ def test_colour(site):
 
 def test_colour_options():
     assert web._sliders({"exposure": -20, "tint": 0, "definition": 5}) == ["--exposure=-20", "--definition=5"]
+
+def test_enhance(site, monkeypatch):
+    seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
+    assert site("POST", "/api/jobs", {"clip": 0, "count": 2, "enhance": "vivid", "enhance-strength": 60}, **{"X-Insv": "1"})[0] == 200
+    assert "_vivid-60_0-1" in wait(site, "done")["name"] and seen[0][seen[0].index("--enhance"):][:4] == ["--enhance", "vivid", "--enhance-strength", "60"]
+    site("GET", "/api/frame/0?enhance=natural&enhance-strength=30"); assert seen[1][-4:] == ["--enhance", "natural", "--enhance-strength", "30"]
+    assert site("GET", "/api/frame/0?enhance=loud")[0] == 400 and web._enhance({}) == web._enhance({"enhance": "vivid", "enhance-strength": 0}) == []
 
 def test_view(site):
     key = {"yaw": 10, "pitch": 0, "roll": 0, "fov": 80, "distance": 0}; ask = lambda **v: site("POST", "/api/jobs", {"clip": 0, "start": 1, "count": 9, "view": v}, **{"X-Insv": "1"})
