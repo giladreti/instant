@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, alpha, color, flowstate, lens, mask, mesh, meta, optflow, view
+from . import accessory, alpha, color, export, flowstate, lens, mask, mesh, meta, optflow, view
 
 F = np.float32
 MAP = 200, 100
@@ -30,10 +30,11 @@ def kernels(ten=False, flat=False):
         + "".join((KERNELS / n).read_text() for n in ("mesa.cl", "view.cl", "stitch.cl"))
 
 
-def export_kernels(full_range, ten, space="bt709"):
-    """The program with the passes of a video export. ten: the passes before the last have 10 bits. space: the clip's matrix"""
+def export_kernels(full_range, ten, space="bt709", ten_out=False):
+    """The stitch program with the passes of a video export. ten: the passes before the last have 10 bits; ten_out: all have. space: the clip's matrix"""
     table = lambda name, v: f"constant float {name}[] = {{{', '.join(float(x).hex() + 'f' for x in v)}}};\n"
-    return kernels(ten) + table("RGB2YUV1", color.to_yuv(full_range, ten, space)) + table("RGB2YUV2", color.to_yuv(full_range, False, color.encoded(space))) \
+    back = ten_out and not color.passes(color.again(space))          # a second conversion gets 8 bits, as the first does without a 10 bit export
+    return f"#define TEN_OUT {int(ten_out)}\n#define TEN_BACK {int(back)}\n" + kernels(ten) + table("RGB2YUV1", color.to_yuv(full_range, ten, space)) + table("RGB2YUV2", color.to_yuv(full_range, ten_out, color.encoded(space))) \
         + table("YUV2RGB", color.back(full_range, ten, space)) + (KERNELS / "export.cl").read_text()
 
 
@@ -62,6 +63,9 @@ class Clip:
     full_range: bool
     pix_fmt: str
     frames: int
+    duration: Fraction          # of the first video track, seconds
+    bitrate: int                # the same track's
+    channels: int               # of the sound, 0 without any
     space: tuple = ("bt709", color.BT709)          # color.space
     photo = False
     accessory = 0          # in front of the lenses, see accessory.TYPES
@@ -77,13 +81,15 @@ class Clip:
             from .photo import Photo
             return Photo.open(path)
         m = meta.read(path)
-        s = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_streams", "-of", "json", str(path)],
-                                      capture_output=True, text=True, check=True).stdout)["streams"]
+        streams = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
+                                            capture_output=True, text=True, check=True).stdout)["streams"]
+        s, a = ([x for x in streams if x["codec_type"] == t] for t in ("video", "audio"))
         if len(s) < 2:
             raise NotImplementedError("both lenses in one video track")
         v = s[0]
         return cls(Path(path), m, meta.camera(m), (v["width"], v["height"]), v["r_frame_rate"], v.get("color_range") == "pc" or v["pix_fmt"].startswith("yuvj"),
-                   v["pix_fmt"], int(v.get("nb_frames", 0)), color.space(v.get("color_space"), v.get("color_primaries"), v.get("color_transfer")))
+                   v["pix_fmt"], int(v.get("nb_frames", 0)), v.get("duration_ts", 0) * Fraction(v["time_base"]), int(v.get("bit_rate", 0)), a[0]["channels"] if a else 0,
+                   color.space(v.get("color_space"), v.get("color_primaries"), v.get("color_transfer")))
 
 
 class Template:
@@ -233,24 +239,32 @@ def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, wor
     _run(clip, size, out, start, count, options, stabilise, workers, stitch, False, passes, lock=lock, look=look)
 
 
-def video(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", audio=True, progress=None, passes=(), lock=False, look=None):
-    """Render `count` frames from frame `start` to a video. The encoder gets the pictures the SDK's encoder would get;
-    `options` are ffmpeg's for the encoder. The sound is copied. progress(n) is called with the number of frames under way."""
+def video(clip, size, out, start=0, count=None, options=None, stabilise=True, workers=None, stitch="optflow", sound="sdk", ten=False, progress=None, passes=(), lock=False, look=None):
+    """Render `count` frames from frame `start` to a video. The pictures and the sound are those of the SDK's own export; its last
+    picture comes twice, so ours does too when it runs to the end of the clip.
+    options: ffmpeg's for the encoder, in place of the SDK's (export.encoder). sound: sdk (encoded as the SDK does), copy or none.
+    ten: 10 bit video, for a 10 bit clip; others give 8 bits, as in the SDK. progress(n) is called with the number of frames under way."""
     if clip.photo:
         raise ValueError("a photo makes no video")
+    if sound not in export.SOUND:
+        raise ValueError(f"sound must be one of {', '.join(export.SOUND)}")
+    ten = ten and clip.ten_bit
     tags = ["-color_range", "pc" if clip.full_range else "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", color.tag(clip.space[0])]
-    sound = ["-map", "0:a:0?", "-c:a", "copy"] if audio else []
-    _run(clip, size, out, start, count, [*sound, *tags, *options], stabilise, workers, stitch, True, passes, progress, lock, look)
+    _run(clip, size, out, start, count, [*tags, *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, True, passes, progress, sound, ten, lock, look)
 
 
-def _export_graph(d, size, ten, passes=()):
-    """From [formats] and the picture [passed] on the GPU to [out], yuv420p. passes: on the picture that comes back from the first YUV"""
+def _export_graph(d, size, ten, ten_out, passes=()):
+    """From [formats] and the picture [passed] on the GPU to [yuv], yuv420p or yuv420p10le. passes: on the picture that comes back from the first YUV"""
     w, h = size
     cl = lambda k, h: f"program_opencl=source={d}/export.cl:kernel={k}:inputs=2:size={w}x{h}"
-    return [f"[formats]split=3[f0][f1][f2];[f0]format={'gray16le' if ten else 'gray'},hwupload[g0];[f1]format=rgba,hwupload[g1];[f2]format=gray,hwupload[g2]",
-            f"[g0][passed]{cl('pack1', h * 3 // 2)}[y0];[g1][y0]{cl('unpack', h)}[r1];[g2][r2]{cl('pack2', h * 3 // 2)},hwdownload,format=gray,split=3[p0][p1][p2]",
+    deep = lambda t: "gray16le" if t else "gray"
+    # ffmpeg narrows 16 bits to 10 without loss when the low bits repeat the high ones, as pack10 writes them
+    plane = ",format=gray10le" if ten_out else ""
+    return [f"[formats]split=3[f0][f1][f2];[f0]format={deep(ten)},hwupload[g0];[f1]format={'rgba64le' if ten_out else 'rgba'},hwupload[g1];[f2]format={deep(ten_out)},hwupload[g2]",
+            f"[g0][passed]{cl('pack1', h * 3 // 2)}[y0];[g1][y0]{cl('unpack', h)}[r1];[g2][r2]{cl('pack10' if ten_out else 'pack2', h * 3 // 2)},hwdownload,format={deep(ten_out)},split=3[p0][p1][p2]",
             *_chain(d, passes, "r1", "r2"),
-            f"[p0]crop={w}:{h}:0:0[py];[p1]crop={w // 2}:{h // 2}:0:{h}[pu];[p2]crop={w // 2}:{h // 2}:{w // 2}:{h}[pv];[py][pu][pv]mergeplanes=0x001020:yuv420p[yuv]"]
+            f"[p0]crop={w}:{h}:0:0{plane}[py];[p1]crop={w // 2}:{h // 2}:0:{h}{plane}[pu];[p2]crop={w // 2}:{h // 2}:{w // 2}:{h}{plane}[pv];"
+            f"[py][pu][pv]mergeplanes=0x001020:yuv420p{'10le' if ten_out else ''}[yuv]"]
 
 
 def _chain(d, passes, picture="rgb", end="passed"):
@@ -276,11 +290,10 @@ def _chain(d, passes, picture="rgb", end="passed"):
     return [*g, f"[{picture}]null[{end}]"]
 
 
-def _run(clip, size, out, start, count, options, stabilise, workers, stitch, export, passes=(), progress=None, lock=False, look=None):
+def _run(clip, size, out, start, count, options, stabilise, workers, stitch, video, passes=(), progress=None, sound="none", ten=False, lock=False, look=None):
     if stitch not in STITCH:
         raise ValueError(f"stitch must be one of {', '.join(STITCH)}")
     convert = color.passes(clip.space[1])
-    passes = [*convert, *passes]
     moving = stabilise or lock or stitch == "optflow" or isinstance(look, view.Move) and len(look.keys) > 1
     w, h = size
     left = clip.frames - start
@@ -292,11 +305,12 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, exp
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
     with tempfile.TemporaryDirectory(prefix="insv-") as d:
         d = Path(d)
-        deep = export and clip.ten_bit and len(passes) == len(convert)       # the sliders' pictures have 8 bits
-        ten = deep and not convert                                 # the converter gets 8 bits and gives 10
-        (d / "stitch.cl").write_text(kernels(ten, look is not None))
-        if export:
-            (d / "export.cl").write_text(export_kernels(clip.full_range, clip.ten_bit, clip.space[0]))
+        ten_bit = video and clip.ten_bit
+        stitched = ten_bit and (ten or not passes and not convert)      # with a pass after it the stitch has 10 bits only in a 10 bit export
+        deep = stitched or ten_bit and bool(convert)                    # the pictures' format: the converter always gives 10
+        (d / "stitch.cl").write_text(kernels(stitched, look is not None))
+        if video:
+            (d / "export.cl").write_text(export_kernels(clip.full_range, clip.ten_bit, clip.space[0], ten))
         rgba = "rgba64le" if deep else "rgba"
         pipes = d / "params", d / "maps"
         if moving:
@@ -313,20 +327,28 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, exp
         g = []
         for name, track in (("l", 1), ("r", 0)):      # the left lens is the second track
             sel = f"[0:v:{track}]trim=end_frame={count},{clock},format={clip.pix_fmt}"
-            g.append(sel + (",split[m0][l0];[m0]crop=16:16:0:0" + (",split[formats]" if export else "") + f",format={rgba},hwupload[main];[l0]" if name == "l" else ",") + f"{raw}extractplanes=y+u+v[{name}ya][{name}ua][{name}va]")
+            g.append(sel + (",split[m0][l0];[m0]crop=16:16:0:0" + (",split[formats]" if video else "") + f",format={rgba},hwupload[main];[l0]" if name == "l" else ",") + f"{raw}extractplanes=y+u+v[{name}ya][{name}ua][{name}va]")
             g += [f"[{name}{p}a]format={gray},hwupload[{name}{p}]" for p in "yuv"]
         g += [f"[1:v]{clock},hwupload[params]", f"[2:v]{clock},hwupload[maps]"]
         g.append(f"[main][params][maps][ly][lu][lv][ry][ru][rv]program_opencl=source={d}/stitch.cl:kernel=stitch:inputs=9:size={w}x{h}[rgb]")
-        g += _chain(d, [p(size, deep) for p in passes])
-        if not export:
+        g += _chain(d, [*(p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)])
+        inputs = []
+        if not video:
             g.append("[passed]hwdownload,format=rgba[out]")
         else:
-            g += _export_graph(d, size, clip.ten_bit, [p(size, False) for p in convert])      # the SDK converts twice
+            g += _export_graph(d, size, clip.ten_bit, ten, [p(size, ten) for p in color.passes(color.again(clip.space[0]))])
             rate = Fraction(clip.rate)
-            g.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])}[out]")
-            options = [*options, "-t", f"{float(count / rate):.6f}"]
+            total = export.length(clip) - start if count == left else count
+            g.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,tpad=stop_mode=clone:stop={max(0, total - count)},"
+                     f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])},setsar=0[out]")
+            if sound == "sdk":
+                export.sound(clip, start, total, d / "sound.m4a")
+                inputs, options = ["-i", str(d / "sound.m4a")], ["-map", "3:a", "-c:a", "copy", *options]
+            elif sound == "copy":
+                options = ["-map", "0:a:0?", "-c:a", "copy", *options]
+            options = [*options, "-t", f"{float(total / rate):.6f}"]
         cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path),
-               *_raw(pipes[0], first[0].shape), *_raw(pipes[1], first[1].shape),
+               *_raw(pipes[0], first[0].shape), *_raw(pipes[1], first[1].shape), *inputs,
                "-filter_complex", ";".join(g), "-map", "[out]", "-fps_mode", "passthrough", *options, str(out)]
         if not moving:
             subprocess.run(cmd, check=True)

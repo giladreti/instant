@@ -1,7 +1,7 @@
 """Copies of clips with other colour tags or with lenses turned out of line (.oracle/geometry_colour): the SDK's pictures and what its encoder got."""
 from pathlib import Path
 import cv2, numpy as np, pytest
-from insv import render
+from insv import adjust, render
 from insv.color import BT709, HLG, NONE, P3, P3PQ, SRGB, space
 O = Path(__file__).resolve().parent.parent / ".oracle/geometry_colour"
 
@@ -15,8 +15,11 @@ def test_pictures(d, tmp_path):
     render.frames(render.Clip.open(O / f"{d}.insv"), (1024, 512), tmp_path / "0.png", 0, 1, ["-update", "1"], stitch="template")
     assert (cv2.imread(str(O / d / "0.png")) != cv2.imread(str(tmp_path / "0.png"))).any(-1).sum() == 0
 
-@pytest.mark.parametrize("d", sorted(d.name for d in O.glob("vid_*") if (d / "enc2_2.bin").exists()))
+@pytest.mark.parametrize("d", sorted(d.name for d in O.glob("vid_*") if (d / "enc1_2.bin").exists()))
 def test_encoder_input(d, tmp_path):
-    render.video(render.Clip.open(O / f"{d[4:]}.insv"), (1024, 512), tmp_path / "o.yuv", 0, 3, ["-f", "rawvideo", "-pix_fmt", "yuv420p"], stitch="template", audio=False)
-    ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(3, -1)
-    for i in range(3): assert (ours[i] != np.concatenate([np.fromfile(O / d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i
+    """vid_CLIP, with .10b for a 10 bit export and .adj for one with sliders"""
+    name, *how = d[4:].split("."); ten = "10b" in how; n = len(list((O / d).glob("enc*_2.bin"))); kind = np.uint16 if ten else np.uint8
+    render.video(render.Clip.open(O / f"{name}.insv"), (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo", "-pix_fmt", "yuv420p10le" if ten else "yuv420p"],
+                 stitch="template", sound="none", ten=ten, passes=adjust.passes({"exposure": 30, "contrast": 20} if "adj" in how else {}))
+    ours = np.fromfile(tmp_path / "o.yuv", kind).reshape(n, -1)
+    for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(O / d / f"enc{i}_{p}.bin", kind) for p in range(3)])).sum() == 0, i

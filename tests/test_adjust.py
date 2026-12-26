@@ -86,6 +86,6 @@ def test_frames(d, tmp_path):
 @pytest.mark.parametrize("d", sorted(d for d in (ROOT / ".oracle").glob("filters_enc_*") if (d / "enc2_2.bin").exists()), ids=lambda d: d.name[12:])
 def test_encoder_input(d, tmp_path):
     logs = [d / n for n in ("gdb.log", "log") if (d / n).exists()]; render, c = clip(logs[0])
-    render.video(c, (1024, 512), tmp_path / "o.yuv", 0, 3, ["-f", "rawvideo"], True, 2, audio=False, passes=adjust.passes(VIDEO))
+    render.video(c, (1024, 512), tmp_path / "o.yuv", 0, 3, ["-f", "rawvideo"], True, 2, sound="none", passes=adjust.passes(VIDEO))
     ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(3, -1)
     for i in range(3): assert (ours[i] != np.concatenate([np.fromfile(d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i

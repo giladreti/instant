@@ -24,12 +24,17 @@ def space(matrix, primaries, transfer):
     return "bt601", P3 if primaries == "smpte432" else NONE
 
 
+def again(matrix):
+    """The TkColorSpace a video's picture has after its way through YUV, whatever it was converted to: only the matrix is kept"""
+    return HLG if matrix == "bt2020" else BT709
+
+
 def passes(source):
     """The pass after the stitch that turns a picture in the TkColorSpace `source` into BT.709; none if it is that already"""
-    def convert(size, ten):
+    def convert(size, ten, ten_in=False):
         kernels = Path(__file__).parent / "kernels"
         matrix = ", ".join(float(F(v)).hex() + "f" for v in TO_BT709[source])
-        text = f"#define TEN {int(ten)}\n#define FROM {source}\n#define MATRIX {{{matrix}}}\n"
+        text = f"#define TEN {int(ten)}\n#define TEN_IN {int(ten_in)}\n#define FROM {source}\n#define MATRIX {{{matrix}}}\n"
         return text + (kernels / "mesa.cl").read_text() + (kernels / "space.cl").read_text(), [("space", ("in",), "out", size)]
     return [convert] if source in TO_BT709 else []
 

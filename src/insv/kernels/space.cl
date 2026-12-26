@@ -38,13 +38,16 @@ float3 tone(float3 x) {
 kernel void space(write_only image2d_t dst, unsigned int frame, read_only image2d_t im) {
   int2 p = (int2)(get_global_id(0), get_global_id(1));
   float3 c = read_imagef(im, PIX, p).xyz;
+#if TEN_IN                                     /* 10 bits are in the high bits of 16 */
+  c = unorm10((float4)(rint(c * 65535.0f / 64.0f), 0.0f)).xyz;
+#endif
 #if FROM == 5
   c = bt709_linear(tone(hlg_linear(c)));
 #elif FROM != 8
   c = srgb_linear(c);
 #endif
   float3 r = linear_bt709(fma((float3)(M[6], M[7], M[8]), c.z, fma((float3)(M[0], M[1], M[2]), c.x, (float3)(M[3], M[4], M[5]) * c.y)));
-#if TEN                                        /* 10 bits, in the high bits of 16; what comes in always has 8 */
+#if TEN
   write_imagef(dst, p, (float4)(rt_unorm10(r) * 64.0f / 65535.0f, 1.0f));
 #else
   write_imagef(dst, p, (float4)(rt_unorm8(r) / 255.0f, 1.0f));

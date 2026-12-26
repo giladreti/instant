@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import cv2, numpy as np, pytest
-from insv import adjust, flowstate, jpeg, meta, render
+from insv import adjust, flowstate, jpeg, meta, render, view
 from insv.refine import refine
 from clstep import Cap
 O = Path(__file__).resolve().parent.parent / ".oracle/geometry_photo"
@@ -35,3 +35,11 @@ def test_pictures(d, tmp_path):
 def test_not_a_photo(tmp_path):
     (tmp_path / "a.insp").write_bytes(b"\0" * 99)
     with pytest.raises(ValueError, match="not a photo"): render.Clip.open(tmp_path / "a.insp")
+
+def test_view(tmp_path):
+    """The view straight ahead is the middle of the sphere's picture"""
+    c = render.Clip.open(photo("003")); c.save((1920, 960), tmp_path / "s.png", True, "template"); c.save((480, 480), tmp_path / "v.png", True, "template", (), view.View(fov=60))
+    sphere, flat = cv2.imread(str(tmp_path / "s.png")).astype(np.float32), cv2.imread(str(tmp_path / "v.png")).astype(np.float32); t = np.tan(np.pi / 6)
+    x, y = np.meshgrid(*[(np.arange(480) + .5) / 240 - 1] * 2); lon, lat = np.arctan(x * t), np.arctan(y * t * np.cos(np.arctan(x * t)))
+    there = cv2.remap(sphere, (960 + lon * 960 / np.pi - .5).astype(np.float32), (480 + lat * 960 / np.pi - .5).astype(np.float32), cv2.INTER_LINEAR)
+    small = lambda a: cv2.blur(a, (9, 9)); assert np.abs(small(there) - small(flat)).mean() < 2

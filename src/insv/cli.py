@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import accessory, adjust, meta, render, view, web
+from . import accessory, adjust, export, meta, render, view, web
 
 
 def size(text):
@@ -74,11 +74,17 @@ def video(a):
             print("frame", n + 1, file=sys.stderr, flush=True)
         elif sys.stderr.isatty():
             print(f"\r{n + 1}/{count}", end="", file=sys.stderr, flush=True)
-    options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(a.crf)]), "-preset", a.preset]
-    if a.codec == "libx265":
-        options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
+    ten = a.ten_bit and c.ten_bit
+    if a.crf is None and a.preset is None:
+        options = export.encoder(c, a.codec, a.bitrate, ten)
+    else:
+        options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(18 if a.crf is None else a.crf)]), "-preset", a.preset or "fast"]
+        if a.codec == "libx265":
+            options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
+    if a.ten_bit and not ten:
+        print("insv: the clip has 8 bits, and so will the video", file=sys.stderr)
     size, look = picture(a)
-    render.video(c, size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress, passes=passes(a), lock=a.lock, look=look)
+    render.video(c, size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, sound=a.sound, ten=ten, progress=progress, passes=passes(a), lock=a.lock, look=look)
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
@@ -122,15 +128,17 @@ def main(argv=None):
     q.add_argument("out", type=Path, help="such as out.jpg (quality 100, as the SDK writes) or out.png")
     stitch_options(q)
     q.set_defaults(run=photo)
-    q = s.add_parser("video", help="stitch to a video, with the clip's sound")
+    q = s.add_parser("video", help="stitch to a video; the same pictures and sound as the SDK's export")
     q.add_argument("clip", type=Path)
     q.add_argument("out", type=Path, help="such as out.mp4")
     q.add_argument("--count", type=int, help="how many frames; all by default")
     clip_options(q)
     q.add_argument("--codec", choices=("libx264", "libx265"), default="libx264")
-    q.add_argument("--crf", type=int, default=18, help="quality, lower is better; default 18")
-    q.add_argument("--bitrate", help="such as 60M, in place of --crf")
-    q.add_argument("--preset", default="fast", help="encoder preset, default fast")
+    q.add_argument("--bitrate", help="such as 60M; default: that of the clip's first video track")
+    q.add_argument("--10bit", dest="ten_bit", action="store_true", help="10 bit H.265, for a 10 bit clip")
+    q.add_argument("--sound", choices=export.SOUND, default="sdk", help="sdk (default) encodes it as the SDK does, copy keeps the clip's")
+    q.add_argument("--crf", type=int, help="quality, lower is better. With --crf or --preset the encoder's settings are no longer the SDK's")
+    q.add_argument("--preset", help="encoder preset, fast when only --crf is given")
     q.add_argument("--progress", action="store_true", help="print a line for every frame")
     q.set_defaults(run=video)
     q = s.add_parser("web", help="the web UI, on this computer only")

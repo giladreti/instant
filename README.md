@@ -12,7 +12,7 @@ With the SDK run on the same computer (Intel GPU, software decoding), 1024x512 p
 
 - pictures with the template and the optical flow stitch, with and without FlowState: every pixel equal;
 - the colour sliders on top of that: every pixel equal;
-- video: the bytes handed to the encoder are equal. The encoder's settings are our own.
+- video, whole clips: every decoded frame and every sound sample equal, also with H.265, a bitrate of your own, and 10 bits.
 
 Another GPU may round differently, both here and in the SDK.
 
@@ -22,7 +22,7 @@ Another GPU may round differently, both here and in the SDK.
 Flat views use the projections of the SDK's viewer. That viewer cannot be run on its own, so there is no picture to compare with;
 [flat views](docs/sdk/flat-views.md) says what was checked.
 
-Not there yet: the dynamic and AI stitch, stitch fusion, denoise, deflicker, defringe, colour plus and 10 bit export.
+Not there yet: the dynamic and AI stitch, stitch fusion, denoise, deflicker, defringe and colour plus.
 
 ## Install
 
@@ -37,10 +37,12 @@ uv sync
 ```bash
 uv run insv info clip.insv
 uv run insv video clip.insv out.mp4                          # 5760x2880, optical flow, FlowState
-uv run insv video clip.insv out.mp4 --size 3840x1920 --codec libx265 --crf 20
+uv run insv video clip.insv out.mp4 --size 3840x1920 --codec libx265 --bitrate 60M
+uv run insv video clip.insv out.mp4 --crf 20 --preset slow --sound copy      # our own encoder settings, the clip's own sound
 uv run insv frames clip.insv folder --start 100 --count 5     # folder/100.png ...
 uv run insv photo picture.insp out.jpg                        # quality 100, as the SDK writes it
 uv run insv video clip.insv flat.mp4 --view fisheye --yaw 90   # an ordinary 1920x1080 video
+uv run insv photo picture.insp world.jpg --view small-world --size 2160x2160 --exposure 20
 uv run insv web ~/Videos --out ~/Videos/exports               # http://127.0.0.1:8360/
 ```
 
@@ -54,7 +56,7 @@ and `--distance` (how far the camera is behind the centre) change it. `--keys mo
 [{"time": 0, "yaw": 0}, {"time": 4, "yaw": 90, "fov": 60}]
 ```
 
-The times are seconds of the clip. On the web page, set the view with the mouse and the sliders, put keyframes on the timeline and export "The view on the screen".
+The times are seconds of the clip. All of this works for photos too, but for the movement. On the web page, set the view with the mouse and the sliders, put keyframes on the timeline and export "The view on the screen".
 
 `--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
 `auto` takes what an X4 noted in the clip. Without the option nothing is assumed, as in the SDK.
@@ -63,6 +65,10 @@ The times are seconds of the clip. On the web page, set the view with the mouse 
 `--direction-lock` lets the view follow the camera's heading, smoothed.
 Optical flow builds on the frames before, so a picture depends a little on the frame the run started at; the SDK has this too.
 The web preview starts at the frame it shows.
+
+Without `--crf` or `--preset` the encoder's settings are the SDK's: x264 or x265 at the bitrate of the clip's first video track, and the
+sound encoded anew. `--10bit` makes 10 bit H.265 from a 10 bit clip. As in the SDK, the video has one frame more than the clip: the
+last picture comes twice. H.264 files depend on the number of processors, as the SDK's do.
 
 An export at 5760x2880 makes about two frames a second on an Intel laptop GPU.
 

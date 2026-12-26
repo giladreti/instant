@@ -39,6 +39,6 @@ def test_frames(d, tmp_path):
 @pytest.mark.parametrize("d", sorted(p.name for p in O.glob("enc_*")))
 def test_encoder_input(d, tmp_path):
     n = len((O / d / "frames.txt").read_text().splitlines())
-    render.video(render.Clip.open(clip(d)), (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo"], True, 2, audio=False, lock=True)
+    render.video(render.Clip.open(clip(d)), (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo"], True, 2, sound="none", lock=True)
     ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(n, -1)
     for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(O / d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i

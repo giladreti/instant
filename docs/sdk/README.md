@@ -36,9 +36,11 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 13 | Denoise, deflicker | – | – | open |
 | 13a | Colour sliders: exposure ... definition | `bcv::ColorAdjustmentCpu` | `adjust`, `kernels/adjust.cl` | exact |
 | 13b | Defringe, colour plus | neural networks in MNN | – | read, not rebuilt: the model files are encrypted |
-| 14 | Video export: the picture through YUV, RGB and YUV again, 8 bit 4:2:0 to the encoder | GL programs 36, 39, 33, 42, 45 in our captures | `kernels/export.cl`, `color.to_yuv`, `color.back` | exact up to the encoder's input |
+| 14 | Video export: the picture through YUV, RGB and YUV again, 4:2:0 to the encoder; 8 bits, or 10 with `-enable_10bit` | GL programs 36, 39, 33, 42, 45 in our captures | `kernels/export.cl`, `color.to_yuv`, `color.back` | exact |
+| 14a | The encoders: libx264, libx265 (`-enable_h265_encoder`), `-bitrate` | `VideoExportImp::InitExporterInfo`, `FFmpegEncoder::ParseSetting` | `export.encoder` | exact: same NAL units, but for the SEI with the release's name |
+| 14b | Frame count and times | `ProjectPreprocessor::GetClipTimeInfo` | `export.length` | exact |
+| 14c | Sound: decoded, brought to the video's length, encoded to AAC | `ClipAudioStream`, `MixAudioStream`, FFmpeg's `aac` | `export.raw_sound`, `export.encode_sound` | exact for 48 kHz sound without an edit list; [details](sound.md) |
 | 15 | [Flat views](flat-views.md): the viewer's camera, keyframes | `HybridProjectionParam::Build`, `SphereViewMode`, `Oryol::Animator` | `view`, `kernels/view.cl` | matrices equal; pixels finer than the viewer's on purpose |
-| 14a | 10 bit export (`-enable_10bit`), the encoder's own settings | – | – | open |
 
 ## Deep dives
 
@@ -55,6 +57,7 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 - [Colour sliders](colour-sliders.md)
 - [Defringe and colour plus](defringe-colour-plus.md)
 - [Video export](video-export.md)
+- [Sound of a video export](sound.md)
 - [Flat views](flat-views.md)
 
 ## Order of calls (template mode)

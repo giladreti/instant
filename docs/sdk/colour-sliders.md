@@ -49,7 +49,7 @@ Ours needs a width and height that divide by 8, as every size on the web page do
 Pictures: the stitch is drawn to 8 bit and the sliders act on that. Video: the depth is that of the **export**, not of the clip.
 Without a filter a 10 bit clip is stitched to 10 bit also for an 8 bit export (step 14). With the sliders on, an 8 bit export stitches to
 8 bit, adjusts in 8 bit, and the copying draw then goes to the 10 bit target from which YUV is made (so 10 bits holding 256 levels).
-Only a 10 bit export adjusts in 10 bit. The option for that is not in ours yet; the table and kernels have it.
+Only a 10 bit export (`--10bit`) adjusts in 10 bit.
 
 ## Checked
 
@@ -58,4 +58,5 @@ Only a 10 bit export adjusts in 10 bit. The option for that is not in ours yet; 
   of the web page; the division for every strength, luma and smooth luma;
 - all sliders on, two different sets: 3 pictures in a row and 3 frames as given to the encoder, on X4, X4 Air (2 clips), X5 (2 clips) and X6
   at 1024x512, optical flow, FlowState: 0 differences (`tests/test_adjust.py`);
+- a 10 bit X6 export with four sliders, all 325 decoded frames, and the first 10 as given to the encoder (`tests/test_export.py`): 0 differences;
 - one X5 picture at 5760x2880 with all sliders, template stitch: 0 differences (compared once, not in the tests).

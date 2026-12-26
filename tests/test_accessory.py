@@ -23,7 +23,7 @@ def test_pictures(d, tmp_path):
 def test_encoder_input(d, tmp_path):
     clips = dict(l.split("\t")[:2] for l in (R / "clips.txt").read_text().splitlines() if "\t" in l); _, name, kind = d.split("_")
     c = render.Clip.open(clips[name].strip()); c.accessory = int(kind)
-    render.video(c, (1024, 512), tmp_path / "o.yuv", 0, 3, ["-f", "rawvideo", "-pix_fmt", "yuv420p"], audio=False); ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(3, -1)
+    render.video(c, (1024, 512), tmp_path / "o.yuv", 0, 3, ["-f", "rawvideo", "-pix_fmt", "yuv420p"], sound="none"); ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(3, -1)
     for i in range(3): assert (ours[i] != np.concatenate([np.fromfile(O / d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i
 
 def test_names():

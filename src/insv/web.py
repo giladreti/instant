@@ -21,7 +21,7 @@ import urllib.parse
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, render, view
+from . import accessory, adjust, export, render, view
 
 PAGE = Path(__file__).with_name("web.html")
 LOCAL = "127.0.0.1", "localhost"
@@ -183,8 +183,12 @@ class App:
             args = ["--size", size, "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else []), *front, *look]
             name = name.rsplit("_", 1)[0]
         if kind == "video":
-            args += ["--codec", _choice(o, "codec", ("libx264", "libx265"), "libx264"), "--crf", str(_number(o, "crf", 0, 51, 18)),
-                     "--preset", _choice(o, "preset", PRESETS, "fast"), "--progress"]
+            args += ["--codec", _choice(o, "codec", ("libx264", "libx265"), "libx264"), "--sound", _choice(o, "sound", export.SOUND, "sdk"), "--progress"]
+            own = ["--crf", str(_number(o, "crf", 0, 51, 18)), "--preset", _choice(o, "preset", PRESETS, "fast")]
+            if _choice(o, "encoder", ("sdk", "own"), "sdk") == "own":
+                args += own
+            if _choice(o, "ten", (True, False), False):
+                args.append("--10bit")
         with self.wake:
             taken, end = {j["path"] for j in self.jobs.values()}, ENDINGS.get(kind, "")
             path, i = self.out / f"{name}{end}", 1

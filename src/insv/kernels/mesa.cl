@@ -52,3 +52,9 @@ float3 rt_unorm10(float3 v) {
   uint3 n = convert_uint3(floor(fma(v, k, select((float3)(0.5f), (float3)(0.0f), v >= 0.125f)))), d = convert_uint3(k);
   return convert_float3((n * 1023 + d / 2) / d);
 }
+
+/* k / 1023, correctly rounded, as the GPU's sampler gives it; OpenCL's own division may be one bit off */
+float4 unorm10(float4 k) {
+  float4 q = k * (1.0f / 1023.0f);
+  return fma(fma(-q, 1023.0f, k), 1.0f / 1023.0f, q);
+}

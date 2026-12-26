@@ -24,7 +24,7 @@ button,select,input[type=number]{font:inherit;color:var(--text);background:#2a2e
 button{cursor:pointer}button:hover{border-color:var(--acc)}button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 #go{background:#2563a8;border-color:#2f79cc;width:100%;margin-top:10px}
-.f{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px;align-items:center;margin:0 0 8px}.f>span{color:var(--dim)}.f select,.f input[type=number]{width:100%}
+.f{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px;align-items:center;margin:0 0 8px}.f>span{color:var(--dim)}.f select,.f input[type=number]{width:100%}.f[hidden]{display:none}
 .f .set{display:flex;gap:6px}.f .set button{white-space:nowrap}
 .s{display:grid;grid-template-columns:80px minmax(0,1fr) 34px;gap:8px;align-items:center;margin:0 0 4px}.s span{color:var(--dim)}.s input{width:100%;accent-color:var(--acc)}.s output{text-align:right;font-variant-numeric:tabular-nums}
 label.ck{display:flex;gap:8px;align-items:center;margin:0 0 8px}
@@ -37,7 +37,7 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
 @media(max-width:900px){#app{grid-template-columns:1fr;height:auto}main{height:70vh;order:-1}nav{max-height:30vh}nav,aside{border:0;border-top:1px solid var(--line)}}
 </style></head>
 <body><div id="app">
-<nav aria-label="Clips"><h2>Clips</h2><div id="clips"></div></nav>
+<nav aria-label="Clips"><h2>Clips and photos</h2><div id="clips"></div></nav>
 <main>
  <div id="stage"><canvas id="c" aria-label="Stitched frame. Drag to look around, scroll to zoom."></canvas><div id="note" role="status"></div></div>
  <div id="bar">
@@ -65,8 +65,11 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
  <div class="f video"><span id="l2">Last frame</span><span class="set"><input type="number" id="end" min="0" aria-labelledby="l2"><button id="here2">Current</button></span></div>
  <div id="enc" class="video">
   <label class="f"><span>Codec</span><select id="codec"><option value="libx264">H.264</option><option value="libx265">H.265</option></select></label>
-  <label class="f"><span>Quality (CRF)</span><input type="number" id="crf" min="0" max="51" value="18"></label>
-  <label class="f"><span>Encoder speed</span><select id="preset"></select></label>
+  <label class="f"><span>Encoder</span><select id="encoder"><option value="sdk">As the SDK</option><option value="own">Own quality</option></select></label>
+  <label class="f own" hidden><span>Quality (CRF)</span><input type="number" id="crf" min="0" max="51" value="18"></label>
+  <label class="f own" hidden><span>Encoder speed</span><select id="preset"></select></label>
+  <label class="f"><span>Sound</span><select id="sound"><option value="sdk">As the SDK</option><option value="copy">The clip's</option><option value="none">None</option></select></label>
+  <label class="f" id="tenbox" hidden><span>10 bit (H.265)</span><input type="checkbox" id="ten"></label>
  </div>
  <button id="go" disabled>Export</button>
  <h2>Exports</h2><div class="dim" id="out"></div><div id="jobs"></div>
@@ -177,16 +180,18 @@ async function pick(id){
  const had=$("accessory").value,names={"dive-case-air":"Dive case, in air","dive-case-water":"Dive case, in water","lens-guard-a":"Lens guard A","lens-guard-s":"Lens guard S","lens-guard-as":"Lens guard AS","nd-filter":"ND filter"};
  $("accessory").replaceChildren(new Option("Nothing",""),...i.accessories.map(a=>new Option(names[a],a,a===had,a===had)));
  const row=(a,b)=>[el("dt",{textContent:a}),el("dd",{textContent:b})],[n,d]=i.rate.split("/").map(Number);
+ $("tenbox").hidden=i.photo||i.bits!==10;
  $("about").replaceChildren(...row("Camera","Insta360 "+i.camera),...row("Lenses",`2 × ${i.lens[0]}×${i.lens[1]}`),...(i.photo?row("Kind","photo"):[...row("Rate",+(n/(d||1)).toFixed(2)+" fps"),...row("Length",clock(i.frames)),...row("Depth",i.bits+" bit")]),...row("Firmware",i.firmware||"unknown"));
  $("seek").max=$("start").max=$("end").max=i.frames-1;$("start").value=0;$("end").value=i.frames-1;$("go").disabled=false;go(0,0)}
 
 // exports
 $("here1").onclick=()=>{$("start").value=frame};$("here2").onclick=()=>{$("end").value=frame};
+$("encoder").onchange=()=>{for(const e of document.querySelectorAll(".own"))e.hidden=$("encoder").value!=="own"};
 $("kind").onchange=()=>{$("enc").hidden=$("kind").value!=="video"};
 $("go").onclick=async()=>{
  const start=+$("start").value,count=+$("end").value-start+1;
  if(count<1)return say("The last frame comes before the first.",true);
- try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,adjust:colour(),view:$("what").value==="view"?{size:$("vsize").value,panini:cam.panini,keys:(keys.size?[...keys].sort((a,b)=>a[0]-b[0]):[[frame,cam]]).map(([n,{panini,...c}])=>({frame:n,...c}))}:null,codec:$("codec").value,crf:+$("crf").value,preset:$("preset").value});say("");jobs()}
+ try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,adjust:colour(),view:$("what").value==="view"?{size:$("vsize").value,panini:cam.panini,keys:(keys.size?[...keys].sort((a,b)=>a[0]-b[0]):[[frame,cam]]).map(([n,{panini,...c}])=>({frame:n,...c}))}:null,codec:$("codec").value,encoder:$("encoder").value,crf:+$("crf").value,preset:$("preset").value,sound:$("sound").value,ten:!$("tenbox").hidden&&$("ten").checked});say("");jobs()}
  catch(e){say(e.message,true)}};
 let poll;
 async function jobs(){

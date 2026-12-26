@@ -74,6 +74,20 @@ def test_encoder_input(k, tmp_path):
     clip = Path(re.search(r"file: (.*?\.insv) video stream", (d / "gdb.log").read_text(errors="replace"))[1])
     if not clip.exists(): pytest.skip("clip not on this machine")
     n = len((d / "frames.txt").read_text().splitlines())
-    render.video(render.Clip.open(clip), (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo"], True, 2, audio=False)
+    render.video(render.Clip.open(clip), (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo"], True, 2, sound="none")
     ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(n, -1)
     for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i
+
+SLIDERS = dict(exposure=20, contrast=30, saturation=25, definition=40)
+
+@pytest.mark.parametrize("name,sliders", (("x6_10b", {}), ("x6_10b_sliders", SLIDERS)))
+def test_ten_bit_input(name, sliders, tmp_path):
+    """The same for a 10 bit export, without and with the colour sliders"""
+    from insv import adjust, render
+    sdk = ROOT / f".oracle/encode_{name}/video.yuv"; n = 10
+    if not sdk.exists(): pytest.skip("no capture")
+    clip = Path(dict(l.split("\t") for l in (ROOT / ".oracle/clips.txt").read_text().splitlines())["x6"])
+    if not clip.exists(): pytest.skip("clip not on this machine")
+    render.video(render.Clip.open(clip), (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo"], True, 2, sound="none", ten=True, passes=adjust.passes(sliders) if sliders else ())
+    ours = np.fromfile(tmp_path / "o.yuv", "<u2").reshape(n, -1)
+    assert (ours != np.fromfile(sdk, "<u2", ours.size).reshape(n, -1)).sum() == 0

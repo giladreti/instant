@@ -6,11 +6,12 @@ import time
 from pathlib import Path
 import pytest
 from insv import render, web
+from insv.photo import Photo
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
     (tmp_path / "a.insv").write_bytes(b"x")
-    clip = render.Clip(tmp_path / "a.insv", {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100)
+    clip = render.Clip(tmp_path / "a.insv", {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100, 0, 0, 0)
     monkeypatch.setattr(render.Clip, "open", classmethod(lambda cls, p: clip))
     # stands in for `insv video`: reports frames and writes the file, or waits for ever when asked for frame 7
     monkeypatch.setattr(web, "_spawn", lambda args: web.subprocess.Popen(
@@ -48,6 +49,14 @@ def test_export(site):
     assert site("GET", "/api/file/1") == (200, b"0123456789")
     assert site("GET", "/api/file/1", Range="bytes=2-4") == (206, b"234")
 
+def test_encoder_options(site, monkeypatch):
+    seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
+    site("POST", "/api/jobs", {"clip": 0}, **{"X-Insv": "1"}); wait(site, "done")
+    assert "--crf" not in seen[0] and "--preset" not in seen[0] and seen[0][seen[0].index("--sound") + 1] == "sdk"
+    site("POST", "/api/jobs", {"clip": 0, "encoder": "own", "crf": 20, "sound": "copy", "ten": True}, **{"X-Insv": "1"})
+    while len(seen) < 2: time.sleep(.05)
+    assert seen[1][seen[1].index("--crf") + 1] == "20" and "--10bit" in seen[1] and "copy" in seen[1]
+
 def test_cancel(site):
     site("POST", "/api/jobs", {"clip": 0, "start": 7}, **{"X-Insv": "1"}); wait(site, "running")
     assert site("POST", "/api/jobs/1/cancel", {}, **{"X-Insv": "1"})[0] == 200
@@ -68,6 +77,16 @@ def test_view(site):
     for bad in ({}, {"keys": []}, {"keys": [{"frame": 100, **key}]}, {"keys": [{"frame": 1, "zoom": 1}]}, {"keys": [{"frame": 3}, {"frame": 2}]}, {"size": "9x9", "keys": [{"frame": 3}]}): assert ask(**bad)[0] == 400 or not bad
 
 def test_view_options():
-    clip = render.Clip(Path("a.insv"), {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100)
+    clip = render.Clip(Path("a.insv"), {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100, 0, 0, 0)
     size, options = web._view({"panini": True, "keys": [{"frame": 15, "yaw": 5}]}, clip)
     assert size == "1920x1080" and options == ["--view", "panini", "--keys", '[{"time": 0.5, "yaw": 5}]']
+
+def test_photo_view(tmp_path, monkeypatch):
+    """A photo takes the view on the screen like a clip, and gives a JPEG"""
+    monkeypatch.setattr(render.Clip, "open", classmethod(lambda cls, p: Photo(p, {}, "X4", (2944, 2944)))); (tmp_path / "a.insp").write_bytes(b"x")
+    monkeypatch.setattr(web, "_spawn", lambda args: web.subprocess.Popen(["true"], stderr=web.subprocess.PIPE, text=True, start_new_session=True))
+    s, app = web.server(tmp_path, tmp_path / "out", 0)
+    app.add({"clip": 0, "view": {"size": "1080x1080", "keys": [{"frame": 0, "pitch": -90, "fov": 137, "distance": 1}]}, "adjust": {"exposure": 20}})
+    job = app.jobs[1]; s.server_close(); app.close()
+    assert job["path"].name == "a_1080x1080_optflow_adjusted_view.jpg" and job["args"][0] == "photo"
+    assert job["args"][3:] == ["--size", "1080x1080", "--stitch", "optflow", "--exposure=20", "--view", "perspective", "--keys", '[{"time": 0.0, "pitch": -90, "fov": 137, "distance": 1}]']

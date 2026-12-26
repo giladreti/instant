@@ -23,18 +23,20 @@ for BT.2020, and the one in [inputs](inputs.md) for BT.709. Range and depth are 
 
 ## Conversion
 
-After the stitch and before the [colour sliders](colour-sliders.md) a pass of its own (`TkPixelConvertProgram`; matrix from `ins::GetColorSpaceConvertMatrix`, 0x5f82640) makes
+After the stitch and the [colour sliders](colour-sliders.md) a pass of its own (`TkPixelConvertProgram`; matrix from `ins::GetColorSpaceConvertMatrix`, 0x5f82640) makes
 BT.709 of the picture: the source's curve to linear light, a 3x3 matrix between the primaries, the BT.709 curve. PQ has no curve in this shader: the values pass as if linear.
 HLG goes through tone mapping first (mode 2, brightest value 1000): a curve of three pieces on the luminance, with the chroma scaled along, all in BT.2020.
 `kernels/space.cl` follows the order of operations of the shader as Mesa compiles it.
 
 ## In a video export
 
-The pass runs **twice**. The SDK turns the converted picture into YUV and back ([video export](video-export.md)), and the frame is still marked with the clip's colour space, so
-it is converted again. So a video of an HLG clip does not have the colours of its pictures. We do the same.
+After the stitch the picture is converted, then it goes through YUV and back ([video export](video-export.md)). What comes back is sorted by the table above **again**, with only its matrix
+known, not that it is BT.709 by now. With a BT.2020 matrix it counts as HLG and gets tone mapping and conversion a second time (P3 with PQ too, the second time as HLG); in all other cases
+the second pass does nothing. So a video of an HLG clip does not have the colours of its pictures. We do the same.
 
 - The first YUV and the way back use the clip's own matrix, the YUV for the encoder that of BT.709 for BT.709 clips and that of BT.601 for all others.
-- With 10 bits the stitch goes into 8 bits here; only the converter's output has 10.
+- 10 bit clip, 8 bit export: the stitch and the sliders have 8 bits here, the converter gives 10, the picture back from YUV and the second conversion 8.
+- 10 bit export: all have 10, but for the picture back from YUV, which has 8 if it is converted again.
 
 Our file is tagged with the matrix used and otherwise as BT.709. How the SDK tags such files has not been looked at.
 

@@ -1,7 +1,7 @@
 /* Video export. The SDK does not encode the stitched picture itself: it turns it into 4:2:0 YUV (once), draws that back
  * to 8 bit RGB, and turns this into the 4:2:0 YUV that the encoder gets.
  * A picture in YUV is one grey image, 3/2 the height: the luma, and below it u (left half) and v (right half).
- * The including program defines TEN (the first two steps have 10 bits), and the constants RGB2YUV1, RGB2YUV2 (rows y, u, v
+ * The including program defines TEN (the first two steps have 10 bits), TEN_OUT (all of them have), TEN_BACK (the picture from YUV has), and the constants RGB2YUV1, RGB2YUV2 (rows y, u, v
  * with their offsets) and YUV2RGB (the matrix, then the chroma offset). */
 constant sampler_t MID = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_CLAMP_TO_EDGE | CLK_FILTER_LINEAR;
 
@@ -20,20 +20,36 @@ float to_yuv10(float4 c, constant float *q) {
   return fma(c.x, q[0], fma(c.y, q[1], fma(c.z, q[2], q[3])));
 }
 
+#if TEN
+uint yuv10(int2 p, read_only image2d_t rgb, constant float *q) {
+  int3 s = yuv_source(p, get_image_dim(rgb));
+  float4 c = read_imagef(rgb, PIX, s.xy);
+  if (get_image_channel_data_type(rgb) == CLK_UNORM_INT8) c.xyz = rt_unorm10(c.xyz);      /* after a pass, see render.py */
+  else c = rint(c * 65535.0f / 64.0f);      /* 10 bits in the high bits of 16 */
+  c = unorm10(c);
+  return (uint)(clamp(to_yuv10(c, q + 4 * s.z), 0.0f, 1.0f) * 1023.0f + 0.5f);
+}
+#endif
+
 /* `main` only gives the output its format (grey); `rgb` is the picture, the top row first. */
 kernel void pack1(write_only image2d_t dst, unsigned int frame, read_only image2d_t main, read_only image2d_t rgb) {
   int2 p = (int2)(get_global_id(0), get_global_id(1));
-  int3 s = yuv_source(p, get_image_dim(rgb));
-  float4 c = read_imagef(rgb, PIX, s.xy);
 #if TEN
-  if (get_image_channel_data_type(rgb) == CLK_UNORM_INT8) c.xyz = rt_unorm10(c.xyz) / 1023.0f;      /* after a pass, see render.py */
-  else c = rint(c * 65535.0f / 64.0f) / 1023.0f;      /* 10 bits in the high bits of 16 */
-  uint v = (uint)(clamp(to_yuv10(c, RGB2YUV1 + 4 * s.z), 0.0f, 1.0f) * 1023.0f + 0.5f) << 6;
-  write_imagef(dst, p, (float4)((float)v / 65535.0f));
+  write_imagef(dst, p, (float4)((float)(yuv10(p, rgb, RGB2YUV1) << 6) / 65535.0f));
 #else
-  write_imagef(dst, p, (float4)(rt_unorm8((float3)(to_yuv8(c, RGB2YUV1 + 4 * s.z))).x / 255.0f));
+  int3 s = yuv_source(p, get_image_dim(rgb));
+  write_imagef(dst, p, (float4)(rt_unorm8((float3)(to_yuv8(read_imagef(rgb, PIX, s.xy), RGB2YUV1 + 4 * s.z))).x / 255.0f));
 #endif
 }
+
+#if TEN_OUT
+/* The last pass of a 10 bit export; the low bits are filled with the high ones */
+kernel void pack10(write_only image2d_t dst, unsigned int frame, read_only image2d_t main, read_only image2d_t rgb) {
+  int2 p = (int2)(get_global_id(0), get_global_id(1));
+  uint v = yuv10(p, rgb, RGB2YUV2);
+  write_imagef(dst, p, (float4)((float)(v << 6 | v >> 4) / 65535.0f));
+}
+#endif
 
 kernel void pack2(write_only image2d_t dst, unsigned int frame, read_only image2d_t main, read_only image2d_t rgb) {
   int2 p = (int2)(get_global_id(0), get_global_id(1));
@@ -52,5 +68,9 @@ kernel void unpack(write_only image2d_t dst, unsigned int frame, read_only image
   r.x = fma(m[8], v, fma(m[0], y, fma(m[4], u, m[12])));
   r.y = fma(m[9], v, fma(m[1], y, fma(m[5], u, m[13])));
   r.z = fma(m[10], v, fma(m[2], y, fma(m[6], u, m[14])));
+#if TEN_BACK
+  write_imagef(dst, p, (float4)(rt_unorm10(r) * 64.0f / 65535.0f, 1.0f));
+#else
   write_imagef(dst, p, (float4)(rt_unorm8(clamp(r, 0.0f, 1.0f)) / 255.0f, 1.0f));
+#endif
 }
