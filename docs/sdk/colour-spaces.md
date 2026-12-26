@@ -46,7 +46,8 @@ See `tests/test_colour_space.py`; each comparison is of 1024x512 pictures, templ
 
 - Pictures: X4 (8 bit, full range) with tags for BT.601, bt470bg, none at all, BT.2020 with its own and with HLG's transfer, Display P3 and sRGB; X6 (10 bit, limited range) for BT.601, HLG,
   P3 with PQ, and P3 primaries with a BT.709 matrix. All six rows of the table above are among them.
-- What the encoder gets, three frames each: @@VIDEO@@.
+- What the encoder gets, two or three frames each: X4 for BT.601, BT.2020, Display P3, and HLG with sliders; X6 for HLG, P3 with a BT.709 matrix, and P3 with PQ;
+  HLG with sliders; the same with `-enable_10bit` for HLG, HLG with sliders and P3 with PQ.
 
 ## Lenses out of line
 

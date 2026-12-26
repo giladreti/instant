@@ -47,6 +47,11 @@ The older strings (version 3) are converted too, but nothing reads them when the
 - [Seam rotation](seam-weights.md): `needCalcRotationFromIMUToBody` (0x5af30f0) is a list of lens types. 108 and 197 are not in it, so there the seam
   does not follow the lenses' tilt.
 - [Optical flow](optical-flow.md): edge tables for 117, 119, 147, 148 and 198, cut off where they reach half the field of view.
+- The strip of the optical flow (`calcLineImageMask`, 0x5a275f0): columns are left out at either side so that a given angle stays: `(60 - int(1080 * (angle / 400))) / 2` columns
+  (field 0x1b0c). The angle is 8 degrees for 86, 87, 118, 120, 149, 150 and 199, 10 for 106, 108, 147 and 148, 12 for 117, 119 and 198, 13 for 115, 140, 141, 156, 196 and 197,
+  and 15 for 107. They are cleared in the left lens's mask only. The limit per angle then starts at that column too, and on the left lens it can fill cleared columns
+  again; the two masks are combined afterwards, so a few of those pixels come back. The usable strip has them, and so does ours.
+- The same strip is not eroded 9x9 for 106, 107, 108, 115, 140, 141, 156 and 196.
 
 FlowState, the draw call and the colour matrix know nothing of accessories.
 
@@ -67,3 +72,15 @@ SDK would go on to the hall sensor or the classifier.
 
 Run with `-1`, the SDK chose guard A for our X4 clip (from the clip's note), the dive case in air for X5 (hall value 100, then the classifier), and nothing for X6 and X4 Air;
 the pictures equal ours with these types.
+
+## Compared
+
+`tests/test_accessory.py`, 1024x512, 0 differing pixels:
+
+- pictures with FlowState, frames 0 and 1, template and optical flow: X4 types 9 to 13, X5 9 to 11, X6 9 to 11, X4 Air 9, 10, 11 and 21 (four consecutive frames for X4 type 9 with optical flow);
+- X5 type 9 with optical flow and without FlowState, and what the encoder gets for it, three frames;
+- photo 005 with lens guard A, both stitches;
+- 144 offset strings of version 6 from the SDK's own `convertOffset`.
+
+Not compared, for want of a clip: the lens types an X5 gets when its `offset_state` is not 10 or 11 (117, 118), guard S and the ND filters on X5, X6 guard S and X4 Air guard S.
+They use the same code with the tables above.

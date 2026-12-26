@@ -17,7 +17,8 @@ Everything below runs once per frame on the CPU, for X4, X5, X4 Air and X6 (came
    the 8 rows around it is compared, and the difference is added to the darker lens. The rectangles come from the first frame's mask.
 5. **Blur**: 5x5 Gaussian, sigma 0.8, 8 bit fixed point.
 6. **Mask** (`strip_mask`, `trim`). Pixels valid in both lenses, eroded 9x9; in the first and last fifth of the rows also limited to a
-   usable field of view per angle (`calcPhiRadiusTableV6`). Later frames repeat only that limit, on the same buffer.
+   usable field of view per angle (`calcPhiRadiusTableV6`). Later frames repeat only that limit, on the same buffer. Behind a lens guard or dive case
+   [only the middle columns count](accessories.md).
 7. **Flow in both directions** (`fdsflow.Flow`). A two-level inverse search on 8x8 patches every 3 pixels, with a temporal median over
    three runs and a full search every tenth run.
    - The first frame runs it three times, later frames once.

@@ -30,7 +30,7 @@ def kernels(ten=False, flat=False):
         + "".join((KERNELS / n).read_text() for n in ("mesa.cl", "view.cl", "stitch.cl"))
 
 
-def export_kernels(full_range, ten, space="bt709", ten_out=False):
+def export_kernels(full_range, ten, ten_out=False, space="bt709"):
     """The stitch program with the passes of a video export. ten: the passes before the last have 10 bits; ten_out: all have. space: the clip's matrix"""
     table = lambda name, v: f"constant float {name}[] = {{{', '.join(float(x).hex() + 'f' for x in v)}}};\n"
     back = ten_out and not color.passes(color.again(space))          # a second conversion gets 8 bits, as the first does without a 10 bit export
@@ -310,7 +310,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, vid
         deep = stitched or ten_bit and bool(convert)                    # the pictures' format: the converter always gives 10
         (d / "stitch.cl").write_text(kernels(stitched, look is not None))
         if video:
-            (d / "export.cl").write_text(export_kernels(clip.full_range, clip.ten_bit, clip.space[0], ten))
+            (d / "export.cl").write_text(export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0]))
         rgba = "rgba64le" if deep else "rgba"
         pipes = d / "params", d / "maps"
         if moving:

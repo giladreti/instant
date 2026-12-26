@@ -23,6 +23,16 @@ _CASE = ((0, 92.5), (30, 92.5), (35, 94), (40, 95)), ((0, 93), (13, 93), (36, 95
 BEHIND = {117: (((0, 91), (10, 91), (32, 93.5), (50, 96)),) * 2, 119: (((0, 91), (10, 91), (32, 92.5), (55, 93.5)),) * 2, 147: _CASE, 148: _CASE,
           198: (((0, 92.3), (10, 92.5), (20, 93.2), (30, 94.2), (40, 95.5)), ((0, 92.5), (10, 92.8), (20, 94), (30, 95), (40, 96)))}
 
+# Behind glass only the middle of the strip counts, this many degrees of it (calcLineImageMask); the bare lenses use all
+_WIDE = {**dict.fromkeys((106, 108, 147, 148), 10), 107: 15, **dict.fromkeys((117, 119, 198), 12), **dict.fromkeys((115, 140, 141, 156, 196, 197), 13),
+         **dict.fromkeys((86, 87, 118, 120, 149, 150, 199), 8)}
+WHOLE = 106, 107, 108, 115, 140, 141, 156, 196      # here the edge of the valid part is not eroded
+
+
+def margin(kind):
+    """Columns left out at either side of the strip"""
+    return (COLS - int(F(ROWS) * (F(_WIDE[kind]) / F(400)))) // 2 if kind in _WIDE else 0
+
 
 # --- sampling
 
@@ -158,11 +168,11 @@ def lens_strip(m, at, left):
 
 
 @numba.njit(cache=True)
-def _trim(m, u, v, ang, cx, cy, a, r, slope, y0, y1, left):
+def _trim(m, u, v, ang, cx, cy, a, r, slope, y0, y1, left, side):
     """Clear a row from the lens's outer edge inwards while it is past the radius for its angle, and fill holes up to the first valid pixel."""
     w = m.shape[1]
     for y in range(y0, y1):
-        for i in range(w):
+        for i in range(side, w):
             x = w - 1 - i if left else i
             if v[y, x] <= 0 or u[y, x] > 1 or u[y, x] <= 0 or v[y, x] > 1:
                 continue
@@ -197,14 +207,16 @@ def trim(masks, lines, lenses, tables):
         for a, b in ends:
             with np.errstate(divide="ignore", invalid="ignore"):
                 ang[a:b] = ((_atanf(np.abs((u[a:b] - cx) / (v[a:b] - cy))) * F(180)).astype(float) / np.pi).astype(F)
-            _trim(m, u, v, ang, cx, cy, *t, a, b, i == 0)
+            _trim(m, u, v, ang, cx, cy, *t, a, b, i == 0, margin(l.type))
 
 
 def strip_mask(lines, lenses, tables, erode):
     """calcLineImageMask: where both lenses have a usable picture on the strip"""
     m = [valid(l) for l in lines]
-    if erode:
+    if erode and lenses[0].type not in WHOLE:
         m = [cv2.erode(a, np.ones((9, 9), np.uint8), borderType=cv2.BORDER_CONSTANT) for a in m]
+    side = margin(lenses[0].type)
+    m[0][:, :side] = m[0][:, COLS - side:] = 0
     trim(m, lines, lenses, tables)
     return m[0] & m[1]
 
