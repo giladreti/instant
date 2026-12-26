@@ -49,6 +49,20 @@ uv run insv photo picture.insp world.jpg --view small-world --size 2160x2160 --e
 uv run insv web ~/Videos --out ~/Videos/exports               # http://127.0.0.1:8360/
 ```
 
+### Several shots, cuts and speed
+
+A project file describes shots of a clip: where the camera looks, what is cut out, what plays faster, fades. `render` makes a video of each, or one film:
+
+```bash
+uv run insv edit clip.insv -o plan.json                       # then change plan.json
+uv run insv check plan.json                                   # what is wrong, or the shots and their lengths
+uv run insv render plan.json --join film.mp4                  # --preview: small and quick
+```
+
+[Projects](docs/projects.md) explains the file with a full example. Keyframes for `insv video --keys` can have a `"move"` too: `ease`, `linear`, `smooth` or `hold`.
+
+### Options
+
 The SDK's colour sliders are `--exposure`, `--highlights`, `--shadows`, `--contrast`, `--brightness`, `--blackpoint`, `--saturation`, `--vibrance`,
 `--warmth`, `--tint` (-100 to 100) and `--definition` (0 to 100, local contrast), for `frames`, `video` and `photo` and on the web page.
 

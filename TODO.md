@@ -70,7 +70,7 @@ Exact comparisons protect the SDK's look. These protect everything else, so that
 
 From the older project `look360` (`~/projects/insta360`, read only). None are SDK algorithms, so all are opt-in. In this order, as later ones build on earlier ones:
 
-- [ ] **Project file with shots:** cuts, 0.5x to 20x speed with matching sound, fades, joining shots into one film. Readable and writable by scripts. Includes several pictures from one photo.
+- [x] **Project file with shots:** cuts, 0.5x to 20x speed with matching sound, fades, joining shots into one film. Readable and writable by scripts. Includes several pictures from one photo. `insv edit`, `check` and `render` ([projects](docs/projects.md)); not on the web page yet.
 - [ ] **Playing preview:** steer the view by dragging while it plays and record that as keyframes.
 - [ ] **Object tracking:** find and follow people, animals and vehicles, or a chosen shape, and aim the view at them. The older project's people finder has an AGPL licence: no problem for personal use, but it matters if `insv` is ever distributed.
 - [ ] **Fog removal:** measure the grey veil of a fogged or smeared lens and subtract it.

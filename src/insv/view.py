@@ -108,38 +108,81 @@ def ease(t):
     return (math.cos((t + 1) * math.pi) + 1) / 2
 
 
+MOVES = "ease", "linear", "smooth", "hold"      # from a key to the next: ease is the SDK's; smooth does not stop at the keys between; hold stays until the next
+TURNS = "yaw", "pitch", "roll", "fov", "distance"
+
+
+def _slopes(keys, name):
+    """Speed at each of the keys of one smooth move (Fritsch and Carlson's monotone cubic): never past a key, at rest at both ends and where it turns back"""
+    t, v = [k for k, _ in keys], [getattr(k, name) for _, k in keys]
+    h = [b - a for a, b in zip(t, t[1:])]
+    d = [(b - a) / w for a, b, w in zip(v, v[1:], h)]
+    out = [0.]
+    for h0, h1, d0, d1 in zip(h, h[1:], d, d[1:]):
+        out.append(3 * (h0 + h1) / ((2 * h1 + h0) / d0 + (h1 + 2 * h0) / d1) if d0 * d1 > 0 else 0.)
+    return [*out, 0.]
+
+
 @dataclass(frozen=True)
 class Move:
-    """Keyframes ((second, View), ...) in order of time; Oryol::Animator, which eases from each to the next"""
+    """Keyframes ((second, View), ...) in order of time, and how to get from each to the next, one of MOVES; with ease that is Oryol::Animator"""
     keys: tuple
+    moves: tuple = ()          # ease where it is too short
 
     def at(self, t):
         keys = self.keys
         if t <= keys[0][0]:
             return keys[0][1]
-        for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        for i, ((t0, a), (t1, b)) in enumerate(zip(keys, keys[1:])):
             if t < t1:
-                k = ease((t - t0) / (t1 - t0))
-                return replace(a, **{n: getattr(a, n) + (getattr(b, n) - getattr(a, n)) * k for n in ("yaw", "pitch", "roll", "fov", "distance")})
+                how, x = self.move(i), (t - t0) / (t1 - t0)
+                if how == "hold":
+                    return a
+                if how == "smooth":
+                    return replace(a, **self._smooth(i, x))
+                k = x if how == "linear" else ease(x)
+                return replace(a, **{n: getattr(a, n) + (getattr(b, n) - getattr(a, n)) * k for n in TURNS})
         return keys[-1][1]
+
+    def move(self, i):
+        return self.moves[i] if i < len(self.moves) else "ease"
+
+    def _smooth(self, i, x):
+        """The part x of the way from key i, on the curve through all keys that smooth moves connect"""
+        first, last = i, i + 1
+        while first and self.move(first - 1) == "smooth":
+            first -= 1
+        while last < len(self.keys) - 1 and self.move(last) == "smooth":
+            last += 1
+        (t0, a), (t1, b) = self.keys[i:i + 2]
+        out = {}
+        for n in TURNS:
+            m0, m1 = _slopes(self.keys[first:last + 1], n)[i - first:i - first + 2]
+            v0, v1 = getattr(a, n), getattr(b, n)
+            k = x * x * (3 - 2 * x)
+            out[n] = v0 + (v1 - v0) * k + (t1 - t0) * x * (1 - x) * ((1 - x) * m0 - x * m1)
+        return out
 
 
 def path(keys, start=View()):
-    """From [{"time": s, "yaw": ...}, ...]; what a key leaves out stays as in the one before, `start` for the first"""
-    out = []
+    """From [{"time": s, "yaw": ..., "move": ...}, ...]; what a key leaves out stays as in the one before, `start` for the first"""
+    out, moves = [], []
     if not isinstance(keys, list):
         raise ValueError("keyframes are a list")
     for k in keys:
-        if not isinstance(k, dict) or not set(k) <= {"time", *(f.name for f in fields(View))} - {"panini"}:
-            raise ValueError("a keyframe has time, yaw, pitch, roll, fov and distance")
+        if not isinstance(k, dict) or not set(k) <= {"time", "move", *TURNS}:
+            raise ValueError("a keyframe has time, yaw, pitch, roll, fov, distance and move")
         t = k.get("time")
         if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or (out and t <= out[-1][0]):
             raise ValueError("every keyframe needs a time in seconds, each later than the one before")
-        start = check(replace(start, **{n: v for n, v in k.items() if n != "time"}))
+        moves.append(k.get("move", "ease"))
+        if moves[-1] not in MOVES:
+            raise ValueError(f"move must be one of {', '.join(MOVES)}")
+        start = check(replace(start, **{n: v for n, v in k.items() if n in TURNS}))
         out.append((float(t), start))
     if not out:
         raise ValueError("no keyframes")
-    return Move(tuple(out))
+    return Move(tuple(out), tuple(moves))
 
 
 def still(view):

@@ -8,7 +8,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, lampflicker, meta, parallax, photodenoise, render, sdkdefringe, sdkdeflicker, sdknet, view, web
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, view, web
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -59,11 +59,14 @@ def info(a):
 
 def opened(path, a):
     """The clip or photo with what was in front of its lenses"""
-    c = render.Clip.open(path)
+    return guard(render.Clip.open(path), a)
+
+
+def guard(c, a):
     if a.accessory is None and not a.plain:
         name = accessory.noted(c)
         if name:
-            note(f"{name}, as the clip notes; --accessory none leaves it out")
+            say(a, f"{name}, as the clip notes; --accessory none leaves it out")
             c.accessory = accessory.TYPES[name]
     elif a.accessory not in (None, "none"):
         c.accessory = accessory.number(a.accessory, c.camera, c.meta.get("offset_state", 0))
@@ -72,6 +75,11 @@ def opened(path, a):
 
 def note(text):
     print(f"insv: {text}", file=sys.stderr)
+
+
+def say(a, text):
+    """To whoever asked: the terminal, unless the options bring a `note` of their own"""
+    getattr(a, "note", note)(text)
 
 
 def settle(a, c, start=0, count=0):
@@ -93,18 +101,18 @@ def settle(a, c, start=0, count=0):
         a.denoise = on
         if on and c.photo and c.camera == "X4" and photodenoise.iso(c.path.read_bytes()) >= photodenoise.NETWORK_FROM and not has_sdk(a):
             a.denoise = False
-            note("no denoise: from ISO 400 on it needs the MediaSDK, see --sdk")
+            say(a, "no denoise: from ISO 400 on it needs the MediaSDK, see --sdk")
         elif on and count and (why := blockdenoise.lacks(c)):
             a.denoise = False
-            note(f"no denoise: {why}")
+            say(a, f"no denoise: {why}")
     if a.sdk_deflicker is None:
         a.sdk_deflicker = False
         if on and count and any(flicker := deflicker.frames(c, start, count)):
             short = any(k and len(list(g)) <= sdkdeflicker.APART for k, g in itertools.groupby(flicker))
             if short:
-                note("no deflicker: the stretch with flicker is too short")
+                say(a, "no deflicker: the stretch with flicker is too short")
             elif not has_sdk(a):
-                note("the camera noted lamps that flicker, but removing that needs the MediaSDK, see --sdk")
+                say(a, "the camera noted lamps that flicker, but removing that needs the MediaSDK, see --sdk")
             else:
                 a.sdk_deflicker = True
 
@@ -116,7 +124,7 @@ def lamp(a, c, start, count):
     found = lampflicker.find(c, start, count, None if a.deflicker == "auto" else int(a.deflicker))
     if not found:
         blind = [h // 2 for h in (100, 120) if h not in lampflicker.seen_by_itself(float(Fraction(c.rate)))]
-        note("deflicker: no flicker found, nothing is changed" + "".join(f"; at {float(Fraction(c.rate)):.4g} frames a second lamps on {m} Hz mains cannot be recognised: if you see bands, say --deflicker {m}" for m in blind))
+        say(a, "deflicker: no flicker found, nothing is changed" + "".join(f"; at {float(Fraction(c.rate)):.4g} frames a second lamps on {m} Hz mains cannot be recognised: if you see bands, say --deflicker {m}" for m in blind))
     return found
 
 
@@ -155,6 +163,27 @@ def save(c, a, look, out):
     c.save(a.size, out, a.flowstate, a.stitch, passes(a, c)[0], look, a.fusion, a.denoise, a.cooling_shell, a.sdk)
 
 
+def deep(a, c):
+    """Whether the video has 10 bits, once the options are settled"""
+    return bool((a.ten_bit or a.denoise or a.sdk_deflicker or a.sdk_defringe) and c.ten_bit)      # as the SDK does
+
+
+def coder(a, c, ten):
+    """ffmpeg's options for the encoder"""
+    if a.crf is None and a.preset is None:
+        return export.encoder(c, a.codec, a.bitrate, ten)
+    codec = "libx265" if ten else a.codec                               # hardly anything plays 10 bit H.264
+    return ["-c:v", codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(18 if a.crf is None else a.crf)]), "-preset", a.preset or "fast",
+            *(["-tag:v", "hvc1", "-x265-params", "log-level=error"] if codec == "libx265" else [])]
+
+
+def pictures(a, c, start, count, look, ten):
+    """What render.video is told about the pictures"""
+    before, last = passes(a, c, ten, True)
+    steady = sdkdeflicker.step(c, start, count, lambda: sdknet.Motion(sdknet.folder(a.sdk))) if a.sdk_deflicker else None
+    return dict(stabilise=a.flowstate, stitch=a.stitch, fusion=a.fusion, ten=ten, passes=before, last=last, lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell, deflicker=steady, lamp=lamp(a, c, start, count))
+
+
 def video(a):
     c = opened(a.clip, a)
     count = c.frames - a.start if a.count is None else min(a.count, c.frames - a.start)
@@ -168,23 +197,38 @@ def video(a):
             print(f"\r{n + 1}/{count}", end="", file=sys.stderr, flush=True)
     a.size, look = picture(a)
     settle(a, c, a.start, count)
-    ten = (a.ten_bit or a.denoise or a.sdk_deflicker or a.sdk_defringe) and c.ten_bit     # as the SDK does
+    ten = deep(a, c)
     if ten and not a.ten_bit:
-        note("10 bit H.265, as the clip has 10 bits and denoise or the like is on")
-    before, last = passes(a, c, ten, True)
-    steady = sdkdeflicker.step(c, a.start, count, lambda: sdknet.Motion(sdknet.folder(a.sdk))) if a.sdk_deflicker else None
-    if a.crf is None and a.preset is None:
-        options = export.encoder(c, a.codec, a.bitrate, ten)
-    else:
-        a.codec = "libx265" if ten else a.codec                         # hardly anything plays 10 bit H.264
-        options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(18 if a.crf is None else a.crf)]), "-preset", a.preset or "fast"]
-        if a.codec == "libx265":
-            options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
+        say(a, "10 bit H.265, as the clip has 10 bits and denoise or the like is on")
     if a.ten_bit and not ten:
-        print("insv: the clip has 8 bits, and so will the video", file=sys.stderr)
-    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=before, last=last, lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell, deflicker=steady, lamp=lamp(a, c, a.start, count))
+        say(a, "the clip has 8 bits, and so will the video")
+    render.video(c, a.size, a.out, a.start, count, coder(a, c, ten), sound=a.sound, progress=progress, **pictures(a, c, a.start, count, look, ten))
     if sys.stderr.isatty():
         print(file=sys.stderr)
+
+
+def edit(a):
+    if a.out.exists():
+        raise ValueError(f"{a.out} is there already")
+    project.save(project.new(a.clip, a.out.parent), a.out)
+
+
+def plan(a, **how):
+    return project.check(project.load(a.plan), a.plan.parent, **how)
+
+
+def check(a):
+    film = plan(a)
+    for s in film.shots:
+        print(f"{s.name}: " + (f"a picture, {s.size[0]}x{s.size[1]}" if film.clip.photo else f"{s.seconds:.2f} s, {s.size[0]}x{s.size[1]}" + (f", {len(s.pieces)} pieces" if len(s.pieces) > 1 else "")))
+
+
+def draw(a):
+    def progress(n, total):
+        if sys.stderr.isatty():
+            print(f"\r{n}/{total}", end="" if n < total else "\n", file=sys.stderr, flush=True)
+    for f in project.render(plan(a, size=a.size, preview=a.preview, only=a.shot), a.out, a.join, progress, note):
+        print(f)
 
 
 def serve(a):
@@ -252,7 +296,7 @@ def stitch_options(q):
     view.options(q)
 
 
-def main(argv=None):
+def parser():
     p = argparse.ArgumentParser(prog="insv", description=__doc__)
     s = p.add_subparsers(dest="command", required=True)
     q = s.add_parser("info", help="what a clip or photo says about itself")
@@ -269,6 +313,7 @@ def main(argv=None):
     q.add_argument("out", type=Path, help="such as out.jpg (quality 100, as the SDK writes) or out.png")
     stitch_options(q)
     q.set_defaults(run=photo)
+    p.photo = q
     q = s.add_parser("video", help="stitch to a video; the same pictures and sound as the SDK's export")
     q.add_argument("clip", type=Path)
     q.add_argument("out", type=Path, help="such as out.mp4")
@@ -282,6 +327,22 @@ def main(argv=None):
     q.add_argument("--preset", help="encoder preset, fast when only --crf is given")
     q.add_argument("--progress", action="store_true", help="print a line for every frame")
     q.set_defaults(run=video)
+    p.video = q
+    q = s.add_parser("edit", help="write a project file for a clip or photo, to be changed and rendered; see docs/projects.md")
+    q.add_argument("clip", type=Path)
+    q.add_argument("-o", "--out", type=Path, required=True, metavar="FILE", help="such as plan.json")
+    q.set_defaults(run=edit)
+    q = s.add_parser("check", help="what is wrong with a project file, or its shots and how long they are")
+    q.add_argument("plan", type=Path)
+    q.set_defaults(run=check)
+    q = s.add_parser("render", help="make the shots of a project file")
+    q.add_argument("plan", type=Path)
+    q.add_argument("-o", "--out", type=Path, default=Path("exports"), metavar="FOLDER", help="for NAME.mp4 of every shot, default ./exports")
+    q.add_argument("--join", type=Path, metavar="FILE", help="all shots one after the other in this film, such as film.mp4, instead of a file each")
+    q.add_argument("--shot", action="append", metavar="NAME", help="only this shot; may be given several times")
+    q.add_argument("--size", type=size, help="in place of the project's")
+    q.add_argument("--preview", action="store_true", help="small and quick: template stitch, without what is on by default")
+    q.set_defaults(run=draw)
     q = s.add_parser("web", help="the web UI, on this computer only")
     q.add_argument("path", type=Path, nargs="?", default=Path("."), help="a clip or a folder of clips; default: this folder")
     q.add_argument("--out", type=Path, default=Path("exports"), help="folder for exports, default ./exports")
@@ -289,7 +350,11 @@ def main(argv=None):
     q.add_argument("--sdk", metavar="FOLDER", help="the MediaSDK's folder, for the filters that need it; default: the environment's INSV_SDK")
     q.add_argument("--parallax-model", metavar="FILE", help="the network of the parallax stitch; default: the environment's INSV_PARALLAX")
     q.set_defaults(run=serve)
-    a = p.parse_args(argv)
+    return p
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))          # so that temporary files go, as after Ctrl-C
     try:
         a.run(a)

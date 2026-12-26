@@ -365,6 +365,10 @@ def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, wor
     _run(clip, size, out, start, count, options, stabilise, workers, stitch, fusion, False, passes, lock=lock, look=look, shell=shell, lamp=lamp)
 
 
+def tags(clip):
+    """ffmpeg's options that say what the colours of a video mean"""
+    return ["-color_range", "pc" if clip.full_range else "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", color.tag(clip.space[0])]
+
 def video(clip, size, out, start=0, count=None, options=None, stabilise=True, workers=None, stitch="optflow", fusion=False, sound="sdk", ten=False, progress=None, passes=(), last=(), lock=False, look=None, denoise=False, shell=False, deflicker=None, lamp=None):
     """Render `count` frames from frame `start` to a video. The pictures and the sound are those of the SDK's own export; its last
     picture comes twice, so ours does too when it runs to the end of the clip.
@@ -377,8 +381,7 @@ def video(clip, size, out, start=0, count=None, options=None, stabilise=True, wo
     if sound not in export.SOUND:
         raise ValueError(f"sound must be one of {', '.join(export.SOUND)}")
     ten = (ten or denoise) and clip.ten_bit
-    tags = ["-color_range", "pc" if clip.full_range else "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", color.tag(clip.space[0])]
-    _run(clip, size, out, start, count, [*tags, *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, fusion, True, passes, progress, sound, ten, lock, look, [s for s in (blockdenoise.step(clip, size, start) if denoise else None, deflicker) if s], shell, last, lamp)
+    _run(clip, size, out, start, count, [*tags(clip), *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, fusion, True, passes, progress, sound, ten, lock, look, [s for s in (blockdenoise.step(clip, size, start) if denoise else None, deflicker) if s], shell, last, lamp)
 
 
 def _export_graph(d, size, ten, ten_out, passes, cut):

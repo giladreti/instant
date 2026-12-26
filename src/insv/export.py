@@ -33,9 +33,13 @@ def encoder(clip, codec="libx264", bitrate=None, ten=False):
 
 
 def sound(*a):
-    """`_sound` in a process of its own: a worker forked from one that has used PyAV hangs when Python collects the encoder there"""
+    apart(_sound, *a)
+
+
+def apart(job, *a):
+    """A job that encodes sound, in a process of its own: a worker forked from one that has used PyAV hangs when Python collects the encoder there"""
     with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("fork")) as pool:
-        pool.submit(_sound, *a).result()
+        pool.submit(job, *a).result()
 
 
 def _sound(clip, start, frames, out):
@@ -43,12 +47,15 @@ def _sound(clip, start, frames, out):
     encode_sound(raw_sound(clip, start, samples(clip, frames)), out)
 
 
-def raw_sound(clip, start, n):
-    """n samples of the clip's sound from video frame `start`: float32 arrays of FRAME x 2, 48 kHz stereo, filled up with silence"""
+def raw_sound(clip, start, n, speed=1):
+    """n samples of the clip's sound from video frame `start`: float32 arrays of FRAME x 2, 48 kHz stereo, filled up with silence.
+    speed: how fast it plays, with its pitch kept"""
     first = round(start / Fraction(clip.rate) * RATE)
+    # atempo gives everything a little too early, 27 ms at half speed and nothing at 4x; measured with beeps
+    tempo = f",atempo={speed},adelay={max(0, round(.015 * (1 / speed - .25) * RATE))}S:all=1" if speed != 1 else ""
     source = ["-i", str(clip.path), "-map", "0:a:0"] if clip.channels else ["-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo"]
     with subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", *source, "-af",
-                           f"aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=start_sample={first},asetpts=N,apad=whole_len={n},atrim=end_sample={n}",
+                           f"aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=start_sample={first},asetpts=N{tempo},apad=whole_len={n},atrim=end_sample={n}",
                            "-f", "f32le", "-"], stdout=subprocess.PIPE) as p:
         for _ in range(0, n, FRAME):
             a = np.frombuffer(p.stdout.read(8 * FRAME), "<f4")
