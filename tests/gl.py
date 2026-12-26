@@ -31,8 +31,8 @@ def texture(a, linear=True, wrap=0x812F):
     for k, v in ((0x2800, 0x2601 if linear else 0x2600), (0x2801, 0x2601 if linear else 0x2600), (0x2802, wrap), (0x2803, wrap)): gles.glTexParameteri(0x0DE1, k, v)
     return t
 
-def draw(p, size, attributes, index, uniforms={}, textures={}, eight_bit=False):
-    """attributes: name -> (vertices, components) float32. uniforms: name -> int, float or float32 array (vectors, or 4x4 column by column)"""
+def draw(p, size, attributes, index, uniforms={}, textures={}, eight_bit=False, inside=False):
+    """inside: only triangles that go round clockwise. attributes: name -> (vertices, components) float32. uniforms: name -> int, float or float32 array (vectors, or 4x4 column by column)"""
     w, h = size; gles.glUseProgram(p); t, f = C.c_uint(), C.c_uint(); gles.glGenTextures(1, C.byref(t)); gles.glBindTexture(0x0DE1, t)
     gles.glTexStorage2D(0x0DE1, 1, 0x8058 if eight_bit else 0x8814, w, h); gles.glGenFramebuffers(1, C.byref(f)); gles.glBindFramebuffer(0x8D40, f)
     gles.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, t, 0); assert gles.glCheckFramebufferStatus(0x8D40) == 0x8CD5
@@ -49,7 +49,8 @@ def draw(p, size, attributes, index, uniforms={}, textures={}, eight_bit=False):
         a = np.ascontiguousarray(a, np.float32); keep.append(a); i = gles.glGetAttribLocation(p, n.encode())
         if i < 0: continue
         gles.glEnableVertexAttribArray(i); gles.glVertexAttribPointer(i, a.shape[1], 0x1406, 0, 0, a.ctypes.data_as(P))
-    index = np.ascontiguousarray(index, np.uint32); gles.glDrawElements(4, index.size, 0x1405, index.ctypes.data_as(P))
+    if inside: gles.glEnable(0x0B44); gles.glFrontFace(0x0900); gles.glCullFace(0x0405)
+    index = np.ascontiguousarray(index, np.uint32); gles.glDrawElements(4, index.size, 0x1405, index.ctypes.data_as(P)); gles.glDisable(0x0B44)
     out = np.empty((h, w, 4), np.uint8 if eight_bit else np.float32); gles.glReadPixels(0, 0, w, h, 0x1908, 0x1401 if eight_bit else 0x1406, out.ctypes.data_as(P))
     e = gles.glGetError(); assert e == 0, hex(e)
     gles.glDeleteFramebuffers(1, C.byref(f)); gles.glDeleteTextures(1, C.byref(t)); return out
