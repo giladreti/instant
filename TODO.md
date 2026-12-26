@@ -14,9 +14,9 @@ Rules that hold for every item:
 ## 1. Finish the core
 
 - [x] **`geometry` merged**: photos, flat views, direction lock, lens guards and dive cases, colour spaces.
-- [ ] **Merge the new defaults and `enhance`** (branch `enhance-in`). Written and run on all four cameras and a photo: `--accessory auto`, image fusion, denoise, our own defringe, and the SDK's deflicker where the camera noted flicker; `--plain` turns them all off. *Done when* the full test suite passes.
-- [ ] **Exports with `--sdk-defringe` can hang** (seen three times out of three in one test, not in another run). Being looked into. The defaults do not use that option.
-- [ ] **AI stitch behind the other lens guards, dive cases and filters.** X4 with standard guards, the user's case, is exact over 14 frames, and `--accessory auto` uses it. The others run, but most are not compared with the SDK yet.
+- [x] **New defaults, our defringe, `enhance` and AI stitch behind standard lens guards merged.**
+- [ ] **Exports with `--sdk-defringe` can hang** (seen three times out of three in one test, not in another run). Being looked into. The defaults do not use that option. *Now:* a fix is written on `filters` (6874bc9), still to be reviewed and merged.
+- [x] **AI stitch behind lens guards, dive cases and filters**: exact over 14 frames for the 15 pairs of camera and type our clips allow; what is left is listed there. See [AI stitch](docs/sdk/ai-stitch.md).
 - [ ] **AI stitch for photos.** Refused so far: a photo has both lenses in one picture and other flow settings, and how the SDK runs the network on it was not worked out.
 - [ ] **Compare more at full size, 5760x2880.** Most comparisons were made at 1024x512. At full size these are still to do: dynamic stitch, image fusion, AI stitch, defringe and colour plus on video. Sizes can pick other code paths, such as a finer mesh.
 - [ ] **Direction lock pointing exactly up or down** stops with an error, because the SDK nudges its "up" direction there and that step was not rebuilt. Rare, but a long export should not die of it.
@@ -27,19 +27,19 @@ They stand in for the SDK's four locked networks, so that those features work wi
 
 - [x] **`--enhance natural|vivid`**, instead of colour plus, off by default. The user approved the new `vivid` on normal pictures.
 - [x] **Open networks for colour**, judged on quality alone: AdaInt, LUTwithBGrid and SVDLUT were worse than `vivid`; AdaInt with our protection steps came close ([enhance](docs/own/enhance.md)). None is added.
-- [ ] **Open networks for the seam**, judged on quality alone: S2M2 and Fast-FoundationStereo against the present network of `parallax`. *Done when* there is a comparison sheet.
+- [ ] **Open networks for the seam**, judged on quality alone: S2M2 and Fast-FoundationStereo against the present network of `parallax`. *Done when* there is a comparison sheet. *Now:* S2M2 and the larger Lite Any Stereo networks are out; the present network leads. Fast-FoundationStereo is open.
 - [x] **`--defringe`**, on by default.
 - [ ] **Its correction of each lens's colour shift** needs a small hook before the stitch, and is not connected. It mattered on one of six clips (an X5).
-- [ ] **Own deflicker** (`own-deflicker`): works out the lamp's bands from the clip's exposure times. Needs a third input to the stitch. To be labelled "tested on simulated light only" until there is a real clip (section 8).
-- [ ] **`--stitch parallax`** (`own-aiflow`), instead of the AI stitch, marked experimental: things nearer than about 9 cm are cut, and edges of near things can be jagged. Its network is trained partly on research-only data. That is fine for personal use, and has to be looked at again if `insv` is ever distributed.
+- [ ] **Own deflicker** (`own-deflicker`): works out the lamp's bands from the clip's exposure times. Needs a third input to the stitch. To be labelled "tested on simulated light only" until there is a real clip (section 8). *Now:* `--deflicker auto|50|60` is written on its branch, still to be reviewed and merged.
+- [ ] **`--stitch parallax`** (`own-aiflow`), instead of the AI stitch, marked experimental: things nearer than about 9 cm are cut, and edges of near things can be jagged. Its network is trained partly on research-only data. That is fine for personal use, and has to be looked at again if `insv` is ever distributed. *Now:* connected on its branch, still to be reviewed and merged.
 
 ## 3. Speed
 
 An export at 5760x2880 with optical flow made about 2 frames per second. Measure on a quiet computer first, then change what holds it up.
 
 - [ ] **Measure a full-size export with all defaults on.** Denoise runs on every export now and is likely the slowest step.
-- [ ] **Decode on the GPU.** 480 frames were identical to the CPU's, 2.4 to 3.5 times as fast, so it can be the default. It needs a fallback to the CPU: the X4 Air run failed once with "hardware busy".
-- [ ] **Decode once.** Optical flow decodes the clip a second time to see the brightness at the seam.
+- [x] **Decode on the GPU**, by default. The pictures are the CPU's. ffmpeg drops a picture the GPU fails on and still reports success, so any complaint makes `insv` go on from that picture on the CPU; one decoding thread avoided the "HW busy" failures of the X4 Air clips. `INSV_DECODE=cpu` turns it off.
+- [x] **Decode once.** The seam search and the stitch now get the same pictures.
 - [ ] **Denoise.** Its search works on full pictures on the CPU. Move it to OpenCL if that gains; default only if exact.
 - [ ] **Optical flow and dynamic stitch matching:** move only if the measurement says they hold up the export.
 - [ ] **GPU encoder, opt-in.** The video differs from the SDK's, so never the default.

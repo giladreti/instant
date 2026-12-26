@@ -18,7 +18,7 @@ def test_textures(name, stitch, start, stabilise):
     class Now:                                                      # runs in this process, in order
         def submit(self, f, *a): self.v = f(*a); r = type("R", (), {})(); r.result = lambda v=self.v: v; return r
     c = render.Clip.open(clip); render._start(c, (1024, 512), stabilise)
-    jobs = render._follow(render.STITCH[stitch], True, Now(), c, start, len(cap.r), 1, contextlib.ExitStack())
+    jobs = render._follow(render.STITCH[stitch], True, Now(), c, start, len(cap.r), 1, contextlib.ExitStack(), lambda plane: None)
     for i, (_, m) in enumerate(jobs):
         m = np.frombuffer(m, np.float32).reshape(-1, 100, 200); weight = cap.tex(i, "leftAlphaLookupMap")
         assert (np.moveaxis(m[:4], 0, -1) != cap.tex(i, "leftUVLookupMap")).sum() == 0, i

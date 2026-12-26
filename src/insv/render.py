@@ -164,10 +164,12 @@ def _finish(*a):
 class _Pipe(threading.Thread):
     """Writes one of ffmpeg's inputs. Each has its own thread: ffmpeg reads from the first before it opens the second."""
 
-    def __init__(self, path):
+    def __init__(self, path, size=64, start=True):
+        """size: how many may wait, 0 for any number"""
         super().__init__(daemon=True)
-        self.path, self.queue, self.broken = path, queue.Queue(64), False
-        self.start()
+        self.path, self.queue, self.broken, self.error = path, queue.Queue(size), False, None
+        if start:
+            self.start()
 
     def run(self):
         try:
@@ -184,6 +186,28 @@ class _Pipe(threading.Thread):
             except queue.Full:
                 pass
 
+    def follow(self, pictures, process):
+        """Puts all planes of the pictures, for as long as they are wanted"""
+        try:
+            for planes in pictures:
+                if self.broken:
+                    break
+                for plane in planes:
+                    self.put(plane)
+        except Exception as e:
+            self.error = e
+            process.kill()
+        finally:
+            pictures.close()
+            self.put(None)
+
+    def stop(self):
+        """Ends the thread if it still waits for a reader"""
+        self.broken = True
+        if self.is_alive():
+            with contextlib.suppress(OSError):
+                os.close(os.open(self.path, os.O_RDONLY | os.O_NONBLOCK))
+
 
 def _ahead(jobs, n):
     """Results of a generator of futures, in order, keeping up to n of them in flight"""
@@ -196,34 +220,61 @@ def _ahead(jobs, n):
         yield waiting.popleft().result()
 
 
-def _decoded(clip, start, count, chroma):
-    """The decoded brightness of both lenses, left first; with `chroma` y, u and v"""
-    w, h = clip.size
-    pick = "" if chroma else ",extractplanes=y"
-    g = ";".join(f"[0:v:{t}]trim=end_frame={count},format={clip.pix_fmt}{pick}[{n}]" for n, t in (("l", 1), ("r", 0)))
-    kind = np.dtype("<u2" if clip.ten_bit else "u1")
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", *_seek(clip, start), "-i", str(clip.path), "-filter_complex", g + ";[l][r]vstack=shortest=1[o]",
-           "-map", "[o]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", clip.pix_fmt if chroma else "gray10le" if clip.ten_bit else "gray", "-"]
-    shapes = [(2, h, w)] + [(2, h // 2, w // 2)] * 2 * chroma
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
-    try:
-        for i in range(count):
-            planes = []
-            for shape in shapes:
-                size = int(np.prod(shape))
-                data = p.stdout.read(size * kind.itemsize)
-                if len(data) < size * kind.itemsize:
-                    raise ValueError(f"could not decode frame {start + i}")
-                planes.append(np.frombuffer(data, kind).reshape(shape))
+def _on_gpu(clip):
+    """ffmpeg's options to decode on the GPU, [] to do it on the CPU. The pictures are the same: the standard leaves decoders no freedom.
+    One thread: with more, some drivers answer "HW busy" and lose pictures, and it is slower. INSV_DECODE=cpu turns it off."""
+    how = os.environ.get("INSV_DECODE", "auto")
+    if how not in ("auto", "cpu"):
+        raise ValueError("INSV_DECODE must be auto or cpu")
+    return ["-threads", "1", "-hwaccel", "vaapi"] if how == "auto" and Path("/dev/dri/renderD128").exists() else []
+
+
+def _decoded(clip, start, count):
+    """The decoded pictures of both lenses, left first: y, u and v, each (2, height, width)"""
+    done, gpu = 0, _on_gpu(clip)
+    if gpu:
+        for planes in _decode(clip, start, count, gpu):
+            if planes is None:                 # the GPU failed: go on from here without it
+                break
             yield planes
-    finally:
-        p.kill()
-        p.wait()
+            done += 1
+    if done < count:
+        yield from _decode(clip, start + done, count - done)
 
 
-def _follow(kind, fuse, pool, clip, start, count, workers, ends):
+def _decode(clip, start, count, gpu=()):
+    """gpu: gives None and ends if anything at all goes wrong, as ffmpeg only leaves out a picture it did not get, and calls that a success"""
+    w, h = clip.size
+    g = ";".join(f"[0:v:{t}]trim=end_frame={count},format={clip.pix_fmt}[{n}]" for n, t in (("l", 1), ("r", 0)))
+    kind = np.dtype("<u2" if clip.ten_bit else "u1")
+    shapes = [(2, h, w)] + [(2, h // 2, w // 2)] * 2
+    with tempfile.TemporaryFile() as said:
+        p = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", *gpu, *_seek(clip, start), "-i", str(clip.path), "-filter_complex", g + ";[l][r]vstack=shortest=1[o]",
+                              "-map", "[o]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", clip.pix_fmt, "-"], stdout=subprocess.PIPE, stderr=said if gpu else None)
+        try:
+            for i in range(count):
+                planes = []
+                for shape in shapes:
+                    size = int(np.prod(shape)) * kind.itemsize
+                    data = p.stdout.read(size)
+                    if len(data) == size:
+                        planes.append(np.frombuffer(data, kind).reshape(shape))
+                if gpu and (len(planes) < 3 or os.fstat(said.fileno()).st_size):
+                    yield None
+                    return
+                if len(planes) < 3:
+                    raise ValueError(f"could not decode frame {start + i}")
+                yield planes
+        finally:
+            p.kill()
+            p.wait()
+            p.stdout.close()
+
+
+def _follow(kind, fuse, pool, clip, start, count, workers, ends, seen):
     """Tables of a stitch that looks at the pictures: `kind` moves the seam, `fuse` evens out the colours.
-    Maps and weights are made in parallel, what depends on earlier frames in order in between."""
+    Maps and weights are made in parallel, what depends on earlier frames in order in between.
+    seen: gets the planes of each picture, for the stitch"""
     seam = kind and kind(_worker.lenses, clip.camera, _worker.uv, shell=_worker.shell)
     if seam:
         seam.fixed = not _worker.stabiliser
@@ -233,7 +284,9 @@ def _follow(kind, fuse, pool, clip, start, count, workers, ends):
     geometry = _ahead((pool.submit(_geometry, n) for n in range(start, start + count)), 2 * workers)
 
     def jobs():
-        for n, (uv, rotation), planes in zip(itertools.count(start), geometry, _decoded(clip, start, count, fuse)):
+        for n, (uv, rotation), planes in zip(itertools.count(start), geometry, _decoded(clip, start, count)):
+            for plane in planes:
+                seen(plane)
             gains = None
             if seam:
                 moved = seam.frame([m[..., :2] for m in uv], planes[0], _worker.attitude(n))
@@ -241,7 +294,7 @@ def _follow(kind, fuse, pool, clip, start, count, workers, ends):
             if fuser:
                 gains = fuser.frame(fusion.lenses(_worker.merge(uv, bool(seam))), list(zip(*planes)))
             yield pool.submit(_finish, uv, rotation, n, bool(seam), gains)
-    return _ahead(jobs(), workers)
+    return _ahead(jobs(), min(workers, 4))              # as many decoded pictures wait for the stitch
 
 
 def _seek(clip, frame):
@@ -358,7 +411,8 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         if video:
             (d / "export.cl").write_text(export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0]))
         rgba = "rgba64le" if deep else "rgba"
-        pipes = d / "params", d / "maps"
+        pipes, pictures = (d / "params", d / "maps"), d / "pictures"
+        os.mkfifo(pictures)
         if moving:
             for p in pipes:
                 os.mkfifo(p)
@@ -371,8 +425,10 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         # The format is pinned so that ffmpeg cannot choose to take the picture through RGB.
         clock = "settb=1/25,setpts=N"
         g = []
-        for name, track in (("l", 1), ("r", 0)):      # the left lens is the second track
-            sel = f"[0:v:{track}]trim=end_frame={count},{clock},format={clip.pix_fmt}"
+        lw, lh = clip.size
+        g.append(f"[PICTURES:v]{clock},format={clip.pix_fmt},split[both0][both1]")
+        for i, name in enumerate("lr"):
+            sel = f"[both{i}]crop={lw}:{lh}:0:{i * lh}"
             g.append(sel + (",split[m0][l0];[m0]crop=16:16:0:0" + (",split[formats]" if video else "") + f",format={rgba},hwupload[main];[l0]" if name == "l" else ",") + f"{raw}extractplanes=y+u+v[{name}ya][{name}ua][{name}va]")
             g += [f"[{name}{p}a]format={gray},hwupload[{name}{p}]" for p in "yuv"]
         g += [f"[1:v]{clock},hwupload[params]", f"[2:v]{clock},hwupload[maps]"]
@@ -396,14 +452,16 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                      f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])},setsar=0[out]")
             if sound == "sdk":
                 export.sound(clip, start, total, d / "sound.m4a")
-                inputs, options = ["-i", str(d / "sound.m4a")], ["-map", f"{3 + len(taps) if not cuts else 2 if isinstance(cuts[-1], detour.OnCpu) else 3}:a", "-c:a", "copy", *options]
+                inputs, options = ["-i", str(d / "sound.m4a")], ["-map", f"{4 + len(taps) if not cuts else 2 if isinstance(cuts[-1], detour.OnCpu) else 3}:a", "-c:a", "copy", *options]
             elif sound == "copy":
                 options = ["-map", "0:a:0?", "-c:a", "copy", *options]
             options = [*options, "-t", f"{float(total / rate):.6f}"]
         for t in taps:
             ends.callback(t.close)
         ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path)]
-        raws = [*_raw(pipes[0], first[0].shape), *_raw(pipes[1], (map_rows, first[1].shape[1])), *itertools.chain(*(t.input() for t in taps))]
+        raws = [*_raw(pipes[0], first[0].shape), *_raw(pipes[1], (map_rows, first[1].shape[1])), *itertools.chain(*(t.input() for t in taps)),
+                "-thread_queue_size", "1", "-f", "rawvideo", "-pix_fmt", clip.pix_fmt, "-s", f"{lw}x{2 * lh}", "-r", str(clip.rate), "-i", str(pictures)]          # the encoder goes by this rate
+        g[0] = g[0].replace("PICTURES", str(3 + len(taps)))
         seen = [*itertools.chain(*(t.output() for t in taps))]
         end = ["-map", "[out]", "-fps_mode", "passthrough"]
         if cuts:
@@ -422,17 +480,30 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 raise error
             if code:
                 raise subprocess.CalledProcessError(code, "ffmpeg")
+        shown = _Pipe(pictures, 0 if looks else 3, False)
+        ends.callback(shown.stop)
         if not moving:
-            return finish(go().wait())
+            p = go()
+            shown.start()
+            try:
+                shown.follow(_decoded(clip, start, count), p)
+                return finish(p.wait())
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                    p.wait()
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
             if looks:
-                jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends)
+                jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends, shown.put)
             else:
                 jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
             head = next(jobs)                                      # forks the workers before there is a thread
             p = go()
             try:
                 feeds = [_Pipe(f) for f in pipes]
+                shown.start()
+                if not looks:
+                    threading.Thread(target=shown.follow, args=[_decoded(clip, start, count), p], daemon=True).start()
                 for i, tables in enumerate(itertools.chain([head], jobs)):
                     if progress:
                         progress(i)
@@ -442,6 +513,8 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                         f.put(t)
                 for f in feeds:
                     f.put(None)
+                if looks:
+                    shown.put(None)
                 code = p.wait()
                 for f in feeds:
                     if f.is_alive() and not f.broken:                  # still waiting for a reader: be one for a moment
@@ -452,4 +525,6 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 if p.poll() is None:                               # interrupted
                     p.kill()
                     p.wait()
+            if shown.error:
+                raise shown.error
             finish(code)
