@@ -23,7 +23,7 @@ Another GPU may round differently, both here and in the SDK.
 Flat views use the projections of the SDK's viewer. That viewer cannot be run on its own, so there is no picture to compare with;
 [flat views](docs/sdk/flat-views.md) says what was checked.
 
-Not there yet: the AI stitch for photos and behind lens guards and dive cases, and HDR photo sets.
+Not there yet: the AI stitch for photos, and HDR photo sets.
 
 ## Install
 

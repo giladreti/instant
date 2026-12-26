@@ -1,0 +1,86 @@
+"""An export has to end. This ends one that waits for something that will not come: a process that has stopped, or one that stands still.
+Time is counted in checks, not by the clock: an export that was paused with Ctrl-Z may go on."""
+import contextlib
+import threading
+
+LIMIT = 300                                    # seconds in which no ffmpeg reads or writes a byte; a slow encoder needs a few for a picture
+IDLE = 60                                      # seconds in which a process we wait for does not run at all
+STEP = .2
+
+
+def _moved(pids):
+    """How much these processes have read and written, pipes and files"""
+    n = 0
+    for p in pids:
+        with contextlib.suppress(OSError), open(f"/proc/{p}/io") as f:                 # it may have ended
+            n += sum(int(l.split()[1]) for l in f if l.startswith(("rchar", "wchar")))
+    return n
+
+
+def _worked(pid):
+    """The processor time it has used"""
+    with contextlib.suppress(OSError), open(f"/proc/{pid}/stat") as f:
+        return sum(map(int, f.read().rsplit(")", 1)[1].split()[11:13]))
+
+
+def _still(over, state, limit):
+    """Waits until `over` is set, or `state` stays the same for `limit` seconds: then True"""
+    last, checks = None, 0
+    while not over.wait(STEP):
+        last, checks = (last, checks + 1) if (now := state()) == last else (now, 0)
+        if checks * STEP >= limit:
+            return True
+    return False
+
+
+@contextlib.contextmanager
+def answering(process):
+    """While we wait for an answer of this process: ends it if it does not run, so that the wait ends, too"""
+    over = threading.Event()
+
+    def watch():
+        if _still(over, lambda: _worked(process.pid), IDLE):
+            process.kill()
+    t = threading.Thread(target=watch, daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        over.set()
+        t.join()
+
+
+class Watch(threading.Thread):
+    """process: ffmpeg's Popen, or detour.Run; pipes: the _Pipes that feed it; pool: the workers that make the tables"""
+
+    def __init__(self, process, pipes, pool=None):
+        super().__init__(daemon=True)
+        self.process, self.pipes, self.pool, self.error, self.over = process, pipes, pool, None, threading.Event()
+        self.start()
+
+    def run(self):
+        pids, released = getattr(self.process, "pids", None) or [self.process.pid], False
+
+        def state():
+            nonlocal released
+            if self.process.poll() is not None and not released:
+                self.release()
+                released = True
+            return _moved(pids)
+        if _still(self.over, state, LIMIT):
+            self.error = TimeoutError(f"the export was stopped: ffmpeg has not read or written anything for {LIMIT} s")
+            self.process.kill()
+            for p in list((getattr(self.pool, "_processes", None) or {}).values()):       # the tables may be what is missing
+                p.kill()
+            self.release()
+
+    def release(self):
+        for p in self.pipes:
+            p.release()
+
+    def close(self):
+        """Gives the error, if it had to end something"""
+        self.over.set()
+        self.join()
+        self.release()
+        return self.error

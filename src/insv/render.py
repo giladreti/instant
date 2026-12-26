@@ -7,16 +7,18 @@ import multiprocessing
 import os
 import queue
 import subprocess
+import sys
 import tempfile
 import threading
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
-from . import accessory, aistitch, alpha, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, tap, view
+from . import accessory, aistitch, alpha, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, tap, view, watch
 
 F = np.float32
 MAP = 200, 100
@@ -201,12 +203,13 @@ class _Pipe(threading.Thread):
             pictures.close()
             self.put(None)
 
-    def stop(self):
-        """Ends the thread if it still waits for a reader"""
+    def release(self):
+        """Nobody reads any more: ends the thread, wherever it waits"""
         self.broken = True
-        if self.is_alive():
-            with contextlib.suppress(OSError):
-                os.close(os.open(self.path, os.O_RDONLY | os.O_NONBLOCK))
+        with contextlib.suppress(OSError):
+            os.close(os.open(self.path, os.O_RDONLY | os.O_NONBLOCK))
+        with contextlib.suppress(queue.Full):
+            self.queue.put_nowait(None)
 
 
 def _ahead(jobs, n):
@@ -256,7 +259,8 @@ def _decode(clip, start, count, gpu=()):
                 planes = []
                 for shape in shapes:
                     size = int(np.prod(shape)) * kind.itemsize
-                    data = p.stdout.read(size)
+                    with watch.answering(p):
+                        data = p.stdout.read(size)
                     if len(data) == size:
                         planes.append(np.frombuffer(data, kind).reshape(shape))
                 if gpu and (len(planes) < 3 or os.fstat(said.fileno()).st_size):
@@ -469,38 +473,40 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                                         (ffmpeg, [*inputs, "-filter_complex", ";".join(after), *end, *options, str(out)]), size, clip.rate, clip.ten_bit)
         else:
             launch = lambda: subprocess.Popen([*ffmpeg, *raws, *inputs, "-filter_complex", ";".join(g + before + after), *seen, *end, *options, str(out)])
-        def go():
+        def go(pool=None):
             p = launch()
             for t in taps:
                 t.follow(p, _Pipe, count)
-            return p
+            feeds = [_Pipe(f) for f in pipes if moving]
+            return p, feeds, watch.Watch(p, [*feeds, shown, *(t.pipe for t in taps)], pool)
 
-        def finish(code):
-            if error := next((t.error for t in taps if t.error), None):
+        def finish(code, guard):
+            if error := guard.close() or shown.error or next((t.error for t in taps if t.error), None):
                 raise error
             if code:
                 raise subprocess.CalledProcessError(code, "ffmpeg")
         shown = _Pipe(pictures, 0 if looks else 3, False)
-        ends.callback(shown.stop)
+        ends.callback(shown.release)
         if not moving:
-            p = go()
+            p, _, guard = go()
             shown.start()
             try:
                 shown.follow(_decoded(clip, start, count), p)
-                return finish(p.wait())
+                code = p.wait()
             finally:
                 if p.poll() is None:
                     p.kill()
                     p.wait()
+                guard.close()
+            return finish(code, guard)
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
             if looks:
                 jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends, shown.put)
             else:
                 jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
             head = next(jobs)                                      # forks the workers before there is a thread
-            p = go()
+            p, feeds, guard = go(pool)
             try:
-                feeds = [_Pipe(f) for f in pipes]
                 shown.start()
                 if not looks:
                     threading.Thread(target=shown.follow, args=[_decoded(clip, start, count), p], daemon=True).start()
@@ -516,15 +522,11 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 if looks:
                     shown.put(None)
                 code = p.wait()
-                for f in feeds:
-                    if f.is_alive() and not f.broken:                  # still waiting for a reader: be one for a moment
-                        f.broken = True
-                        os.close(os.open(f.path, os.O_RDONLY | os.O_NONBLOCK))
-                    f.join(5)
+            except BrokenProcessPool:                              # the watch ends the workers, too
+                raise guard.close() or sys.exception()
             finally:
                 if p.poll() is None:                               # interrupted
                     p.kill()
                     p.wait()
-            if shown.error:
-                raise shown.error
-            finish(code)
+                guard.close()
+            finish(code, guard)

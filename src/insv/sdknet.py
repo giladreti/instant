@@ -17,6 +17,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import watch
+
 LIBRARY = "lib/libMediaSDK.so"
 COLORPLUS = "colorplus_model.ins"
 DEFRINGE = "defringe_hr_dynamic_7b56e80f.ins"
@@ -54,7 +56,8 @@ class Network:
         self._read(5)                                                    # "ready"
 
     def _read(self, n):
-        data = self.process.stdout.read(n)
+        with watch.answering(self.process):
+            data = self.process.stdout.read(n)
         if len(data) < n:
             code = self.process.wait()
             self.said.seek(0)
@@ -65,11 +68,9 @@ class Network:
     def run(self, data):
         """bytes in, bytes out"""
         assert len(data) == self.sizes[0]
-        try:
+        with contextlib.suppress(BrokenPipeError), watch.answering(self.process):       # _read says why
             self.process.stdin.write(data)
             self.process.stdin.flush()
-        except BrokenPipeError:
-            pass                                                         # _read says why
         return self._read(self.sizes[1])
 
     def close(self):

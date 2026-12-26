@@ -49,6 +49,17 @@ What differs from the optical flow stitch, frame by frame:
 Without FlowState points that cannot be moved keep the previous frame's value, as in the other stitches.
 [Image fusion](image-fusion.md) runs after it in the same way.
 
+## Behind a lens guard, dive case or filter
+
+The [accessory](accessories.md) changes the lens offset before all this. Three steps also look at the lens type:
+
+- **Masks** (`calcLineImageMask`, 0x5a275f0): each lens loses columns at its own outer edge, the left lens the last ones and the right lens the
+  first ones. With optical flow it is the left lens only, on both sides. How many: `(60 - int(1080 * (angle / 400))) / 2`, as there, but the angle is 15 degrees for
+  106 and 108 and 10 for 115, 140, 141, 156, 196 and 197; the others have the same as with optical flow. The limit per angle starts at that column.
+- **Farthest flow** (`calcMaxFlowForAIflow`): 0.29 in place of 0.45 for 147. For 198 and 199 the rows between the ends are limited too, with 0.7.
+
+Everything else, the network with it, is the same.
+
 ## At rest and on a bicycle
 
 After each frame `SeamlessBlenderBase::setQuaternionOfFlowstate` (0x59e9be0) gets the camera's quaternion in the middle of that frame.
@@ -77,6 +88,14 @@ and 181; the network itself 18 to 30 ms. Opening the network takes about 10 seco
 
 Whole frames at 1024x512, 14 in a row each, without a differing pixel: X4, X4 Air, X5 and X6 from the start, without and with fusion;
 an X4 from frame 60 and an X5 from frame 300; X6 and X4 Air without FlowState. Encoder input, 12 frames each: X6 in 8 and 10 bits,
-X5 with fusion. The SDK does allow `-enable_stitchfusion` with this stitch.
+X5 with fusion.
+
+Behind glass, 14 whole frames in a row each with FlowState, also without a differing pixel: X4 types 9 to 13, X5 and X6 9 to 11, X4 Air 9, 10, 11 and 21;
+without FlowState X4 type 11 and X6 type 10; with fusion X4 type 11 and X4 Air type 9. For X4 type 11 the network's input, the limits and the flows were
+compared too, three frames. Encoder input, 14 frames each: X4 type 11, X6 type 10, X5 type 9 with fusion.
+Not compared: the X5 dive case on a clip whose `offset_state` is not 10 or 11 (lens types 117 and 118, no such clip), X5, X6 and X4 Air type 12 and X5's ND filters. The last two
+give the same lens types as type 11.
+
+The SDK does allow `-enable_stitchfusion` with this stitch.
 
 `setAIFlowImpl1`, `classifyOnAiStitch` and the branches for other model versions do not run with this model and were not rebuilt.

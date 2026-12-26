@@ -33,7 +33,7 @@ def _graph(d, step, size, ten, count):
     n, late = step.frames, step.frames // 2                        # program_opencl begins when every input has a frame, so late ones repeat the first
     return ([f"[y0]split[y][z];[y]{down}[out];[z]{cl('shrink', 1, w // 2, h // 2)},{down}[half]"],
             [f"{up},split={n}" + "".join(f"[now{k}]" for k in range(n)), *(f"[now{k}]loop={k}:1:0,setpts=N[late{k}]" for k in range(n)), f"[2:v]{clock},hwupload[numbers]",
-             "".join(f"[late{k}]" for k in range(n)) + f"[numbers]{cl('average', n + 1, w, h * 3 // 2)},trim=start_frame={late}:end_frame={late + count},setpts=PTS-{late}[y1]"])
+             "".join(f"[late{k}]" for k in range(n)) + f"[numbers]{cl('average', n + 1, w, h * 3 // 2)},trim=start_frame={late}:end_frame={late + count},setpts=N[y1]"])
 
 
 class Run:
@@ -45,7 +45,7 @@ class Run:
         step, *steps = steps
         kind, form = ("<u2", "gray16le") if ten else ("u1", "gray")
         raw = lambda f, w, h, at: ["-f", "rawvideo", "-pix_fmt", f, "-s", f"{w}x{h}", "-r", str(rate), "-i", f"pipe:{at}"]
-        out = lambda name, at: ["-map", f"[{name}]", "-fps_mode", "passthrough", "-flush_packets", "1", "-f", "rawvideo", f"pipe:{at}"]
+        out = lambda name, at: ["-map", f"[{name}]", "-fps_mode", "passthrough", "-enc_time_base", "1:25", "-flush_packets", "1", "-f", "rawvideo", f"pipe:{at}"]
         whole, self.error = raw(form, w, h * 3 // 2, 0), None
 
         def second(inputs, **pipes):
@@ -65,6 +65,7 @@ class Run:
                 os.close(f)
             work = lambda: self._write(open(here, "wb"), step.numbers((a >> 8).astype(np.uint8) if ten else a for a in self._pictures((h // 2, w // 2), kind)))
         self.stdin = self.first.stdin
+        self.pids = [self.first.pid, *(getattr(self.second, "pids", None) or [self.second.pid])]
         self.thread = threading.Thread(target=self._run, args=[work], daemon=True)
         self.thread.start()
 

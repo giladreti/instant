@@ -207,7 +207,7 @@ def clip_options(q):
 def stitch_options(q):
     q.add_argument("--plain", action="store_true", help="the SDK's own defaults: without the lens guard the clip notes, fusion, denoise, defringe and deflicker, unless asked for by name")
     q.add_argument("--size", type=size, help="default 5760x2880")
-    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; dynamic does it with block matching. Both build on the frames since --start. template is faster. sdk-ai asks the network of the MediaSDK, which has to be there, see --sdk; not for photos or behind lens guards and cases")
+    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; dynamic does it with block matching. Both build on the frames since --start. template is faster. sdk-ai asks the network of the MediaSDK, which has to be there, see --sdk; not for photos")
     q.add_argument("--fusion", action=argparse.BooleanOptionalAction, help="even out the colours of the two lenses at the seam (the SDK's image fusion); on by default")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
     q.add_argument("--accessory", choices=("auto", "none", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. By default as the clip says, which only X4 does; auto insists on that")
