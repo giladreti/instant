@@ -1,0 +1,52 @@
+# What to use when
+
+Start with `insv video clip.insv out.mp4`. The defaults suit most clips, so change something only when you see one of the problems below.
+
+## The seam
+
+| What you see, or have | Use |
+|---|---|
+| Nothing special | `--stitch optflow`, the default |
+| A dark line through a hand or face right at the seam | `--stitch template` |
+| Things about 10 to 50 cm from the camera that double or bend | try `--stitch parallax`, and look at their edges |
+| People near the seam on an X4, and the SDK is installed | `--stitch sdk-ai` can be a little better; compare one picture first |
+| You need exactly the SDK's plain picture | `--plain` |
+
+Try it on one moment before you export the whole clip. The flow builds on the frames before, so take a few:
+
+    insv frames clip.insv try --start 100 --count 7 --stitch parallax
+
+**Why optical flow and not a network.** On three scenes from X4 clips with lens guards, the SDK's AI stitch looked almost the same as optical flow, and it needs the SDK:
+
+| Scene | SDK optical flow | SDK AI stitch | `parallax` |
+|---|---|---|---|
+| hand, very near | dark line through it | the same line | clean; here it falls back to the template stitch |
+| phone in a hand | good | good | edge torn |
+| thin post | bends a little | bends a little | broken |
+
+How much the lenses still disagree at the seam, over 36 frames a clip; lower is better, but torn edges do not show in it:
+
+| Clip | SDK optical flow | SDK AI stitch | `parallax` |
+|---|---|---|---|
+| X5, motorbike very near | 6.60 | 6.95 | **4.10** |
+| X4, people | 8.26 | 7.47 | **7.03** |
+| X6, hands and face | 2.24 | 2.22 | **2.11** |
+| X4 Air | 2.08 | **2.04** | 2.14 |
+| X5, indoors | **6.43** | 8.42 | 6.44 |
+
+`parallax` also takes more than twice as long as optical flow. These are few scenes, so a clip of yours may differ.
+More: [parallax](own/aiflow.md), [AI stitch](sdk/ai-stitch.md).
+
+## The rest
+
+| What you have, or want | Use |
+|---|---|
+| Lens guards on an X4 | nothing, the clip says so and `insv` follows it |
+| Lens guards or a dive case on another camera | name it with `--accessory`; those clips are not read for it yet |
+| Flat or dull colours | `--enhance vivid`, or `natural` for less |
+| Violet rims at bright edges | nothing, `--defringe` is on; give a number above 50 for more |
+| Flickering lamps, and the SDK is installed | name its folder with `--sdk`; its deflicker then runs where the camera noted flicker |
+| Flickering lamps, without the SDK | `--deflicker auto`, or `50` or `60` for the mains where you filmed; tested on simulated light only |
+| A player or editor that cannot open the video of a 10 bit clip | `--no-denoise` keeps it 8 bit H.264, if nothing else that needs 10 bits is on |
+
+These rows follow from how the options work and from our tests of each; unlike the seam, they were not compared side by side for this page.

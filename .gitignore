@@ -10,3 +10,4 @@ dist/
 *.insp
 *.lrv
 .work
+kernel.errors.txt

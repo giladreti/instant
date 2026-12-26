@@ -25,6 +25,8 @@ Flat views use the projections of the SDK's viewer. That viewer cannot be run on
 
 Not there yet: the AI stitch for photos, and HDR photo sets.
 
+Not sure which option to pick? See [what to use when](docs/what-to-use-when.md).
+
 ## Install
 
 Linux with [uv](https://docs.astral.sh/uv/), and ffmpeg with `program_opencl` and a GPU OpenCL driver (tested: ffmpeg 6.1.1, Intel).

@@ -33,6 +33,15 @@ They stand in for the SDK's four locked networks, so that those features work wi
 - [x] **Own deflicker**, `--deflicker auto|50|60`, off by default and in place of the SDK's: works out the lamp's bands from the clip's exposure times ([deflicker](docs/own/deflicker.md)). Labelled "tested on simulated light only" until there is a real clip (section 8). Not in the web preview.
 - [x] **`--stitch parallax`** (`own-aiflow`), instead of the AI stitch, marked experimental: things nearer than about 9 cm are cut, and edges of near things can be jagged. Its network is trained partly on research-only data. That is fine for personal use, and has to be looked at again if `insv` is ever distributed.
 
+- [ ] **`--stitch auto`** (idea, opt-in, not tried yet): optical flow, but the template stitch at places where the flow fails. Seen on an X4 clip: optical flow and the SDK's AI stitch draw a dark line through a hand right at the seam, the template stitch does not.
+  - *Not simply "where something is near":* the template shows things at 10 to 50 cm twice, where the flow often still helps. The question is whether the flow can be believed.
+  - *Mixing is easy:* the template is the same as a flow of 0. So multiply the flow by a trust from 0 to 1 for each of the strip's 1080 rows, just before `shift` in `optflow.Seam.frame`. No second render, and half trust gives a half move, not two pictures laid over each other. The flow's own memory (`held`, `reference`) stays untouched, so nothing else changes.
+  - *Signs of a wrong flow to try, all from numbers we already have:* the flow from left to right and the one back do not cancel out; the strips still differ after the move, or more than before it; the flow is at the largest distance it may take; neighbouring points move so differently that the picture folds or is stretched.
+  - *No flicker:* smooth the trust along the seam and over time, lose it quickly and win it back slowly, with a gap between the two limits.
+  - *Risks:* a visible bend where a thing is half trusted; a dark line may come from the lens's edge and not from the flow, so look at the cause first.
+  - *Order:* (1) find what makes the line on the bridge clip, X4 frame 300; (2) draw the signs over the seam on that clip, the phone, the post, the motorbike and two harmless clips, and see whether one of them tells good from bad; (3) only then build it. If none does, drop the idea and say so.
+  - *Done when* it is better than optical flow on the hand, the same on the phone and the post, does not flicker over 36 frames, leaves clips without near things untouched, and the user has seen normal pictures side by side. If it is good in all of that, ask whether it becomes the default; `--plain` and `--stitch optflow` stay the SDK's.
+
 ## 3. Speed
 
 An export at 5760x2880 with optical flow made about 2 frames per second. Measure on a quiet computer first, then change what holds it up.

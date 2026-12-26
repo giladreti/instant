@@ -53,6 +53,11 @@ the result goes into a lens map of 200x100 points, 1.8 degrees apart. An edge be
 What is said of those not tried is from their pages. The project is for personal use, so quality decides and the licences are only noted.
 The research weights of Fast-FoundationStereo are pickled objects, which can run code when loaded; they were not opened.
 
+## A message from the driver
+
+Intel's driver writes `kernel.errors.txt` into the current folder when OpenVINO compiles the network. On a made-up pair of strips the GPU and
+the CPU agreed to 0.12 columns at most, 0.02 on average, so it can be ignored. Our own kernels do not cause it.
+
 ## Numbers
 
 36 consecutive frames of five clips, strips at output resolution. The SDK's template, optical flow and dynamic stitch are our exact versions,
