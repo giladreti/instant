@@ -31,6 +31,7 @@ They stand in for the SDK's four locked networks, so that those features work wi
 - [x] **`--defringe`**, on by default.
 - [ ] **Its correction of each lens's colour shift** needs a small hook before the stitch, and is not connected. It mattered on one of six clips (an X5).
 - [x] **Own deflicker**, `--deflicker auto|50|60`, off by default and in place of the SDK's: works out the lamp's bands from the clip's exposure times ([deflicker](docs/own/deflicker.md)). Labelled "tested on simulated light only" until there is a real clip (section 8). Not in the web preview.
+- [ ] **Is the SDK's deflicker a good default?** With the SDK's folder set it runs by itself on clips whose camera noted flicker. On the X6 clip no lamp flicker is visible, yet it changes parts of the picture by about 2%, mostly where a ceiling fan turns, so it may smear moving things. *Done when* normal pictures with and without it are compared, and the user has seen them if it matters.
 - [x] **`--stitch parallax`** (`own-aiflow`), instead of the AI stitch, marked experimental: things nearer than about 9 cm are cut, and edges of near things can be jagged. Its network is trained partly on research-only data. That is fine for personal use, and has to be looked at again if `insv` is ever distributed.
 
 - [ ] **`--stitch auto`** (idea, opt-in, not tried yet): optical flow, but the template stitch at places where the flow fails. Seen on an X4 clip: optical flow and the SDK's AI stitch draw a dark line through a hand right at the seam, the template stitch does not.
@@ -44,6 +45,7 @@ They stand in for the SDK's four locked networks, so that those features work wi
 
 ## 3. Speed
 
+- [ ] **The graphics chip hangs now and then while decoding.** The kernel logged several hundred `GPU HANG` resets of the video engine on 25 and 26 December 2026 (`journalctl -k | grep 'GPU HANG'`), in ffmpeg's HEVC decoders; not all of them need to be ours. In 12 short test runs one hung, with a single X5 lens, and cost about 20 s; both lenses at once is not the cause. ffmpeg can end with exit code 0 after it. Our export notices, says so and goes on with the CPU, so the pictures stay right (`tests/test_decode.py`). *Done when* it is known whether it also happens on a quiet computer, and an export loses a second or two instead of 20, or decoding on the CPU is the default where it happens.
 An export at 5760x2880 with optical flow made about 2 frames per second. Measure on a quiet computer first, then change what holds it up.
 
 - [x] **Measured a full-size export with all defaults on** (X4, 5760x2880, busy computer): 0.52 s a frame after the start, 0.21 s with `--plain`. Fusion took about 0.18 s, denoise 0.16 s; our defringe did not show in the export's time. Starting takes about 6 to 10 s.

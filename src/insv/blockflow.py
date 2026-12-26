@@ -10,6 +10,7 @@ BLOCK = 16
 LEVEL_PARAM = 2                                # largest square searched around the best guess on the coarse levels
 NEW, ZERO = 50, 50                             # what a new vector and the zero vector cost, in 1/256 of the difference
 BAD, BAD_RANGE = 40000, 24
+SPLITS = 7                                     # how often TBB's auto_partitioner halves a range on one core
 HEX = np.array([(-1, -2), (-2, 0), (-1, 2), (1, 2), (2, 0), (1, -2), (-1, -2), (-2, 0)])
 HEX4 = np.array([(-4, 2), (-4, 1), (-4, 0), (-4, -1), (-4, -2), (4, -2), (4, -1), (4, 0), (4, 1), (4, 2), (2, 3), (0, 4), (-2, 3), (-2, -3), (0, -4), (2, -3)])
 
@@ -150,20 +151,20 @@ def _median(a, b, c):
 
 
 def _tiles(rows, cols):
-    """The order in which TBB hands out the blocks on one core: ranges halved down to 4 rows by 8 columns"""
+    """The order in which TBB hands out the blocks on one core: ranges halved down to 4 rows by 8 columns, but only SPLITS times"""
     out = []
 
-    def split(r, c):
+    def split(r, c, left):
         (r0, r1), (c0, c1) = r, c
-        if r1 - r0 <= 4 and c1 - c0 <= 8:
+        if not left or r1 - r0 <= 4 and c1 - c0 <= 8:
             return out.append((r0, r1, c0, c1))
         if (c1 - c0) * 4 > (r1 - r0) * 8:
             m = c0 + (c1 - c0) // 2
-            split(r, (c0, m)), split(r, (m, c1))
+            split(r, (c0, m), left - 1), split(r, (m, c1), left - 1)
         else:
             m = r0 + (r1 - r0) // 2
-            split((r0, m), c), split((m, r1), c)
-    split((0, rows), (0, cols))
+            split((r0, m), c, left - 1), split((m, r1), c, left - 1)
+    split((0, rows), (0, cols), SPLITS)
     return np.array(out)
 
 
