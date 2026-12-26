@@ -1,5 +1,6 @@
 """An export ends whatever happens: pipes nobody opens, parts that stand still, and steps in Python (tap.Tap) between ffmpeg's own"""
-import os, signal, subprocess, sys, threading, time
+import multiprocessing, os, signal, subprocess, sys, threading, time
+from concurrent.futures import ProcessPoolExecutor
 import numpy as np, pytest
 from insv import render, tap, watch
 SIDE = 32
@@ -76,3 +77,11 @@ def test_network_stalls(tmp_path, monkeypatch):
 def test_busy_process_may_take_long(monkeypatch):
     monkeypatch.setattr(watch, "IDLE", .4); p = subprocess.Popen([sys.executable, "-c", "import time\nwhile time.process_time() < 1.5: pass\nprint('ok')"], stdout=subprocess.PIPE)
     with watch.answering(p): assert p.stdout.read() == b"ok\n"
+
+def test_frozen_worker():
+    """All the work is done, and one of the workers does not end by itself"""
+    def work():
+        with ProcessPoolExecutor(3, mp_context=multiprocessing.get_context("fork")) as pool:
+            assert list(pool.map(abs, range(9))) == list(range(9)); os.kill(next(iter(pool._processes)), signal.SIGSTOP); watch.end(pool)
+        return True
+    assert within(5, work)

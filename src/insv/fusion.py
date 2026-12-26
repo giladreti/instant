@@ -69,8 +69,8 @@ def _read(plane, at):
     i, j = np.maximum(x, 0).astype(int), np.maximum(y, 0).astype(int)
     a, b = np.where(x > 0, x - i.astype(F), F(0)), np.where(y > 0, y - j.astype(F), F(0))
     i1, j1 = np.minimum(i + 1, w - 1), np.minimum(j + 1, h - 1)
-    p = plane.astype(F)
-    return (((p[j, i1] * a + p[j, i] * (one - a)) * (one - b)) + (p[j1, i1] * a + p[j1, i] * (one - a)) * b).astype(np.int32)
+    p = lambda y, x: plane[y, x].astype(F)                        # only the points: the plane is large
+    return (((p(j, i1) * a + p(j, i) * (one - a)) * (one - b)) + (p(j1, i1) * a + p(j1, i) * (one - a)) * b).astype(np.int32)
 
 
 def _read_photo(picture, at):

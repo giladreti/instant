@@ -50,6 +50,12 @@ def answering(process):
         t.join()
 
 
+def end(pool):
+    """Ends the workers of a ProcessPoolExecutor, which would wait for each of them when it closes"""
+    for p in list((getattr(pool, "_processes", None) or {}).values()):
+        p.kill()
+
+
 class Watch(threading.Thread):
     """process: ffmpeg's Popen, or detour.Run; pipes: the _Pipes that feed it; pool: the workers that make the tables"""
 
@@ -70,8 +76,7 @@ class Watch(threading.Thread):
         if _still(self.over, state, LIMIT):
             self.error = TimeoutError(f"the export was stopped: ffmpeg has not read or written anything for {LIMIT} s")
             self.process.kill()
-            for p in list((getattr(self.pool, "_processes", None) or {}).values()):       # the tables may be what is missing
-                p.kill()
+            end(self.pool)                     # the tables may be what is missing
             self.release()
 
     def release(self):

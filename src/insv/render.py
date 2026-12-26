@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from fractions import Fraction
@@ -269,6 +269,9 @@ def _decode(clip, start, count, gpu=()):
                     if len(data) == size:
                         planes.append(np.frombuffer(data, kind).reshape(shape))
                 if gpu and (len(planes) < 3 or os.fstat(said.fileno()).st_size):
+                    said.seek(0)
+                    why = said.read(300).decode(errors="replace").split("\n")[0] or "it stopped"
+                    print(f"insv: the GPU could not decode frame {start + i}, the CPU goes on from there: {why}", file=sys.stderr)
                     yield None
                     return
                 if len(planes) < 3:
@@ -293,11 +296,21 @@ def _follow(kind, fuse, pool, clip, start, count, workers, ends, seen):
     fuser = fuse and fusion.Fusion(clip.camera, clip.ten_bit, clip.full_range, clip.space[0])
     geometry = _ahead((pool.submit(_geometry, n) for n in range(start, start + count)), 2 * workers)
 
+    # The fusion of a frame goes on beside the seam of the next one: neither needs the other's memory. One thread keeps the frames in order.
+    after = ThreadPoolExecutor(1) if fuser else None
+    if fuser:
+        ends.callback(after.shutdown, cancel_futures=True)
+
+    def finish(uv, rotation, n, moved, field, planes):
+        table = _worker.merge(uv, moved)
+        gains = fuser.frame(fusion.lenses(parallax.coarse(table, field) if ours else table), list(zip(*planes)))
+        return pool.submit(_finish, uv, rotation, n, moved, gains, field)
+
     def jobs():
         for n, (uv, rotation), planes in zip(itertools.count(start), geometry, _decoded(clip, start, count)):
             for plane in planes:
                 seen(plane)
-            gains = field = None
+            field = None
             if _worker.lamp:
                 planes = _worker.lamp.correct(planes, n)
             if ours:
@@ -305,11 +318,10 @@ def _follow(kind, fuse, pool, clip, start, count, workers, ends, seen):
             elif seam:
                 moved = seam.frame([m[..., :2] for m in uv], planes[0], _worker.attitude(n))
                 uv = [np.dstack([a, m[..., 2]]) for a, m in zip(moved, uv)]
-            if fuser:
-                table = _worker.merge(uv, bool(seam) and not ours)
-                gains = fuser.frame(fusion.lenses(parallax.coarse(table, field) if ours else table), list(zip(*planes)))
-            yield pool.submit(_finish, uv, rotation, n, bool(seam) and not ours, gains, field)
-    return _ahead(jobs(), min(workers, 4))              # as many decoded pictures wait for the stitch
+            moved = bool(seam) and not ours
+            yield after.submit(finish, uv, rotation, n, moved, field, planes) if fuser else pool.submit(_finish, uv, rotation, n, moved, None, field)
+    done = _ahead(jobs(), min(workers, 4))              # as many decoded pictures wait for the stitch
+    return (f.result() for f in done) if fuser else done
 
 
 def _seek(clip, frame):
@@ -546,4 +558,5 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                     p.kill()
                     p.wait()
                 guard.close()
+                watch.end(pool)
             finish(code, guard)

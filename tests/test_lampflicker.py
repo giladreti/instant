@@ -81,7 +81,7 @@ def test_what_the_stitches_see(room, ten, full):
     for i in (0, 1):
         P = build(F.kernels(clip, i)); y, u, v = (p[i] for p in planes); t = lamp.texture(5)
         for ours, theirs in zip((o[i] for o in out), (run(P.flicker_y, (y, u, v), t), run(P.flicker_u, (u, y, v), t), run(P.flicker_v, (v, y, u), t))):
-            d = abs(ours.astype(int) - theirs.astype(int)); assert d.mean() < .1 * (top // 255) and np.percentile(d, 99) <= top // 255
+            d = abs(ours.astype(int) - theirs.astype(int)); assert d.mean() < .3 * (top // 255) and np.percentile(d, 99) <= 2 * top // 255
         assert abs(only[0][i].astype(int) - out[0][i]).mean() < 3 * (top // 255)
 
 def run(kernel, planes, gains):

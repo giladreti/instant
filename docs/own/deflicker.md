@@ -42,6 +42,7 @@ frame of both lenses is known up to a constant, and a direction of the room can 
    place passes, `find` returns None and nothing is touched: the clip stays the same bit for bit.
 4. `gains`: for each frame and lens a table of 48x192 gains for R, G, B. `lampflicker.cl` multiplies the decoded planes with it before
    the stitch, where rows are still rows. Next to white it fades out: clipped light is not in the file.
+5. `Lamp.correct` does nearly the same to the pictures that optical flow, dynamic, the AI stitch and fusion look at.
 
 ## How well
 
@@ -68,10 +69,44 @@ Time: the filter is lost in the noise of decoding (60 frames of 2 x 2880x2880: 1
 26 to 40 ms of one core for each frame, the search is a pass over the clip before the export, 150 to 165 ms a
 frame with decoding, on two threads of a busy computer (X4 95 frames 15.7 s, X6 324 frames 47.3 s; both correctly found nothing).
 
+### Whole exports
+
+The first 60 frames of four clips were written again with the light in the pictures and a short exposure in the trailer, and once without the light. 36 frames of each were
+exported at 1024x512 with all defaults (optical flow, fusion, denoise, defringe, lens guard on the X4). Errors in % against the export without the light, over blocks of 16x16 pixels:
+
+| clip, light, exposure, option | block before | after | step before | after |
+|---|---|---|---|---|
+| X4 (8 bit), 100 Hz, LED, 1/500, `auto` | 15.6 | 2.5 | 26.7 | 2.1 |
+| X4 Air (8 bit), 100 Hz, LED, 1/500, `auto` | 13.5 | 2.0 | 22.9 | 1.9 |
+| X5 (8 bit, 25 fps), 120 Hz, LED, 1/500, `auto` | 13.2 | 3.2 | 15.9 | 3.5 |
+| X6 (10 bit), 100 Hz, tube, 1/333, `auto` (red against blue: 11.1 to 2.6) | 13.0 | 2.2 | 22.2 | 2.6 |
+| X6 (10 bit), 120 Hz (crawls), tube, 1/333, `60` | 10.7 | 3.8 | 0.6 | 0.4 |
+
+Without the option, exports were byte for byte those of the branch before (video of 6 frames, 2 pictures; X4, X4 Air, X5, X6), and so they were with `auto` on these clips, which do not flicker.
+
+### The seam
+
+What moves the seam looks at the brightness of both lenses, and so does fusion. 40 frames of the same clips; how much the shift at the seam changes from one
+frame to the next, rms in pixels of the lens (median of the frames):
+
+| | light steady | lamp, stitch sees it as filmed | stitch sees it corrected |
+|---|---|---|---|
+| optical flow, X6 | 0.17 | 0.38 | 0.20 |
+| optical flow, X4 Air | 0.48 | 0.55 | 0.51 |
+| optical flow, X5 (25 fps, 120 Hz) | 0.97 | 2.16 | 1.01 |
+| AI stitch, X6 | 0.37 | 1.08 | 0.93 |
+| AI stitch, X4 | 0.47 | 0.49 | 0.48 |
+| dynamic, X6 | 0.002 | 0.015 | 0.002, but one jump of 1 px |
+| dynamic, X4 | 0.036 | 0.035 | 0.035 |
+| dynamic, X4 Air | 0.22 | 0.34 | 0.25 |
+| dynamic, X5 | 0.19 | 0.27 | 0.21 |
+
+Fusion's colours moved 1.13 % a frame with the lamp and 0.32 % corrected on X6, 0.28 and 0.25 % on X4. So all of them get the corrected pictures. That costs 60 to 240 ms a frame, by camera.
+
 ## Our clips
 
 X6 (indoors, daylight and LED spots, 30 fps) is the only one where the camera noted flicker. No bands are visible in its frames; 100 Hz scores 0.19, and 120 Hz
-cannot be told from the scene. The SDK's deflicker changes its rows by 0.3 to 0.4 % (14 frames, against a compressed export without it): it averages noise there, no bands.
+cannot be told from the scene. What does change there is a ceiling fan, whose blades come back every third frame, just as 100 Hz bands do; `auto` is not fooled by it. The SDK's deflicker changes its rows by 0.3 to 0.4 % (14 frames, against a compressed export without it): it averages noise there, no bands.
 The Madeira clips (50 Hz country): of 51, 38 were searched for 100 Hz with an earlier detector on their small previews, and none stood out. Of the rest one has no exposure data and
 12 were exposed below 1/2500 s, in daylight; those were not searched.
 
@@ -92,7 +127,7 @@ No training is needed: the time stamps give what a network would have to guess.
 
 - Bands that jump from frame to frame (beat of 3 Hz or more in the table above): found and removed without being told.
 - Bands that stand or crawl (120 Hz at 29.97 or 59.94 fps, 100 Hz at 25 or 50): a scene stands and crawls too, so `find` does not look for them.
-  With `hertz=120` or `100` they are fitted as one lamp of one phase and colour. That works through the camera's own movement, weakens them to a
+  With `--deflicker 60` or `50` they are fitted as one lamp of one phase and colour. That works through the camera's own movement, weakens them to a
   quarter or a half, and leaves a wrong slow shading on a clip that has no such light. Only for clips where the bands are seen.
 - An exposure of whole pulses has no bands, and the fit has nothing to find.
 - Lamps with very short pulses (dimmed LEDs) have more than 5 harmonics: about a quarter of the swing stays.

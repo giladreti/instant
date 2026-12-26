@@ -260,7 +260,7 @@ def gains(geometry, light, n):
 
 def score(geometry, start, seen, hertz, fps, at):
     """How much more of the changes around frame `at` (counted from start) the light explains than frequencies near it, which no lamp has. Only for bands that
-    jump from frame to frame: the scene never does so in step with the mains, but it can stand or crawl like the others."""
+    jump from frame to frame: few things in a scene do (a fan can), and not row by row with the mains, but any can stand or crawl like the others."""
     explained = lambda f: fit(geometry, start, seen, at, _half(hertz, fps), f)[1]
     return explained(hertz) / max(max(explained(hertz + d) for d in (-6, -4.5, -3, 3, 4.5, 6) if beat(hertz + d, fps) >= JUMP), 10)                  # 10: a picture that stands still has nothing to explain
 
@@ -284,21 +284,24 @@ class Lamp:
         return filters(folder, self.clip)
 
     def correct(self, planes, n):
-        """What the kernels do, for the stitches that look at the pictures: [y] or [y, u, v] of both lenses (2, h, w). Colour is reckoned at half size"""
+        """Nearly what the kernels do, for the stitches that look at the pictures: [y] or [y, u, v] of both lenses (2, h, w). The change is reckoned at a quarter of the size"""
         top, low, ys, cs, middle = _codes(self.clip)
         table, out = gains(self.geometry, self.light, n), [np.empty_like(p) for p in planes]
-        for i, p in enumerate(planes[0]):
-            h, w = p.shape
-            half = w // 2, h // 2
-            l = (cv2.resize(p, half, interpolation=cv2.INTER_AREA).astype(np.float32) - low) / ys
-            b, r = ((q[i].astype(np.float32) - middle) / cs for q in planes[1:]) if len(planes) > 1 else (0, 0)
+        h, w = planes[0].shape[1:]
+        size = w // 4, h // 4
+        place = np.array([[(TABLE[0] - 1) / size[0], 0, (TABLE[0] - 1) / size[0] / 2], [0, (TABLE[1] - 1) / size[1], (TABLE[1] - 1) / size[1] / 2]])          # as gain_at has it
+        for i in (0, 1):
+            small = [cv2.resize(p[i], size, interpolation=cv2.INTER_AREA).astype(np.float32) for p in planes]
+            l, b, r = (small[0] - low) / ys, *((q - middle) / cs for q in small[1:] or [np.float32(middle)] * 2)
             c = np.clip(np.dstack([l + 1.5748 * r, l - .1873 * b - .4681 * r, l + 1.8556 * b]), 0, 1)
-            t = np.clip((c.max(-1, keepdims=True) - .9) / .1, 0, 1)
-            place = np.array([[(TABLE[0] - 1) / half[0], 0, (TABLE[0] - 1) / w], [0, (TABLE[1] - 1) / half[1], (TABLE[1] - 1) / h]])          # as gain_at has it
-            c *= (cv2.warpAffine(table[i], place, half, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE) - 1) * (1 - t * t * (3 - 2 * t))
+            t = np.clip((np.maximum(np.maximum(c[..., 0], c[..., 1]), c[..., 2]) - .9) / .1, 0, 1)[..., None]
+            c *= (cv2.warpAffine(table[i], place, size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE) - 1) * (1 - t * t * (3 - 2 * t))
             y = c @ np.array([.2126, .7152, .0722], np.float32)
-            for q, o, d in zip(planes, out, [cv2.resize(y, (w, h)) * ys, (c[..., 2] - y) * (cs / 1.8556), (c[..., 0] - y) * (cs / 1.5748)]):
-                o[i] = np.clip(np.rint(q[i] + d), 0, top)
+            for q, o, d in zip(planes, out, [y * ys, (c[..., 2] - y) * (cs / 1.8556), (c[..., 0] - y) * (cs / 1.5748)]):
+                d = cv2.resize(np.rint(d).astype(np.int16), q.shape[:0:-1], interpolation=cv2.INTER_LINEAR)
+                cv2.add(q[i], d, dst=o[i], dtype=cv2.CV_16U if top > 255 else cv2.CV_8U)
+                if top > 255:
+                    cv2.min(o[i], top, dst=o[i])
         return out
 
 

@@ -19,11 +19,14 @@ def test_gpu_equals_cpu(key, start):
     gpu = render._on_gpu(c)
     if not gpu: pytest.skip("no GPU to decode with")
     cpu, got = list(render._decode(c, start, 5)), list(render._decode(c, start, 5, gpu))
-    assert got[-1] is not None and same(cpu, got)
+    if got[-1] is None:                              # a busy GPU may give up, but what it gave before that has to be right
+        assert same(cpu[:len(got) - 1], got[:-1]) and same(cpu, list(render._decoded(c, start, 5)))
+        pytest.skip("the GPU was too busy to decode everything")
+    assert same(cpu, got)
 
 @pytest.mark.parametrize("whole", [0, 1, 3])
 @pytest.mark.parametrize("ends", [True, False])
-def test_goes_on_without_the_gpu(whole, ends, monkeypatch):
+def test_goes_on_without_the_gpu(whole, ends, monkeypatch, capfd):
     """whole: pictures that come out before the failure. ends: the decoder stops there, or goes on and leaves one out"""
     c = clip("x6")
     cpu, popen, seen = list(render._decode(c, 0, 5)), subprocess.Popen, []
@@ -37,6 +40,7 @@ def test_goes_on_without_the_gpu(whole, ends, monkeypatch):
     monkeypatch.setattr(render, "_on_gpu", lambda clip: ["-threads", "1", "-hwaccel", "vaapi"])
     monkeypatch.setattr(subprocess, "Popen", fake)
     assert same(list(render._decoded(c, 0, 5)), cpu) and seen == [True, False]
+    assert f"could not decode frame {whole}" in capfd.readouterr().err
 
 def test_can_be_turned_off(monkeypatch):
     monkeypatch.setenv("INSV_DECODE", "cpu")

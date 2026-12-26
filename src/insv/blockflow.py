@@ -14,12 +14,24 @@ HEX = np.array([(-1, -2), (-2, 0), (-1, 2), (1, 2), (2, 0), (1, -2), (-1, -2), (
 HEX4 = np.array([(-4, 2), (-4, 1), (-4, 0), (-4, -1), (-4, -2), (4, -2), (4, -1), (4, 0), (4, 1), (4, 2), (2, 3), (0, 4), (-2, 3), (-2, -3), (0, -4), (2, -3)])
 
 
-def _half(a):
-    """Half the rows"""
-    a = a.astype(np.int32)
-    out = (a[::2] + a[1::2] + 1) >> 1
-    out[1:-1] = (a[1:-3:2] + 3 * a[2:-2:2] + 3 * a[3:-1:2] + a[4::2] + 4) >> 3
-    return out.astype(np.uint8)
+@njit(cache=True, nogil=True)
+def _smaller(a):
+    """Half the rows, then half the columns, of a picture with an even number of both"""
+    h, w = a.shape[0] // 2, a.shape[1] // 2
+    out, row = np.empty((h, w), np.uint8), np.empty(2 * w, np.int32)
+    for y in range(h):
+        j = 2 * y
+        if 0 < y < h - 1:
+            for x in range(2 * w):
+                row[x] = (np.int32(a[j - 1, x]) + 3 * np.int32(a[j, x]) + 3 * np.int32(a[j + 1, x]) + np.int32(a[j + 2, x]) + 4) >> 3
+        else:
+            for x in range(2 * w):
+                row[x] = (np.int32(a[j, x]) + np.int32(a[j + 1, x]) + 1) >> 1
+        out[y, 0], out[y, w - 1] = (row[0] + row[1] + 1) >> 1, (row[2 * w - 2] + row[2 * w - 1] + 1) >> 1
+        for x in range(1, w - 1):
+            i = 2 * x
+            out[y, x] = (row[i - 1] + 3 * row[i] + 3 * row[i + 1] + row[i + 2] + 4) >> 3
+    return out
 
 
 def levels(w, h):
@@ -34,7 +46,7 @@ def pyramid(gray):
     out = [np.ascontiguousarray(gray)]             # _sad counts on it
     for _ in range(1, levels(gray.shape[1] // BLOCK * BLOCK, gray.shape[0] // BLOCK * BLOCK)):
         h, w = (n // 2 for n in out[-1].shape)
-        out.append(_half(_half(out[-1][:2 * h, :2 * w]).T).T.copy())
+        out.append(_smaller(np.ascontiguousarray(out[-1][:2 * h, :2 * w])))
     return out
 
 

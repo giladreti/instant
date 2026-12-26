@@ -46,11 +46,11 @@ They stand in for the SDK's four locked networks, so that those features work wi
 
 An export at 5760x2880 with optical flow made about 2 frames per second. Measure on a quiet computer first, then change what holds it up.
 
-- [ ] **Measure a full-size export with all defaults on.** Denoise runs on every export now and is likely the slowest step.
+- [x] **Measured a full-size export with all defaults on** (X4, 5760x2880, busy computer): 0.52 s a frame after the start, 0.21 s with `--plain`. Fusion took about 0.18 s, denoise 0.16 s; our defringe did not show in the export's time. Starting takes about 6 to 10 s.
 - [x] **Decode on the GPU**, by default. The pictures are the CPU's. ffmpeg drops a picture the GPU fails on and still reports success, so any complaint makes `insv` go on from that picture on the CPU; one decoding thread avoided the "HW busy" failures of the X4 Air clips. `INSV_DECODE=cpu` turns it off.
 - [x] **Decode once.** The seam search and the stitch now get the same pictures.
-- [ ] **Denoise.** Its search works on full pictures on the CPU. Move it to OpenCL if that gains; default only if exact.
-- [ ] **Optical flow and dynamic stitch matching:** move only if the measurement says they hold up the export.
+- [ ] **Denoise.** The averaging already runs in OpenCL; its motion search is on the CPU, four searches a frame. Its preparation is compiled now. Move the search to OpenCL only if it still holds up the export; every block starts from its neighbours' results, so the order has to be kept to stay exact.
+- [ ] **Seam search.** The largest step left on the CPU, about 0.17 s a frame, one frame after the other. Fusion now runs beside it and reads only the points it needs. Next: both directions of the flow at once.
 - [ ] **GPU encoder, opt-in.** The video differs from the SDK's, so never the default.
 - [ ] **Keep the SDK's networks running for the web preview.** Each preview picture now starts them afresh, which takes about 10 seconds.
 

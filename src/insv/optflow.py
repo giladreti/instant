@@ -1,5 +1,7 @@
 """Optical flow stitch, `ins::stitcher::SeamlessBlenderImpl`: the seam strip of both lenses, the flow between them
 and the correction it makes to the lens maps. Everything is float32 in the SDK's order of operations."""
+from concurrent.futures import ThreadPoolExecutor
+
 import cv2
 import numba
 import numpy as np
@@ -229,7 +231,7 @@ def strip_mask(*args):
     return a & b
 
 
-@numba.njit(cache=True)
+@numba.njit(cache=True, nogil=True)
 def _corner(v, n):
     """Clamped position on an axis of n: index, next index, the two weights as `corners` has them, and whether v is positive"""
     v = min(v, np.float32(n - 1))
@@ -240,7 +242,7 @@ def _corner(v, n):
     return 0, min(1, n - 1), np.float32(1), np.float32(0), False
 
 
-@numba.njit(cache=True)
+@numba.njit(cache=True, nogil=True)
 def _read(luma, line, ten_bit, fine):
     h, w = luma.shape
     rows, cols = line.shape[:2]
@@ -476,7 +478,8 @@ class Seam:
 
     def _strips(self, lines, lumas, own):
         """own: the lines with both coordinates in each lens's own picture"""
-        strips = [picture_strip(a, l[:, self.cols]) for a, l in zip(lumas, lines)]
+        with ThreadPoolExecutor(2) as both:
+            strips = list(both.map(lambda a, l: picture_strip(a, l[:, self.cols]), lumas, lines))
         if self.balanced and self.rects is None:
             self.rects = grids(strip_mask([l[:, self.cols] for l in own], self.lenses, self.tables, 0, self.skip))
         return balance(*strips, *self.rects) if self.balanced else strips
