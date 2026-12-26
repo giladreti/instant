@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, alpha, color, dynamic, export, flowstate, fusion, lens, mask, mesh, meta, optflow, view
+from . import accessory, alpha, blockdenoise, color, coolingshell, denoise as denoiser, detour, dynamic, export, flowstate, fusion, lens, mask, mesh, meta, optflow, view
 
 F = np.float32
 MAP = 200, 100
@@ -96,18 +96,18 @@ class Clip:
 class Template:
     """The kernel's inputs, frame by frame, for a template stitch. Without FlowState every frame has the same ones."""
 
-    def __init__(self, clip, size, stabilise=True, lock=False, look=None):
+    def __init__(self, clip, size, stabilise=True, lock=False, look=None, shell=False):
         self.look = look if look is None or isinstance(look, view.Move) else view.still(look)
         self.rate = Fraction(clip.rate)
         self.lenses = L = lens.parse(accessory.convert(meta.offset(clip.meta), clip.camera, clip.accessory, clip.meta.get("offset_state", 0)))
         sw, sh = clip.size
-        self.src, self.size = clip.size, size
+        self.src, self.size, self.shell = clip.size, size, shell
         self.cells = (200, 100) if max(2 * sw, sh) > 5759 else (100, 50)
         self.box = [int(2 * sw / size[0]), int(sh / size[1])]
         self.colour = color.matrix(clip.full_range, clip.ten_bit, clip.space[0])
         self.bottom = BOTTOM.get(clip.camera, 0.)
         self.uv = [lens.lens_map(l, i == 0, MAP, clip.size) for i, l in enumerate(L)]
-        self.masks = mask.masks(L, clip.camera, self.uv)          # made once, from the unstabilised maps
+        self.masks = mask.masks(L, clip.camera, self.uv, shell=shell)          # made once, from the unstabilised maps
         self.stabiliser = flowstate.Stabiliser(clip.path, clip.meta, L, clip.size, MAP, clip.frames if lock else None, clip.photo) if stabilise or lock else None
 
     def geometry(self, n):
@@ -220,7 +220,7 @@ def _decoded(clip, start, count, chroma):
 def _follow(kind, fuse, pool, clip, start, count, workers):
     """Tables of a stitch that looks at the pictures: `kind` moves the seam, `fuse` evens out the colours.
     Maps and weights are made in parallel, what depends on earlier frames in order in between."""
-    seam = kind and kind(_worker.lenses, clip.camera, _worker.uv)
+    seam = kind and kind(_worker.lenses, clip.camera, _worker.uv, shell=_worker.shell)
     if seam:
         seam.fixed = not _worker.stabiliser
     fuser = fuse and fusion.Fusion(clip.camera, clip.ten_bit, clip.full_range, clip.space[0])
@@ -247,41 +247,47 @@ def _raw(path, shape):
     return ["-f", "rawvideo", "-pix_fmt", "grayf32le", "-s", f"{shape[1]}x{shape[0]}", "-r", "25", "-i", str(path)]
 
 
-def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", fusion=False, passes=(), lock=False, look=None):
+def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", fusion=False, passes=(), lock=False, look=None, denoise=False, shell=False):
     """Render `count` frames from frame `start` to `out`, an ffmpeg output such as frames/%05d.png
     lock: direction lock, which includes FlowState
     stitch: one of STITCH. The flow carries over between frames and starts afresh at `start`, as in the SDK.
     fusion: even out the colours of the lenses at the seam (the SDK's image fusion)
     passes: what the picture goes through after the stitch, in order; see `_chain`
-    look: a flat view in place of the panorama, a view.View or a view.Move; the size can then have any shape"""
+    look: a flat view in place of the panorama, a view.View or a view.Move; the size can then have any shape
+    denoise: the SDK's picture denoiser. shell: look for a cooling shell on the camera (coolingshell.on)"""
     if clip.photo:
-        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch, passes, look, fusion)     # the SDK has no direction lock for photos
-    _run(clip, size, out, start, count, options, stabilise, workers, stitch, fusion, False, passes, lock=lock, look=look)
+        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch, passes, look, fusion, denoise, shell)     # the SDK has no direction lock for photos
+    _run(clip, size, out, start, count, options, stabilise, workers, stitch, fusion, False, [*denoiser.passes(size), *passes] if denoise else passes, lock=lock, look=look, shell=shell)
 
 
-def video(clip, size, out, start=0, count=None, options=None, stabilise=True, workers=None, stitch="optflow", fusion=False, sound="sdk", ten=False, progress=None, passes=(), lock=False, look=None):
+def video(clip, size, out, start=0, count=None, options=None, stabilise=True, workers=None, stitch="optflow", fusion=False, sound="sdk", ten=False, progress=None, passes=(), lock=False, look=None, denoise=False, shell=False):
     """Render `count` frames from frame `start` to a video. The pictures and the sound are those of the SDK's own export; its last
     picture comes twice, so ours does too when it runs to the end of the clip.
     options: ffmpeg's for the encoder, in place of the SDK's (export.encoder). sound: sdk (encoded as the SDK does), copy or none.
-    ten: 10 bit video, for a 10 bit clip; others give 8 bits, as in the SDK. progress(n) is called with the number of frames under way."""
+    ten: 10 bit video, for a 10 bit clip; others give 8 bits, as in the SDK. passes, lock, look, shell: as for `frames`. denoise: makes 10 bits of a 10 bit clip
+    in any case, as in the SDK. progress(n) is called with the number of frames under way."""
     if clip.photo:
         raise ValueError("a photo makes no video")
     if sound not in export.SOUND:
         raise ValueError(f"sound must be one of {', '.join(export.SOUND)}")
-    ten = ten and clip.ten_bit
+    ten = (ten or denoise) and clip.ten_bit
     tags = ["-color_range", "pc" if clip.full_range else "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", color.tag(clip.space[0])]
-    _run(clip, size, out, start, count, [*tags, *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, fusion, True, passes, progress, sound, ten, lock, look)
+    _run(clip, size, out, start, count, [*tags, *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, fusion, True, passes, progress, sound, ten, lock, look, blockdenoise.step(clip, size, start) if denoise else None, shell)
 
 
-def _export_graph(d, size, ten, ten_out, passes=()):
-    """From [formats] and the picture [passed] on the GPU to [yuv], yuv420p or yuv420p10le. passes: on the picture that comes back from the first YUV"""
+def _export_graph(d, size, ten, ten_out, passes, cut):
+    """From [formats] and the picture [passed] on the GPU to [yuv], yuv420p or yuv420p10le. passes: on the picture that comes back from the first YUV.
+    In two parts: up to the first YUV picture [y0], and from there. cut: something comes between, see
+    detour.graph; the second part begins with [y1] and has another [more]"""
     w, h = size
     cl = lambda k, h: f"program_opencl=source={d}/export.cl:kernel={k}:inputs=2:size={w}x{h}"
     deep = lambda t: "gray16le" if t else "gray"
     # ffmpeg narrows 16 bits to 10 without loss when the low bits repeat the high ones, as pack10 writes them
     plane = ",format=gray10le" if ten_out else ""
-    return [f"[formats]split=3[f0][f1][f2];[f0]format={deep(ten)},hwupload[g0];[f1]format={'rgba64le' if ten_out else 'rgba'},hwupload[g1];[f2]format={deep(ten_out)},hwupload[g2]",
-            f"[g0][passed]{cl('pack1', h * 3 // 2)}[y0];[g1][y0]{cl('unpack', h)}[r1];[g2][r2]{cl('pack10' if ten_out else 'pack2', h * 3 // 2)},hwdownload,format={deep(ten_out)},split=3[p0][p1][p2]",
+    first = [f"[formats]{'null' if cut else 'split'}[f0]{'' if cut else '[more]'};[f0]format={deep(ten)},hwupload[g0]", f"[g0][passed]{cl('pack1', h * 3 // 2)}[y0]"]
+    return first, [
+            f"[more]split[f1][f2];[f1]format={'rgba64le' if ten_out else 'rgba'},hwupload[g1];[f2]format={deep(ten_out)},hwupload[g2]",
+            f"[g1][{'y1' if cut else 'y0'}]{cl('unpack', h)}[r1];[g2][r2]{cl('pack10' if ten_out else 'pack2', h * 3 // 2)},hwdownload,format={deep(ten_out)},split=3[p0][p1][p2]",
             *_chain(d, passes, "r1", "r2"),
             f"[p0]crop={w}:{h}:0:0{plane}[py];[p1]crop={w // 2}:{h // 2}:0:{h}{plane}[pu];[p2]crop={w // 2}:{h // 2}:{w // 2}:{h}{plane}[pv];"
             f"[py][pu][pv]mergeplanes=0x001020:yuv420p{'10le' if ten_out else ''}[yuv]"]
@@ -310,7 +316,7 @@ def _chain(d, passes, picture="rgb", end="passed"):
     return [*g, f"[{picture}]null[{end}]"]
 
 
-def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fuse, video, passes=(), progress=None, sound="none", ten=False, lock=False, look=None):
+def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fuse, video, passes=(), progress=None, sound="none", ten=False, lock=False, look=None, step=None, shell=False):
     if stitch not in STITCH:
         raise ValueError(f"stitch must be one of {', '.join(STITCH)}")
     convert = color.passes(clip.space[1])
@@ -322,7 +328,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
     count = left if count is None else min(count, left)
     if count < 1:
         raise ValueError(f"the clip has {clip.frames} frames")
-    _start(clip, size, stabilise, lock, look)                                  # workers are forked from here and share it
+    _start(clip, size, stabilise, lock, look, coolingshell.on(clip, shell))      # workers are forked from here and share it
     first = _worker.frame(start)                                  # for the shapes, and all there is when nothing moves
     map_rows = first[1].shape[0] + 6 * MAP[1] * fuse
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
@@ -354,27 +360,36 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             g += [f"[{name}{p}a]format={gray},hwupload[{name}{p}]" for p in "yuv"]
         g += [f"[1:v]{clock},hwupload[params]", f"[2:v]{clock},hwupload[maps]"]
         g.append(f"[main][params][maps][ly][lu][lv][ry][ru][rv]program_opencl=source={d}/stitch.cl:kernel=stitch:inputs=9:size={w}x{h}[rgb]")
-        g += _chain(d, [*(p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)])
+        chain = _chain(d, [*(p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)])
+        before, after = chain, ["[passed]hwdownload,format=rgba[out]"]
         inputs = []
-        if not video:
-            g.append("[passed]hwdownload,format=rgba[out]")
-        else:
-            g += _export_graph(d, size, clip.ten_bit, ten, [p(size, ten) for p in color.passes(color.again(clip.space[0]))])
+        if video:
+            before, after = _export_graph(d, size, clip.ten_bit, ten, [p(size, ten) for p in color.passes(color.again(clip.space[0]))], bool(step))
+            if step:
+                end, begin = detour.graph(d, step, size, clip.ten_bit, count)
+                before, after = before + end, begin + after
+            before = chain + before
             rate = Fraction(clip.rate)
             total = export.length(clip) - start if count == left else count
-            g.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,tpad=stop_mode=clone:stop={max(0, total - count)},"
+            after.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,tpad=stop_mode=clone:stop={max(0, total - count)},"
                      f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])},setsar=0[out]")
             if sound == "sdk":
                 export.sound(clip, start, total, d / "sound.m4a")
-                inputs, options = ["-i", str(d / "sound.m4a")], ["-map", "3:a", "-c:a", "copy", *options]
+                inputs, options = ["-i", str(d / "sound.m4a")], ["-map", f"{2 if isinstance(step, detour.OnCpu) else 3}:a", "-c:a", "copy", *options]
             elif sound == "copy":
                 options = ["-map", "0:a:0?", "-c:a", "copy", *options]
             options = [*options, "-t", f"{float(total / rate):.6f}"]
-        cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path),
-               *_raw(pipes[0], first[0].shape), *_raw(pipes[1], (map_rows, first[1].shape[1])), *inputs,
-               "-filter_complex", ";".join(g), "-map", "[out]", "-fps_mode", "passthrough", *options, str(out)]
+        ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path)]
+        raws = [*_raw(pipes[0], first[0].shape), *_raw(pipes[1], (map_rows, first[1].shape[1]))]
+        end = ["-map", "[out]", "-fps_mode", "passthrough"]
+        if step:
+            go = lambda: detour.Run(step, [*ffmpeg, *raws, "-filter_complex", ";".join(g + before)],
+                                    (ffmpeg, [*inputs, "-filter_complex", ";".join(after), *end, *options, str(out)]), size, clip.rate, clip.ten_bit)
+        else:
+            go = lambda: subprocess.Popen([*ffmpeg, *raws, *inputs, "-filter_complex", ";".join(g + before + after), *end, *options, str(out)])
         if not moving:
-            subprocess.run(cmd, check=True)
+            if code := go().wait():
+                raise subprocess.CalledProcessError(code, "ffmpeg")
             return
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
             if looks:
@@ -382,7 +397,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             else:
                 jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
             head = next(jobs)                                      # forks the workers before there is a thread
-            p = subprocess.Popen(cmd)
+            p = go()
             try:
                 feeds = [_Pipe(f) for f in pipes]
                 for i, tables in enumerate(itertools.chain([head], jobs)):

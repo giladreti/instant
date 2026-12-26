@@ -28,13 +28,18 @@ def test_refinement():
 @pytest.mark.parametrize("d", sorted(p.name for p in (O / "out").glob("*") if list(p.glob("out.*"))))
 def test_pictures(d, tmp_path):
     f = next((O / "out" / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
-    c = render.Clip.open(photo(d)); c.accessory = 11 if "_acc" in d else 0; c.save(b.shape[1::-1], out, "_off" not in d, "dynamic" if "_dyn" in d else "optflow" if "_opt" in d else "template", adjust.passes(SLIDERS.get(d, {})), None, "_fus" in d)
+    c = render.Clip.open(O / f"on_{d[:3]}.insp" if "_on" in d else photo(d)); c.accessory = 11 if "_acc" in d else 0
+    c.save(b.shape[1::-1], out, "_off" not in d, "dynamic" if "_dyn" in d else "optflow" if "_opt" in d else "template", adjust.passes(SLIDERS.get(d, {})), None, "_fus" in d, False, "_shell" in d)
     assert (cv2.imread(str(out)) != b).any(-1).sum() == 0
     if f.suffix == ".jpg": assert out.read_bytes() == f.read_bytes()
 
 def test_not_a_photo(tmp_path):
     (tmp_path / "a.insp").write_bytes(b"\0" * 99)
     with pytest.raises(ValueError, match="not a photo"): render.Clip.open(tmp_path / "a.insp")
+
+def test_denoise():
+    """The SDK's network for photos is encrypted"""
+    with pytest.raises(ValueError, match="encrypted"): render.Clip.open(photo("003")).save((64, 32), "x.png", True, "template", (), None, False, True)
 
 def test_view(tmp_path):
     """The view straight ahead is the middle of the sphere's picture"""

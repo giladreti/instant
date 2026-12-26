@@ -17,16 +17,16 @@ KIND = {"tmpl": "template", "opt": "optflow", "dyn": "dynamic"}
 @pytest.mark.parametrize("d", sorted(d.name for d in O.glob("*_*_*") if d.name.split("_")[1] in KIND and "-1" not in d.name and list(d.glob("[0-9]*.png"))))
 def test_pictures(d, tmp_path):
     clips = dict(l.split("\t")[:2] for l in (R / "clips.txt").read_text().splitlines() if "\t" in l); name, stitch, *more = d.split("_")
-    c = render.Clip.open(clips[name].strip()); c.accessory = next(int(x) for x in more if x.isdigit()); f = sorted((O / d).glob("[0-9]*.png"), key=lambda p: int(p.stem))
-    render.frames(c, (1024, 512), tmp_path / "%d.png", 0, len(f), ["-start_number", "0"], "_off" not in d, 2, KIND[stitch], "_fus" in d)
+    c = render.Clip.open(O / f"{name}_on.insv" if "on" in more else clips[name].strip()); c.accessory = next(int(x) for x in more if x.isdigit()); f = sorted((O / d).glob("[0-9]*.png"), key=lambda p: int(p.stem))
+    render.frames(c, (1024, 512), tmp_path / "%d.png", 0, len(f), ["-start_number", "0"], "_off" not in d, 2, KIND[stitch], "_fus" in d, shell="shell" in more)
     for p in f: assert (cv2.imread(str(p)) != cv2.imread(str(tmp_path / p.name))).any(-1).sum() == 0, p
 
 @pytest.mark.parametrize("d", sorted(d.name for d in O.glob("enc_*") if (d / "enc2_2.bin").exists()))
 def test_encoder_input(d, tmp_path):
-    clips = dict(l.split("\t")[:2] for l in (R / "clips.txt").read_text().splitlines() if "\t" in l); _, name, kind = d.split("_")
+    clips = dict(l.split("\t")[:2] for l in (R / "clips.txt").read_text().splitlines() if "\t" in l); _, name, kind, *more = d.split("_")
     c = render.Clip.open(clips[name].strip()); c.accessory = int(kind)
-    render.video(c, (1024, 512), tmp_path / "o.yuv", 0, 3, ["-f", "rawvideo", "-pix_fmt", "yuv420p"], sound="none"); ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(3, -1)
-    for i in range(3): assert (ours[i] != np.concatenate([np.fromfile(O / d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i
+    n = len(list((O / d).glob("enc*_2.bin"))); render.video(c, (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo", "-pix_fmt", "yuv420p"], sound="none", denoise="den" in more); ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(n, -1)
+    for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(O / d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i
 
 def test_names():
     assert accessory.number("nd-filter", "X4 Air") == 21 and accessory.number("auto", "X4", 4) == 11

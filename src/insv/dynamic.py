@@ -624,8 +624,8 @@ class Seam(optflow.Seam):
     """The stitch of one clip, as optflow.Seam with this flow"""
     skip = 8
 
-    def __init__(self, lenses, camera, maps, size=(200, 100), photo=False):
-        super().__init__(lenses, camera, maps, size, photo)
+    def __init__(self, lenses, camera, maps, size=(200, 100), photo=False, shell=False):
+        super().__init__(lenses, camera, maps, size, photo, shell)
         glass = optflow.margin(lenses[0].type) > 0
         self.cols = belt(lenses[0].type)
         lines = [optflow.lens_strip(m[..., :2], at, i == 0)[:, self.cols] for i, (m, at) in enumerate(zip(maps, self.to_sphere))]

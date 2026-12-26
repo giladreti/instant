@@ -22,7 +22,7 @@ Another GPU may round differently, both here and in the SDK.
 Flat views use the projections of the SDK's viewer. That viewer cannot be run on its own, so there is no picture to compare with;
 [flat views](docs/sdk/flat-views.md) says what was checked.
 
-Not there yet: the AI stitch (its network is in an encrypted file), denoise, deflicker, defringe and colour plus.
+Not there yet: the AI stitch (its network is in an encrypted file), deflicker, defringe and colour plus.
 
 ## Install
 

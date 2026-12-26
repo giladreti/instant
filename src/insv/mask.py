@@ -17,6 +17,12 @@ EDGE = {
            ((0, 91.5), (10, 91.5), (15, 92), (20, 93), (27, 94), (40, 97))),
 }
 EDGE["X4"] = EDGE["X4 Air"]
+# The right lens with a cooling shell on the camera; the others do not change
+SHELL = {
+    "X4": ((0, 90.8), (14, 91), (19, 91.5), (24, 92.5), (28, 93.5), (37, 94.5), (45, 94.5), (53.5, 95.5), (57, 96.5), (61, 97.5), (70, 99.5)),
+    "X5": ((0, 90.5), (11, 90.5), (17, 90.5), (20, 91.5), (24, 92), (28, 92.5), (37, 93), (45, 94.5), (53.5, 95.5), (57, 96.5), (61, 97)),
+}
+SHELL[115] = SHELL[156] = *SHELL["X5"][:7], (45, 94)      # X5 with a lens guard
 
 # The same by lens type, for lenses with an accessory in front (see accessory.py) that have tables of their own
 _CASE = ((0, 91), (13, 91), (18, 91), (24, 94.5), (28, 95.5), (37, 96.5), (45, 96.5), (53.5, 96.5), (57, 97.5), (61, 98.5), (70, 99.5)),
@@ -137,9 +143,13 @@ def _sampled_edge(lens, first, m, table, fov, size, last):
     return img
 
 
-def masks(lenses, camera, maps=None, size=SIZE):
-    """One float32 mask per lens. maps: the lens maps, only needed for X5."""
-    out, tables = [], BEHIND.get(lenses[0].type, EDGE[camera])
+def masks(lenses, camera, maps=None, size=SIZE, shell=False):
+    """One float32 mask per lens. maps: the lens maps, only needed for X5. shell: the camera is in its cooling shell"""
+    out, kind = [], lenses[0].type
+    left, right = BEHIND.get(kind, EDGE[camera])
+    if shell and (kind in SHELL or kind not in BEHIND):      # behind a dive case it changes nothing
+        right = SHELL.get(kind if kind in SHELL else camera, right)
+    tables = left, right
     for i, (lens, table) in enumerate(zip(lenses, tables)):
         fov = lens.fov
         img = _sampled_edge(lens, i == 0, maps[i][..., :2], table, fov, size, tables[0][-1][1]) if camera == "X5" else _polynomial_edge(lens, table, fov, size)

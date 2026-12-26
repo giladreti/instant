@@ -18,6 +18,7 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 5 | Seam weights on the sphere | `TemplateBlenderImpl::getAlpha` -> `getLeftSphereAlpha` | `alpha.seam` | exact |
 | 5a | Seam rotation (IMU to body) from the offset | `getRotationFromIMUToBody` | `alpha.rotation` | exact |
 | 6 | Fisheye masks, one table per camera | `calcFisheyeMaskv` -> `...C9` (X6), `...B2` (X4 Air), `...ONEX5`, `...ONEX4` | `mask.masks` | exact |
+| 6a | Cooling shell: detection and other edge tables (X4, X5) | `CoolingShellStateDetection` | `coolingshell`, `mask`, `optflow` | exact |
 | 7 | Refine the weights with the masks, straighten the bottom rows | `getAlphaIndex`, `RefineAlphaWithFishmask` | `alpha.index_map`, `alpha.refine` | exact |
 | 8 | Merge both lens maps into one texture | `arvrender::MergeUVMap` | `lens.merge` | exact |
 | 9 | Draw: box filter, blend, YUV to RGB | GL program `DynamicStitchDoubleFisheye2TextureStitchProgram_YUV` | `mesh.axis`, `kernels/stitch.cl` | exact given the SDK's textures: 0 differing pixels at 1024x512, 1920x960 and 5760x2880, FlowState on and off |
@@ -35,9 +36,10 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 12b | Image fusion (`-enable_stitchfusion`), with any stitch | `StitchFusionImpl::Process`, `bcv::FisheyeImageFusionCpu` | `fusion` | exact |
 | 12c | AI stitch (`-stitch_type aistitch`) | `bva::flow::MNNAIFlowV2` | – | not rebuilt: the network is in a protected file |
 | 12d | [Photos](photos.md) (.insp): JPEG decoding, one RGB texture, refined optical flow | `ImageStitcherImp`, `VariationalRefinement::calcUV` | `photo`, `jpeg`, `refine`, `kernels/photo.cl` | exact; HDR sets open |
-| 13 | Denoise, deflicker | – | – | open |
 | 13a | Colour sliders: exposure ... definition | `bcv::ColorAdjustmentCpu` | `adjust`, `kernels/adjust.cl` | exact |
 | 13b | Defringe, colour plus | neural networks in MNN | – | read, not rebuilt: the model files are encrypted |
+| 13c | Denoise: pictures by themselves, videos over seven frames ([photos](photos.md): a network in an encrypted file, not rebuilt) | `SingleImageDenoiseCpu`, `BlockDenoise` | `denoise`, `blockdenoise`, `blockflow`, `kernels/denoise.cl`, `kernels/average.cl` | exact; for videos equal to the SDK on one core, as on several it differs from run to run |
+| 13d | Deflicker | `DeflickerAlgoFilterWin`, a neural network | `deflicker` | when it acts: exact; the filter: read, not rebuilt, the model file is encrypted |
 | 14 | Video export: the picture through YUV, RGB and YUV again, 4:2:0 to the encoder; 8 bits, or 10 with `-enable_10bit` | GL programs 36, 39, 33, 42, 45 in our captures | `kernels/export.cl`, `color.to_yuv`, `color.back` | exact |
 | 14a | The encoders: libx264, libx265 (`-enable_h265_encoder`), `-bitrate` | `VideoExportImp::InitExporterInfo`, `FFmpegEncoder::ParseSetting` | `export.encoder` | exact: same NAL units, but for the SEI with the release's name |
 | 14b | Frame count and times | `ProjectPreprocessor::GetClipTimeInfo` | `export.length` | exact |
@@ -61,6 +63,9 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 - [Photos](photos.md)
 - [Colour sliders](colour-sliders.md)
 - [Defringe and colour plus](defringe-colour-plus.md)
+- [Denoise](denoise.md)
+- [Deflicker](deflicker.md)
+- [Cooling shell](cooling-shell.md)
 - [Video export](video-export.md)
 - [Sound of a video export](sound.md)
 - [Flat views](flat-views.md)

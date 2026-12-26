@@ -76,6 +76,14 @@ def _choice(o, key, values, default):
     return v
 
 
+FILTERS = "denoise", "deflicker", "cooling-shell"
+
+
+def _filters(o):
+    """Those that are on, as options of the command line"""
+    return [f"--{k}" for k in FILTERS if _choice(o, k, (True, False), False)]
+
+
 def _sliders(o):
     """The colour sliders that are not at 0, as options of the command line"""
     if not isinstance(o, dict):
@@ -179,7 +187,7 @@ class App:
         steady = _choice(o, "steady", tuple(STEADY), "flowstate")
         look = _sliders(o.get("adjust", {}))
         fusion = _choice(o, "fusion", (True, False), False)
-        adjusted, front = bool(look), [*_accessory(o, c), *_fusion(fusion)]
+        adjusted, front = bool(look), [*_accessory(o, c), *_fusion(fusion), *_filters(o)]
         size, flat = _view(o["view"], c) if o.get("view") else (f"{width}x{width // 2}", [])
         look += flat
         args = ["--size", size, "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady], *front, *look]
@@ -338,7 +346,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             o = {"width": int(q.get("width", 1920)), "stitch": q.get("stitch", "template")}
             n = self.index(parts[2])
             f = app.picture(n, int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _choice(o, "stitch", render.STITCH, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
-                            [*_accessory(q, app.clip(n)), *_fusion(q.get("fusion") == "1"), *_sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q})])
+                            [*_accessory(q, app.clip(n)), *_fusion(q.get("fusion") == "1"), *_sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}), *_filters({k: q.get(k) == "1" for k in FILTERS})])
             return self.reply(f.read_bytes(), "image/png")
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])

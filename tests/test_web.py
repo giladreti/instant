@@ -95,3 +95,10 @@ def test_photo_view(tmp_path, monkeypatch):
     job = app.jobs[1]; s.server_close(); app.close()
     assert job["path"].name == "a_1080x1080_optflow_adjusted_view.jpg" and job["args"][0] == "photo"
     assert job["args"][3:] == ["--size", "1080x1080", "--stitch", "optflow", "--exposure=20", "--view", "perspective", "--keys", '[{"time": 0.0, "pitch": -90, "fov": 137, "distance": 1}]']
+
+def test_filters(site, monkeypatch):
+    seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
+    site("POST", "/api/jobs", {"clip": 0, "denoise": True, "cooling-shell": True}, **{"X-Insv": "1"})
+    assert "_denoise_cooling-shell_" in wait(site, "done")["name"]
+    assert "--denoise" in seen[0] and "--cooling-shell" in seen[0] and "--deflicker" not in seen[0]
+    assert site("POST", "/api/jobs", {"clip": 0, "denoise": "yes"}, **{"X-Insv": "1"})[0] == 400

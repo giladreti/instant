@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import accessory, adjust, export, meta, render, view, web
+from . import accessory, adjust, deflicker, export, meta, render, view, web
 
 
 def size(text):
@@ -51,7 +51,7 @@ def frames(a):
         raise ValueError(f"the clip has {c.frames} frames")
     size, look = picture(a)
     a.out.mkdir(parents=True, exist_ok=True)
-    render.frames(c, size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a), look=look)
+    render.frames(c, size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a), look=look, denoise=a.denoise, shell=a.cooling_shell)
 
 
 def photo(a):
@@ -60,7 +60,7 @@ def photo(a):
         raise ValueError("not a photo; use insv frames")
     size, look = picture(a)
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    c.save(size, a.out, a.flowstate, a.stitch, passes(a), look, a.fusion)
+    c.save(size, a.out, a.flowstate, a.stitch, passes(a), look, a.fusion, a.denoise, a.cooling_shell)
 
 
 def video(a):
@@ -74,7 +74,9 @@ def video(a):
             print("frame", n + 1, file=sys.stderr, flush=True)
         elif sys.stderr.isatty():
             print(f"\r{n + 1}/{count}", end="", file=sys.stderr, flush=True)
-    ten = a.ten_bit and c.ten_bit
+    if a.deflicker:
+        deflicker.check(c, a.start, count)
+    ten = (a.ten_bit or a.denoise or a.deflicker) and c.ten_bit     # as the SDK does
     if a.crf is None and a.preset is None:
         options = export.encoder(c, a.codec, a.bitrate, ten)
     else:
@@ -84,7 +86,7 @@ def video(a):
     if a.ten_bit and not ten:
         print("insv: the clip has 8 bits, and so will the video", file=sys.stderr)
     size, look = picture(a)
-    render.video(c, size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=passes(a), lock=a.lock, look=look)
+    render.video(c, size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=passes(a), lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell)
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
@@ -106,6 +108,9 @@ def stitch_options(q):
     q.add_argument("--fusion", action="store_true", help="even out the colours of the two lenses at the seam (the SDK's image fusion)")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
     q.add_argument("--accessory", choices=("auto", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. auto: as the clip says, X4 only")
+    q.add_argument("--denoise", action="store_true", help="the SDK's denoisers: one for single pictures, another over 7 frames for video. A 10 bit clip gives a 10 bit video. Not for photos: the SDK's model for them is encrypted")
+    q.add_argument("--deflicker", action="store_true", help="changes nothing unless the camera noted flickering lamps; such a clip is refused, the SDK's model for it is encrypted. For video only")
+    q.add_argument("--cooling-shell", action="store_true", help="look for a cooling shell around an X4 or X5 and keep it out of the seam. Reads the SDK's models, from the folder INSV_SDK. A clip whose camera was told so needs no option")
     g = q.add_argument_group("colour", "0, the default, changes nothing")
     for k in adjust.SLIDERS:
         g.add_argument(f"--{k}", type=int, default=0, metavar="N", help="0 to 100, local contrast" if k == "definition" else "-100 to 100")

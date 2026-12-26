@@ -38,6 +38,16 @@ The refinement is OpenCV's (Brox et al.): 5 fixed point iterations of 5 red-blac
 zeta 0.1, epsilon 0.001. It warps with positions rounded to 1/32 pixel, as OpenCV 4.5 did. The `cv2` of today does not
 round, and differs in nearly every value (up to 0.56 pixel), so `refine.py` has a copy of the older arithmetic.
 
+## Denoise and cooling shell in photos
+
+**Denoise is not rebuilt.** For a photo `-enable_denoise` means neither of the filters for [clips](denoise.md): before the stitch, the whole JPEG
+goes through a neural network (`ins::DenoiseProcessor::ProcessImageNoise` 0x4fa7590, `fcp::ImageDenoiser::Denoise` 0x52dfbc0,
+`bva::denoiser::JpgDenoiserContext`) and then `bcv::isp::JpgDenoisePostProcess` (0x5d410b0), which also raises local contrast. The network is
+`models/alo9zXMdqW2MzZXCCNmNm.ins` (the SDK's log names it), 2,165,326 bytes, 7.39 bits of entropy per byte, encrypted like the SDK's other `.ins` files.
+We did not decrypt it, nor take the network from memory; `insv` refuses the option for photos. On photo 005 it changes 383,092 of 524,288 pixels at 1024x512.
+
+The [cooling shell](cooling-shell.md) works as for clips, but the detector looks at the photo itself.
+
 ## Dynamic stitch and image fusion in photos
 
 Both work as for a clip's first frame. For [image fusion](image-fusion.md) the photo is one RGBA picture:
@@ -56,7 +66,8 @@ rebuilt: `insv` takes one photo at a time.
 ## What was compared
 
 With the SDK's output, 0 differing pixels (`tests/test_photo.py`): ten photos at 1024x512, template and optical flow, FlowState on;
-two photos without it; one at 2048x1024 (template) and 5888x2944 (template and optical flow); two with [colour sliders](colour-sliders.md), four sliders with optical flow and three with the template. The dynamic stitch and image fusion: photo 005 with each stitch and fusion, without FlowState, and with a lens guard, and photo 012 with both. A JPEG from `insv` is the SDK's, byte for byte. The decoded JPEG (17.3 million
+two photos without it; one at 2048x1024 (template) and 5888x2944 (template and optical flow); two with [colour sliders](colour-sliders.md), four sliders with optical flow and three with the template. The dynamic stitch and image fusion: photo 005 with each stitch and fusion, without FlowState, and with a lens guard, and photo 012 with both. The cooling shell: photo 005 with `-enable_coolingshell` (the SDK finds one), and a copy that says so in its metadata with each stitch, and with
+fusion and a lens guard. A JPEG from `insv` is the SDK's, byte for byte. The decoded JPEG (17.3 million
 pixels), the lens maps, the seam weights and the view matrix of photo 003 are equal bit for bit, and so are 12 calls of the refinement.
 
 Of the 63 `.insp` files, 38 in `DCIM/Camera01` are photos. The 25 in `MISC` are 459360 byte thumbnails that are not JPEG files;

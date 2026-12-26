@@ -83,6 +83,7 @@ the pictures equal ours with these types.
 - the dynamic stitch, three frames each: X4 types 10 and 11, X5, X6 and X4 Air types 9 and 11;
 - [image fusion](image-fusion.md), three frames each: template X5 and X4 Air type 9, optical flow X4 type 11, dynamic stitch X5 type 11 and X6 type 9;
 - photo 005 with lens guard A, template and optical flow, and dynamic stitch with fusion;
+- with a [cooling shell](cooling-shell.md) as well, two frames each: X4 types 9 to 13 (template), 10, 11 and 12 (optical flow) and 11 (dynamic); X5 types 9, 10 and 11 with template and optical flow, on a copy whose metadata says the shell is on;
 - 144 offset strings of version 6 from the SDK's own `convertOffset`.
 
 Not compared, for want of a clip: the lens types an X5 gets when its `offset_state` is not 10 or 11 (117, 118), guard S and the ND filters on X5, X6 guard S and X4 Air guard S.

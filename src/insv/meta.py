@@ -5,10 +5,10 @@ from .lens import crop
 MAGIC = b"8db42d694ccc418790edff439fe026bf"
 METADATA, GYRO, EXPOSURE, EXPOSURE2, EDIT = 1, 3, 4, 12, 128
 FIELDS = {1: "serial_number", 2: "camera_type", 3: "fw_version", 5: "offset", 7: "creation_time", 10: "total_time", 12: "orientation",
-          17: "original_offset", 20: "frame_rate", 24: "first_frame_timestamp", 25: "rolling_shutter_time", 27: "window_crop_info", 28: "gyro_timestamp",
+          17: "original_offset", 20: "frame_rate", 24: "first_frame_timestamp", 25: "rolling_shutter_time", 26: "file_group_info", 27: "window_crop_info", 28: "gyro_timestamp",
           29: "is_has_gyro_timestamp", 31: "gyro_calib", 37: "orientation_calib", 41: "is_selfie", 50: "gyro_filter_type", 51: "gyro_type",
           53: "offset_v2", 54: "offset_v3", 62: "is_raw_gyro", 64: "pts_type", 68: "offset_state", 69: "q_i_uav", 70: "r_uav_i", 91: "q_i_wnew",
-          105: "cooling_shell_selected_state", 106: "cooling_shell_algo_state", 111: "offset_v6", 128: "blend_angle"}
+          105: "cooling_shell_selected_state", 106: "cooling_shell_algo_state", 110: "resolution_type", 111: "offset_v6", 128: "blend_angle"}
 TEXT = {"serial_number", "camera_type", "fw_version", "offset", "original_offset", "offset_v2", "offset_v3", "offset_v6"}
 
 

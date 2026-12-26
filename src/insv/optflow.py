@@ -32,6 +32,7 @@ WHOLE = 106, 107, 108, 115, 140, 141, 156, 196      # here the edge of the valid
 def margin(kind):
     """Columns left out at either side of the strip"""
     return (COLS - int(F(ROWS) * (F(_WIDE[kind]) / F(400)))) // 2 if kind in _WIDE else 0
+SHELL = (0, 91.5), (14, 92), (19, 92.5), (24, 93.5), (30, 94.5), (60, 100)      # the right lens of X4 and X5 in a cooling shell
 
 
 # --- sampling
@@ -141,10 +142,10 @@ def _within(table, limit):
     return (*table[:n], *([((F(limit) - u) * ((b - a) / (v - u)) + a, limit)] if u != limit else []))
 
 
-def edge_tables(lenses, camera, maps):
+def edge_tables(lenses, camera, maps, shell=False):
     """calcPhiRadiusTableV6: per lens (angles, radii in units of the lens width, slopes)"""
-    out = []
-    for i, (l, table) in enumerate(zip(lenses, BEHIND.get(lenses[0].type, EDGE[camera]))):
+    out, (left, right) = [], BEHIND.get(lenses[0].type, EDGE[camera])
+    for i, (l, table) in enumerate(zip(lenses, (left, SHELL if shell and camera in mask.SHELL and lenses[0].type not in BEHIND else right))):
         table = _within(table, l.fov / 2)
         a = np.array([t[0] for t in table], F)
         r = np.array([np.sqrt(mask._square_radius(l, i == 0, maps[i][..., :2], deg, around, 1)) for around, deg in table], F)
@@ -432,11 +433,11 @@ class Seam:
     fixed = False                                                  # without FlowState the SDK writes every frame into the same maps, so a point
     moved = None                                                   # that cannot be moved keeps what an earlier frame put there
 
-    def __init__(self, lenses, camera, maps, size=(200, 100), photo=False):
+    def __init__(self, lenses, camera, maps, size=(200, 100), photo=False, shell=False):
         """maps: the unstabilised lens maps. photo: both lenses are in one picture, and so are the maps given to `frame`"""
         self.photo = photo
         self.balanced = camera in ("X4 Air", "X6")                 # field 1093
-        self.lenses, self.tables = lenses, edge_tables(lenses, camera, maps)
+        self.lenses, self.tables = lenses, edge_tables(lenses, camera, maps, shell)
         self.to_sphere = [strip_to_sphere(right, size) for right in (False, True)]
         self.weight = seam_weight(size, 16)
         self.to_strip = sphere_to_strip(self.weight, size)
