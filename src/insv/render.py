@@ -1,6 +1,7 @@
 """Stitching a clip through ffmpeg: the maps are computed here, the pixels in program_opencl kernels."""
 import collections
 import contextlib
+import fcntl
 import itertools
 import json
 import multiprocessing
@@ -237,15 +238,32 @@ def _on_gpu(clip):
     return ["-threads", "1", "-hwaccel", "vaapi"] if how == "auto" and Path("/dev/dri/renderD128").exists() else []
 
 
+@contextlib.contextmanager
+def _alone(wait=False):
+    """Whether this is the only insv of this user that decodes on the GPU now. Intel's video engine hangs when two programs decode
+    large pictures at once, which costs each of them many seconds; the CPU is quicker then."""
+    with open(Path(tempfile.gettempdir()) / f"insv-decoder-{os.getuid()}", "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)      # closing is not enough: the workers have been forked with the file open
+
+
 def _decoded(clip, start, count):
     """The decoded pictures of both lenses, left first: y, u and v, each (2, height, width)"""
     done, gpu = 0, _on_gpu(clip)
     if gpu:
-        for planes in _decode(clip, start, count, gpu):
-            if planes is None:                 # the GPU failed: go on from here without it
-                break
-            yield planes
-            done += 1
+        with _alone() as alone:
+            for planes in _decode(clip, start, count, gpu) if alone else ():
+                if planes is None:             # the GPU failed: go on from here without it
+                    break
+                yield planes
+                done += 1
     if done < count:
         yield from _decode(clip, start + done, count - done)
 

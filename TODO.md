@@ -45,7 +45,7 @@ They stand in for the SDK's four locked networks, so that those features work wi
 
 ## 3. Speed
 
-- [ ] **The graphics chip hangs now and then while decoding.** The kernel logged several hundred `GPU HANG` resets of the video engine on 25 and 26 December 2026 (`journalctl -k | grep 'GPU HANG'`), in ffmpeg's HEVC decoders; not all of them need to be ours. In 12 short test runs one hung, with a single X5 lens, and cost about 20 s; both lenses at once is not the cause. ffmpeg can end with exit code 0 after it. Our export notices, says so and goes on with the CPU, so the pictures stay right (`tests/test_decode.py`). *Done when* it is known whether it also happens on a quiet computer, and an export loses a second or two instead of 20, or decoding on the CPU is the default where it happens.
+- [x] **The graphics chip hung while decoding.** Intel's video engine hangs when two programs decode large pictures at once: two X5 exports side by side gave 4 hangs and neither finished in 40 s. Now only one insv at a time decodes there and the others take the CPU at once (`render._alone`): no hangs, both finished, same pictures. Another program that plays large video at the same time may still set it off; the CPU then goes on, as before.
 An export at 5760x2880 with optical flow made about 2 frames per second. Measure on a quiet computer first, then change what holds it up.
 
 - [x] **Measured a full-size export with all defaults on** (X4, 5760x2880, busy computer): 0.52 s a frame after the start, 0.21 s with `--plain`. Fusion took about 0.18 s, denoise 0.16 s; our defringe did not show in the export's time. Starting takes about 6 to 10 s.

@@ -1,5 +1,9 @@
 """Decoding on the GPU gives the CPU's pictures, and none is lost when the GPU fails."""
+import os
+import re
 import subprocess
+import tempfile
+import time
 from pathlib import Path
 import numpy as np, pytest
 from insv import render
@@ -18,7 +22,8 @@ def test_gpu_equals_cpu(key, start):
     c = clip(key)
     gpu = render._on_gpu(c)
     if not gpu: pytest.skip("no GPU to decode with")
-    cpu, got = list(render._decode(c, start, 5)), list(render._decode(c, start, 5, gpu))
+    cpu = list(render._decode(c, start, 5))
+    with render._alone(True): got = list(render._decode(c, start, 5, gpu))
     if got[-1] is None:                              # a busy GPU may give up, but what it gave before that has to be right
         assert same(cpu[:len(got) - 1], got[:-1]) and same(cpu, list(render._decoded(c, start, 5)))
         pytest.skip("the GPU was too busy to decode everything")
@@ -39,8 +44,25 @@ def test_goes_on_without_the_gpu(whole, ends, monkeypatch, capfd):
         return popen(["python3", "-c", FAIL.format(n=whole * size, rest=rest)], stdin=real.stdout, **k)
     monkeypatch.setattr(render, "_on_gpu", lambda clip: ["-threads", "1", "-hwaccel", "vaapi"])
     monkeypatch.setattr(subprocess, "Popen", fake)
+    alone = render._alone
+    monkeypatch.setattr(render, "_alone", lambda: alone(True))      # wait for other tests
     assert same(list(render._decoded(c, 0, 5)), cpu) and seen == [True, False]
-    assert f"could not decode frame {whole}" in capfd.readouterr().err
+    said = re.search(r"could not decode frame (\d+)", capfd.readouterr().err)
+    assert said and int(said[1]) <= whole             # earlier when the real GPU gave up before the made-up one
+
+def test_one_at_a_time(monkeypatch, tmp_path):
+    """While another insv decodes on the GPU this one takes the CPU at once, and the GPU again after it"""
+    seen = []
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(render, "_on_gpu", lambda clip: ["gpu"])
+    monkeypatch.setattr(render, "_decode", lambda clip, start, count, gpu=(): seen.append(bool(gpu)) or iter(range(count)))
+    first = render._decoded(None, 0, 3); next(first)
+    assert list(render._decoded(None, 0, 3)) == [0, 1, 2] and seen == [True, False]
+    pid = os.fork()                                  # a worker that lives on must not keep it
+    if not pid: time.sleep(20); os._exit(0)
+    first.close()
+    assert list(render._decoded(None, 0, 3)) == [0, 1, 2] and seen == [True, False, True]
+    os.kill(pid, 9); os.waitpid(pid, 0)
 
 def test_can_be_turned_off(monkeypatch):
     monkeypatch.setenv("INSV_DECODE", "cpu")
