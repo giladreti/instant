@@ -1,11 +1,11 @@
-"""The networks of the MediaSDK, run by the user's own copy of the SDK as a black box: an array goes in, an array comes out.
+"""Networks of the MediaSDK, run by the user's own copy of the SDK as a black box: an array goes in, an array comes out.
 
 This is the only module that uses the SDK, and nothing else needs it. The networks are encrypted; the library opens them itself, in
-a process of its own (`python -m insv.sdknet`), through functions it exports for its filters. Those are not a public interface:
+a process of its own (`python -m insv.sdknet`), through functions it exports for its filters and stitches. Those are not a public interface:
 this is for MediaSDK 3.2.0, linux64, and another version may refuse or stop, which ends here in an error message.
 
-To use a network of your own, give colorplus.passes or sdkdefringe.passes something else that makes a function with the same arrays,
-as `Colorplus` and `Defringe` here do."""
+To use a network of your own, give colorplus.passes, sdkdefringe.passes or aistitch.Seam something else that makes a function with the
+same arrays, as `Colorplus`, `Defringe` and `Flow` here do."""
 import contextlib
 import ctypes
 import os
@@ -22,6 +22,7 @@ COLORPLUS = "colorplus_model.ins"
 DEFRINGE = "defringe_hr_dynamic_7b56e80f.ins"
 DEFRINGE_AIR = "defringe_air_hr_dynamic_6fbc2886.ins"      # X4 Air
 PHOTO = "alo9zXMdqW2MzZXCCNmNm.ins"
+FLOW = "model_clean_video_v2_5_1_20260616.ins"
 
 
 def folder(path=None):
@@ -110,6 +111,19 @@ class Photo(Network):
         return np.frombuffer(self.run(picture[..., ::-1].tobytes()), np.uint8).reshape(picture.shape)[..., ::-1]
 
 
+class Flow(Network):
+    """The AI stitch's flow. uint8 (4, 544, 64): the left and right strip along the seam and where each has a picture, 0 to 255
+    -> float32 (2, 136, 16, 2): left to right and right to left, x and y"""
+
+    def __init__(self, sdk):
+        if not (Path(sdk) / "bin/models" / FLOW).exists():
+            raise ValueError(f"{sdk} has no bin/models/{FLOW}, which the AI stitch needs")
+        super().__init__(sdk, FLOW)
+
+    def __call__(self, strips):
+        return np.frombuffer(self.run(strips.tobytes()), "<f4").reshape(2, 136, 16, 2)
+
+
 def seen(size):
     """What the defringe network sees of a picture of this size: a quarter, up to a multiple of 16"""
     return tuple((v // 4 + 15) // 16 * 16 for v in size)
@@ -121,6 +135,8 @@ def sizes(model, size):
         return 256 * 256 * 3, 33 ** 3 * 3
     if model == PHOTO:
         return (size[0] * size[1] * 3,) * 2
+    if model == FLOW:
+        return 4 * 544 * 64, 2 * 136 * 16 * 2 * 4
     w, h = seen(size)
     return 3 * w * h * 4, 2 * w * h * 4
 
@@ -132,7 +148,7 @@ class _String(ctypes.Structure):
 
 
 STRING = "NSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"
-U8C3, F32C3 = 16, 21                           # OpenCV's types
+U8, U8C3, F32C3 = 0, 16, 21                           # OpenCV's types
 
 
 def _serve(sdk, model, w, h, iso):
@@ -153,6 +169,37 @@ def _serve(sdk, model, w, h, iso):
         function("_ZN3ins7InitEnvEv")()                                   # the SDK's own set up, without which it does not take this model
     path = os.fsencode(f"{sdk}/bin/models/{model}")
     text, config, context, engine = _String(path, len(path), b""), new(4096), new(4096), integer(1)      # 1: MNN
+    n_in, n_out = sizes(model, (w, h))
+    data, matrix = new(n_in), function("_ZN2cv3MatC1EiiiPvm", pointer, integer, integer, integer, pointer, ctypes.c_size_t)
+    empty = function("_ZN2cv3MatC1Ev", pointer)
+
+    def serve(run, given):
+        """given: the cv::Mat it writes, all of one size"""
+        out.write(b"ready")
+        out.flush()
+        while sys.stdin.buffer.readinto(data) == n_in:                   # the library changes this array, so it is filled anew
+            if code := run():
+                raise SystemExit(f"code {code}")
+            for m in given:
+                flags, _, rows, columns, at = struct.unpack("<IiiiQ", m.raw[:24])
+                size = rows * columns * ((flags >> 3 & 511) + 1) * (4 if flags & 7 == 5 else 1)
+                if size * len(given) != n_out:
+                    raise SystemExit(f"it gave {rows}x{columns} values of type {flags & 4095}")
+                out.write(ctypes.string_at(at, size))
+            out.flush()
+
+    if model == FLOW:                                                    # as StitcherImpl::SureInitFlowEstimator opens it
+        owner, version = (pointer * 2)(), integer(0)
+        function(f"_ZN9arvrender19CreateFlowEstimatorERK{STRING}ibRi", *[pointer] * 2, integer, ctypes.c_bool, pointer)(owner, ctypes.byref(text), 1, True, ctypes.byref(version))
+        if not owner[0]:
+            raise SystemExit("it could not be opened")
+        taken, given = [new(256) for _ in range(4)], [new(256) for _ in range(2)]
+        for i, m in enumerate(taken):
+            matrix(m, 544, 64, U8, ctypes.addressof(data) + i * 544 * 64, 0)
+        for m in given:
+            empty(m)
+        run = function("_ZN3bva4flow15AIFlowV2Context16EstimateWithMaskERKN2cv3MatES5_S5_S5_RS3_S6_", *[pointer] * 7, result=integer)
+        return serve(lambda: run(owner[0], *taken, *given), given)
     if model == COLORPLUS:
         name, call, setting, shape = "16ColorplusContext", "10RunAutoLut", "15ColorplusConfig", (256, 256, U8C3)
     elif model == PHOTO:
@@ -172,29 +219,21 @@ def _serve(sdk, model, w, h, iso):
     if code := function(f"_ZNK3bva{name}6IsOpenEv", pointer, result=integer)(context):
         raise SystemExit(f"it could not be opened (code {code})")
     run = function(f"_ZN3bva{name}{call}ERKN2cv3MatEP{third}_", *[pointer] * 3, result=integer)
-    n_in, n_out = sizes(model, (w, h))
-    data, taken, given = new(n_in), new(256), new(256)                   # two cv::Mat
-    function("_ZN2cv3MatC1EiiiPvm", pointer, integer, integer, integer, pointer, ctypes.c_size_t)(taken, *shape, data, 0)
-    function("_ZN2cv3MatC1Ev", pointer)(given)
-    after, wrapped, error = None, new(24), new(256)
-    if model == PHOTO:
-        after = function("_ZN3bcv3isp21JpgDenoisePostProcessERKN2cv17_InputOutputArrayEiNS_12eComputeTypeE", pointer, pointer, integer, integer)
-        struct.pack_into("<iqii", wrapped, 0, 0x3010000, 0, 0, 0)
-        struct.pack_into("<Q", wrapped, 8, ctypes.addressof(given))
-    out.write(b"ready")
-    out.flush()
-    while sys.stdin.buffer.readinto(data) == n_in:                       # the library changes this array, so it is filled anew
+    taken, given = new(256), new(256)                                    # two cv::Mat
+    matrix(taken, *shape, data, 0)
+    empty(given)
+    if model != PHOTO:
+        return serve(lambda: run(context, taken, given), [given])
+    after = function("_ZN3bcv3isp21JpgDenoisePostProcessERKN2cv17_InputOutputArrayEiNS_12eComputeTypeE", pointer, pointer, integer, integer)
+    wrapped, error = new(24), new(256)
+    struct.pack_into("<iiQq", wrapped, 0, 0x3010000, 0, ctypes.addressof(given), 0)
+
+    def both():
         if code := run(context, taken, given):
-            raise SystemExit(f"code {code}")
-        if after:
-            after(error, wrapped, iso, 1)
-            if code := struct.unpack("<i", error.raw[:4])[0]:
-                raise SystemExit(f"the step after the network failed (code {code})")
-        flags, _, rows, columns, at = struct.unpack("<IiiiQ", given.raw[:24])
-        if rows * columns * ((flags >> 3 & 511) + 1) * (4 if flags & 7 == 5 else 1) != n_out:
-            raise SystemExit(f"it gave {rows}x{columns} values of type {flags & 4095}")
-        out.write(ctypes.string_at(at, n_out))
-        out.flush()
+            return code
+        after(error, wrapped, iso, 1)
+        return struct.unpack("<i", error.raw[:4])[0]
+    serve(both, [given])
 
 
 if __name__ == "__main__":

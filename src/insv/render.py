@@ -16,12 +16,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, alpha, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, lens, mask, mesh, meta, optflow, tap, view
+from . import accessory, aistitch, alpha, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, tap, view
 
 F = np.float32
 MAP = 200, 100
 KERNELS = Path(__file__).parent / "kernels"
-STITCH = {"template": None, "optflow": optflow.Seam, "dynamic": dynamic.Seam}        # what moves the seam
+STITCH = {"template": None, "optflow": optflow.Seam, "dynamic": dynamic.Seam, "sdk-ai": aistitch.Seam}        # what moves the seam
 BOTTOM = {"X5": 15., "X6": 15.}                # wider seam at the nadir, degrees
 
 
@@ -114,6 +114,9 @@ class Template:
     def geometry(self, n):
         """(lens maps, view matrix)"""
         return self.stabiliser.frame(n) if self.stabiliser else (self.uv, np.eye(4))
+
+    def attitude(self, n):
+        return self.stabiliser.attitude(n) if self.stabiliser else (0, 0, 0, 1)
 
     def merge(self, uv, moved=False):
         return flowstate.merge(*uv, moved) if self.stabiliser else lens.merge(*uv, self.src[0], moved)
@@ -218,12 +221,14 @@ def _decoded(clip, start, count, chroma):
         p.wait()
 
 
-def _follow(kind, fuse, pool, clip, start, count, workers):
+def _follow(kind, fuse, pool, clip, start, count, workers, ends):
     """Tables of a stitch that looks at the pictures: `kind` moves the seam, `fuse` evens out the colours.
     Maps and weights are made in parallel, what depends on earlier frames in order in between."""
     seam = kind and kind(_worker.lenses, clip.camera, _worker.uv, shell=_worker.shell)
     if seam:
         seam.fixed = not _worker.stabiliser
+        seam.cycling = bool(_worker.stabiliser) and gyro.cycling(clip.path)
+        ends.callback(seam.close)
     fuser = fuse and fusion.Fusion(clip.camera, clip.ten_bit, clip.full_range, clip.space[0])
     geometry = _ahead((pool.submit(_geometry, n) for n in range(start, start + count)), 2 * workers)
 
@@ -231,7 +236,7 @@ def _follow(kind, fuse, pool, clip, start, count, workers):
         for n, (uv, rotation), planes in zip(itertools.count(start), geometry, _decoded(clip, start, count, fuse)):
             gains = None
             if seam:
-                moved = seam.frame([m[..., :2] for m in uv], planes[0])
+                moved = seam.frame([m[..., :2] for m in uv], planes[0], _worker.attitude(n))
                 uv = [np.dstack([a, m[..., 2]]) for a, m in zip(moved, uv)]
             if fuser:
                 gains = fuser.frame(fusion.lenses(_worker.merge(uv, bool(seam))), list(zip(*planes)))
@@ -419,7 +424,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             return finish(go().wait())
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
             if looks:
-                jobs = _follow(seam, fuse, pool, clip, start, count, workers)
+                jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends)
             else:
                 jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
             head = next(jobs)                                      # forks the workers before there is a thread

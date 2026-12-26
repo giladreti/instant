@@ -72,6 +72,8 @@ Both work as for a clip's first frame. For [image fusion](image-fusion.md) the p
   of the bilinear mean is rounded to 8 bits, half to even. For a clip's y, u and v only the result is cut off to a whole number.
 - The gains are applied after the 1e-7 added to red.
 
+The [AI stitch](ai-stitch.md) of photos was not worked out; insv refuses it.
+
 ## Several photos: HDR
 
 Two inputs are refused. Three or more go to `ins::HDRProcessor::ProcessHDRSequence` (0x4fab5c0), which reads them with OpenCV and

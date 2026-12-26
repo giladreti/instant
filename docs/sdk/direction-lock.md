@@ -43,3 +43,5 @@ pixels: template on six clips of the four cameras, five frames each, and optical
 None of the clips starts with the camera on its side or has the leading axis change over, so for steps 4 to 6 five sequences of made-up orientations
 were written into the running SDK's memory: either axis leading, starting usable and not, with several changes. 0 differences.
 Not checked: a direction exactly vertical in step 3, where `lookAt` nudges its up vector. `lock.py` stops with an error there.
+
+With the [AI stitch](ai-stitch.md): what the encoder gets for the X4 clip, five frames, 0 differing values.

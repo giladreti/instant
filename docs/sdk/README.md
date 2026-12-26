@@ -34,7 +34,7 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 12 | Optical flow stitch, the SDK's default (`-stitch_type optflow`) | `SeamlessBlenderImpl::getOpFisheye2SphereMap`, `bcv::flow::FDSFlow` | `optflow`, `fdsflow` | exact |
 | 12a | Dynamic stitch (`-stitch_type dynamicstitch`) | `ins::DynamicSticher::Run` | `dynamic` | exact |
 | 12b | Image fusion (`-enable_stitchfusion`), with any stitch | `StitchFusionImpl::Process`, `bcv::FisheyeImageFusionCpu` | `fusion` | exact |
-| 12c | AI stitch (`-stitch_type aistitch`) | `bva::flow::MNNAIFlowV2` | – | not rebuilt: the network is in a protected file |
+| 12c | AI stitch (`-stitch_type aistitch`) | `bva::flow::MNNAIFlowV2`, `SeamlessBlenderImpl::setAIFlowMap` | `aistitch`, `sdknet` | exact, with the network run in the user's own SDK |
 | 12d | [Photos](photos.md) (.insp): JPEG decoding, one RGB texture, refined optical flow | `ImageStitcherImp`, `VariationalRefinement::calcUV` | `photo`, `jpeg`, `refine`, `kernels/photo.cl` | exact; HDR sets open |
 | 13a | Colour sliders: exposure ... definition | `bcv::ColorAdjustmentCpu` | `adjust`, `kernels/adjust.cl` | exact |
 | 13b | Defringe, colour plus | neural networks in MNN | `sdkdefringe`, `colorplus`, `sdknet` | exact, with the networks run in the user's own SDK |

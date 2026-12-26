@@ -87,6 +87,13 @@ def _filters(o):
     return on
 
 
+def _stitch(o, default):
+    kind = _choice(o, "stitch", render.STITCH, default)
+    if kind.startswith("sdk"):
+        sdknet.folder()
+    return kind
+
+
 def _sliders(o):
     """The colour sliders that are not at 0, as options of the command line"""
     if not isinstance(o, dict):
@@ -193,7 +200,7 @@ class App:
         width = _choice(o, "width", SIZES, 5760)
         start = _number(o, "start", 0, c.frames - 1, 0)
         count = _number(o, "count", 1, c.frames - start, c.frames - start)
-        stitch = _choice(o, "stitch", render.STITCH, "optflow")
+        stitch = _stitch(o, "optflow")
         steady = _choice(o, "steady", tuple(STEADY), "flowstate")
         look = _sliders(o.get("adjust", {}))
         fusion = _choice(o, "fusion", (True, False), False)
@@ -355,7 +362,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parts[:2] == ["api", "frame"] and len(parts) == 3:
             o = {"width": int(q.get("width", 1920)), "stitch": q.get("stitch", "template")}
             n = self.index(parts[2])
-            f = app.picture(n, int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _choice(o, "stitch", render.STITCH, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
+            f = app.picture(n, int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _stitch(o, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
                             [*_accessory(q, app.clip(n)), *_fusion(q.get("fusion") == "1"), *_sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}), *_filters({k: q.get(k) == "1" for k in FILTERS})])
             return self.reply(f.read_bytes(), "image/png")
         if parts == ["api", "jobs"]:

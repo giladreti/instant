@@ -211,6 +211,10 @@ class Stabiliser:
             from .lock import Lock
             self.heading = Lock(lenses[0], self.track, self.times[0, :lock])
 
+    def attitude(self, n):
+        """The camera's quaternion in the middle of the frame"""
+        return gyro.average(self.track.at(self.times[:, n]).tolist())
+
     def frame(self, n):
         """(left map, right map), 4x4"""
         if n >= self.times.shape[1]:

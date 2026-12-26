@@ -53,6 +53,8 @@ The older strings (version 3) are converted too, but nothing reads them when the
   again; the two masks are combined afterwards, so a few of those pixels come back. The usable strip has them, and so does ours.
 - With the [dynamic stitch](dynamic-stitch.md) the margins are cleared in the same way, but the field is then set to that stitch's 8 columns, so the limit per angle starts there. That stitch also looks at a narrower strip and uses other limits: see its page.
 - The same strip is not eroded 9x9 for 106, 107, 108, 115, 140, 141, 156 and 196.
+- For the same eight types two bands of the seam, 0.236 to 0.319 and 0.685 to 0.768 of its length, get a full search every 5 frames instead of every 10
+  (`SeamlessBlenderImpl::initDISFlow` 0x5a0a4c0, `FDSFlow::updateInverseSearchFlag` 0x69ea740; `fdsflow.BANDS`). It shows from the fourth frame on.
 
 FlowState, the draw call and the colour matrix know nothing of accessories.
 
@@ -68,6 +70,8 @@ With type -1 `RenderModelCreator::DetectedAccessoryType` (0x4fdcfb0) chooses. Re
    (`AlgDetectedAccessoryType`, 0x4fdc110, with `models/cameraaccessory/*.xml`).
 
 Our X4 clip and all 38 photos have a 4 there, which gives lens guard A; the X5 clip has 10, those of X4 Air and X6 have 0.
+With `--stitch sdk-ai` insv refuses an accessory: how the SDK combines the two was not worked out.
+
 Without the option (type 0, the SDK's default) none of this is looked at. `--accessory auto` does the first two steps where they decide, on X4, and says so where the
 SDK would go on to the hall sensor or the classifier.
 
@@ -79,7 +83,9 @@ the pictures equal ours with these types.
 `tests/test_accessory.py`, 1024x512, 0 differing pixels:
 
 - pictures with FlowState, frames 0 and 1, template and optical flow: X4 types 9 to 13, X5 9 to 11, X6 9 to 11, X4 Air 9, 10, 11 and 21 (four consecutive frames for X4 type 9 with optical flow);
-- X5 type 9 with optical flow and without FlowState, and what the encoder gets for it, three frames, and for type 11 with denoise, five;
+- what the encoder gets, 14 frames in a row, optical flow: X4 types 9 to 13, X5 and X6 9 to 11, X4 Air 9, 10, 11 and 21; the dynamic stitch: X4 and X5 type 11, X6 type 9; X5 type 11 with
+  denoise, five frames;
+- X5 type 9 with optical flow and without FlowState;
 - the dynamic stitch, three frames each: X4 types 10 and 11, X5, X6 and X4 Air types 9 and 11;
 - [image fusion](image-fusion.md), three frames each: template X5 and X4 Air type 9, optical flow X4 type 11, dynamic stitch X5 type 11 and X6 type 9;
 - photo 005 with lens guard A, template and optical flow, and dynamic stitch with fusion;

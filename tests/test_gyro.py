@@ -51,3 +51,16 @@ def test_from_file(n):
         assert np.array_equal(flowstate.merge(*uv), cap.tex(i, "leftUVLookupMap"))
         assert np.array_equal(view, cap.uni(i, "FSParam")[:16].reshape(4, 4))
         assert np.array_equal(T.frame(i)[1][400:].ravel(), cap.tex(i, "leftAlphaLookupMap").ravel())
+
+def test_cycling():
+    """`is Bike` in the logs of the SDK's runs"""
+    import re
+    from pathlib import Path
+    from insv import gyro
+    seen = {}
+    for log in sorted((Path(__file__).resolve().parent.parent / ".oracle").glob("*/log")):
+        text = log.read_text(errors="replace")
+        clip, on, flag = re.search(r"file: (.*?\.insv) video stream", text), "flowstate: ON" in text, re.findall(r"is Bike:(\d)", text)
+        if clip and on and flag and Path(clip[1]).exists(): seen[clip[1]] = flag[-1] == "1"
+    if not seen: pytest.skip("no captures")
+    for clip, flag in seen.items(): assert gyro.cycling(clip) == flag, clip

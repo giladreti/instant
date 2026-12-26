@@ -7,6 +7,7 @@ F = np.float32
 FINEST, COARSEST, PATCH, STRIDE, STRIPES, STEPS, BORDER = 1, 2, 8, 3, 8, 6, 16
 FAR = F(1e10)
 INTERVAL, HISTORY = 10, 3                      # frames between full searches, length of the temporal median
+BANDS, OFTEN = ((.236, .083), (.685, .083)), 5  # behind some dive cases parts of the seam (start and length) are searched fully more often
 
 
 @njit(cache=True)
@@ -73,7 +74,7 @@ def _search(I0, I1, K0, K1, W, gx, gy, T, U, V, HU, HV, heavy, full, lo, hi, Sx,
                     if m:
                         hx, hy = Sx[p - way, q], Sy[p - way, q]; c = _cost(I0, I1, K0, K1, W, inv, i, j, hx, hy, ymax, xmax)
                         if best > c: Sx[p, q] = hx; Sy[p, q] = hy; best = c
-                    if not full: continue
+                    if not full[p]: continue
                     xx, yy, xy = T[0, p, q], T[1, p, q], T[2, p, q]; det = F(F(xx * yy) - F(xy * xy))
                     if not abs(det) >= F(.001): det = F(.001)
                     i11, i12, i22 = F(yy / det), F(-xy / det), F(xx / det); x, y = Sx[p, q], Sy[p, q]; prev = FAR
@@ -177,8 +178,8 @@ def _shrink(a, level):
 class Flow:
     """Flow of one direction; `far` and `near` are the limits of the displacement (x, y) in full-size pixels.
     photo: as set by `resetOptFlowForStitchImage`: always a full search, variational refinement, and for memory only the pass before"""
-    def __init__(self, far, near, photo=False):
-        self.photo = photo
+    def __init__(self, far, near, photo=False, bands=False):
+        self.photo, self.bands = photo, bands
         self.lo, self.hi = [np.array([F(F(F(v) / F(1 << l)) / F(1 << l)) for v in near], F) for l in range(3)], [np.array([F(F(F(v) / F(1 << l)) / F(1 << l)) for v in far], F) for l in range(3)]
         self.count, self.hint, self.still = 0, None, None
         a, b = self.hi[FINEST][0], self.lo[FINEST][0]; self.scale = F(10 if a >= b else -10); self.low = b; self.bins = int(F(F(a - b) * self.scale))
@@ -201,7 +202,7 @@ class Flow:
         U, V = (np.zeros(lv[COARSEST][0].shape, F) for _ in range(2)); self.trace = {}
         for l in range(COARSEST, FINEST - 1, -1):
             I0, I1, J1, K0, K1, W, gx, gy, T = lv[l]; Sx, Sy = (np.zeros(T.shape[1:], F) for _ in range(2))
-            _search(I0, J1, K0, K1, W, gx, gy, T, U, V, *self.hint[l], heavy[l], self.photo or self.count % INTERVAL == 0, self.lo[l], self.hi[l], Sx, Sy); self.trace[l] = Sx.copy(), Sy.copy()
+            _search(I0, J1, K0, K1, W, gx, gy, T, U, V, *self.hint[l], heavy[l], self._full(l, len(heavy[l]), h * 2), self.lo[l], self.hi[l], Sx, Sy); self.trace[l] = Sx.copy(), Sy.copy()
             if l == FINEST: self.plain = self._plain(T[5])
             if l == FINEST and not self.photo: self._remember(I0, I1, Sx, Sy); _median(Sx, self.past, self.held, self.low, self.scale, self.bins)
             _densify(I0, I1, Sx, Sy, None, U, V)
@@ -213,6 +214,14 @@ class Flow:
         if self.count > 2: self.still = self._still(Sx, fine[3], F(w * 2 // 12))
         self.count += 1; out = cv2.resize(cv2.merge([U, V]), (w * 2, h * 2), interpolation=cv2.INTER_LINEAR) * F(2)
         if self.photo: self.hint = {l: tuple(_shrink(out[..., k], l) * F(1 / (1 << l)) for k in (0, 1)) for l in lv}
+        return out
+
+    def _full(self, l, rows, height):
+        """Per row of patches: a full search, not only a look at the neighbours and the last frame"""
+        out = np.full(rows, self.photo or self.count % INTERVAL == 0)
+        if self.bands and self.count % OFTEN == 0:
+            y = np.arange(rows) * STRIDE + PATCH // 2
+            for start, long in BANDS: start, long = (F(F(height * v) / F(1 << l)) for v in (start, long)); out |= (y >= start) & (y < start + long)
         return out
 
     def _remember(self, I0, I1, Sx, Sy):

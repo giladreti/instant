@@ -112,6 +112,8 @@ def passes(a, clip, ten=False, video=False):
     """What the pictures go through after the stitch, in the SDK's order, and what the first YUV form of a video does. A video has a
     denoiser of its own, see render.video, and so has a photo"""
     out, last, rate = [], [], float(Fraction(clip.rate))
+    if a.stitch.startswith("sdk"):
+        os.environ["INSV_SDK"] = str(sdknet.folder(a.sdk))           # where the stitch looks for it
     if a.sdk_colorplus or a.sdk_defringe:
         sdk = sdknet.folder(a.sdk)
         if a.sdk_colorplus:
@@ -135,7 +137,7 @@ def clip_options(q):
 
 def stitch_options(q):
     q.add_argument("--size", type=size, help="default 5760x2880")
-    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; dynamic does it with block matching. Both build on the frames since --start. template is faster")
+    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; dynamic does it with block matching. Both build on the frames since --start. template is faster. sdk-ai asks the network of the MediaSDK, which has to be there, see --sdk; not for photos or behind lens guards and cases")
     q.add_argument("--fusion", action="store_true", help="even out the colours of the two lenses at the seam (the SDK's image fusion)")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
     q.add_argument("--accessory", choices=("auto", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. auto: as the clip says, X4 only")
@@ -145,7 +147,7 @@ def stitch_options(q):
     g = q.add_argument_group("colour", "0, the default, changes nothing")
     for k in adjust.SLIDERS:
         g.add_argument(f"--{k}", type=int, default=0, metavar="N", help="0 to 100, local contrast" if k == "definition" else "-100 to 100")
-    g = q.add_argument_group("filters that need the MediaSDK", "their networks run in your own copy of it, see docs/sdk/defringe-colour-plus.md")
+    g = q.add_argument_group("what needs the MediaSDK", "these and --stitch sdk-ai use networks that run in your own copy of it, see docs/sdk/defringe-colour-plus.md and ai-stitch.md")
     g.add_argument("--sdk", metavar="FOLDER", help="the SDK's folder, the one with lib and bin/models; default: the environment's INSV_SDK")
     g.add_argument("--sdk-colorplus", action="store_true", help="the SDK's colour plus: colours set by what is in the picture, and local contrast")
     g.add_argument("--sdk-defringe", action="store_true", help="the SDK's defringe: takes away violet rims at bright places")

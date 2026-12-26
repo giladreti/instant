@@ -1,28 +1,82 @@
 # AI stitch
 
-Part of [what the SDK does](README.md); step 12c of the overview. **Not rebuilt**: its flow comes from a neural network in a protected file.
+Part of [what the SDK does](README.md); step 12c of the overview. Everything but the network is in `src/insv/aistitch.py`; the network
+runs in the user's own copy of the SDK. Use: `--stitch sdk-ai` with `--sdk FOLDER` or `INSV_SDK`.
 
-`-stitch_type aistitch` is `SeamlessBlenderImpl` with flow type 7. The log shows model version 1 asked for and 4 used
-("create ai flow estimator with single-modelPath"), run by MNN 2.8.1 with OpenCL in low precision.
+`-stitch_type aistitch` is `SeamlessBlenderImpl` with flow type 7, the class of the [optical flow stitch](optical-flow.md). The log
+shows model version 1 asked for and 4 used, run by MNN 2.8.1 with OpenCL in low precision.
 
-## The model file
+## The network
 
-`model_clean_video_v2_5_1_20260616.ins` in the SDK's `models` folder: 2,034,051 bytes, 7.81 bits of entropy per byte, starting with
-`00 ff 5d 9c 13 bc c0 5c` like the SDK's other `.ins` files. It is encrypted: `bva::util::MNNPipeline`'s constructor (0x58a0500)
-runs every model through `bva::ModelDencrypt::DecryptModel` (0x58aa7c0, AES-256). It was not decrypted, and the network was not taken
-from the SDK's memory either.
+`model_clean_video_v2_5_1_20260616.ins` in the SDK's `models` folder is encrypted (AES-256, `bva::ModelDencrypt::DecryptModel`,
+0x58aa7c0), like its other `.ins` files. The library opens it itself; the file was not decrypted and nothing of the network was read
+from memory, only its input and output arrays.
 
-## Repeatability
+`sdknet.Flow` loads `libMediaSDK.so` in a process of its own and calls two functions it exports:
 
-The SDK's result is identical from run to run: three runs of frames 0 to 2 on the X6 gave the same pixels. With the network available
-the stitch could therefore be compared exactly, at least on one graphics card; low precision OpenCL may round differently on another.
+| | |
+|---|---|
+| `arvrender::CreateFlowEstimator(path, 1, true, version&)` (0x615ab70) | as `StitcherImpl::SureInitFlowEstimator` calls it; sets the version to 4 |
+| `bva::flow::AIFlowV2Context::EstimateWithMask` (0x5879020) | runs it; the function behind it is `MNNAIFlowV2::EstimateWithMask` (0x5870fe0) |
 
-## The rest of it
+- In: uint8 (4, 544, 64), the left and right strip and a mask for each. Out: float32 (2, 136, 16, 2), the flow left to right and right
+  to left, in the network's pixels.
+- It depends on nothing but its input. Asked twice for the same strips it gives the same bits, two runs of the SDK gave the same bits,
+  and so did this process compared with the SDK's own run, on three frames of an X6, X4, X4 Air and X5 each
+  (`tests/test_sdknet.py`). All on one graphics card; low precision OpenCL may round differently on another.
+- `aistitch.Seam(..., network=f)` takes any other function with these arrays.
 
-- Strips and maps are those of the [optical flow stitch](optical-flow.md); the mask is eroded 5x5 in place of 9x9.
-- The network is loaded once, at the first frame, and runs once per frame ("ai flow frame interval value is:0"; three frames, three
-  `RunSession` lines). `MNNAIFlowV2::EstimateWithMask` (0x5870fe0) resizes four pictures to the network's input size, both strips and
-  a mask for each, and `CalcFlows` (0x586e2a0) reads two outputs, the flows in both directions.
-- `SeamlessBlenderImpl::setAIFlow` (0x5a2bf00) and `setAIFlowMap` (0x5a3b9c0) take the flows over, limit them
-  (`calcMaxFlowForAIflow`, `OpticalFlow::calcPureAIFlow`) and blend the ends (`blendFlow`). These were read, not rebuilt.
-- [Image fusion](image-fusion.md) runs after it in the same way as with the other stitches.
+## Around it
+
+What differs from the optical flow stitch, frame by frame:
+
+1. The lens maps are read along a strip of 120 columns in place of 60. The pictures and masks are its middle 60.
+2. The luma is sampled three times finer both ways (3240x180) and averaged straight down to 544x64 (`INTER_AREA`). No brightness balance
+   and no smoothing.
+3. The masks (`calcLineImageMask`) stay separate, one for each lens, and are not eroded. Those of the first frame are kept and only
+   trimmed again on every later frame (`updateLineMask`). They go to 544x64 with linear interpolation.
+4. The network.
+5. `calcMaxFlowForAIflow` (0x5a0f860), once, from the first frame's masks: on the rows in the first and last 17% of the strip the flow
+   may go no farther than 0.45 times the width that both lenses see; elsewhere 16.
+6. `OpticalFlow::calcPureAIFlow` (0x61b64c0): where only one lens has a picture, the other's flow is its opposite. Where both have one,
+   the two should be opposite across the seam: the longer one replaces the other (or, if both go the same way by more than 1, the one
+   that goes outwards does), but only if it is itself at most 12 outwards and 1 backwards. Then the limits, the scale to strip pixels and linear interpolation to 1080x60.
+7. At rest or on a bicycle, the flow follows the previous frame's (next section).
+8. `blendFlow` with 2 degrees, as with optical flow.
+9. `extendFlow` (0x5a0ea00): the 120 column flow. Columns 18 to 41 of the 60 are kept, all others repeat the nearest of these.
+10. The maps are moved as with optical flow, but across 32 degrees in place of 16.
+
+Without FlowState points that cannot be moved keep the previous frame's value, as in the other stitches.
+[Image fusion](image-fusion.md) runs after it in the same way.
+
+## At rest and on a bicycle
+
+After each frame `SeamlessBlenderBase::setQuaternionOfFlowstate` (0x59e9be0) gets the camera's quaternion in the middle of that frame.
+If none of its four numbers differs by 0.001 or more from the one before, the next frame counts as "at rest". Frame n therefore looks
+at frames n-1 and n-2, and the third frame is the first that can be. Without FlowState the quaternion never changes, so everything from
+the third frame on is at rest.
+
+A clip that the SDK takes for a bicycle ride is "at rest" from the second frame on, whatever the camera does.
+`PrecomputeStabilization::CalcBikeFrequency` (0x60bebe0) decides it from the acceleration in the gyro record: for each axis the
+strongest frequency of the whole record (the middle 200,000 samples if there are more), read as 1000 samples a second. One between 10
+and 250 Hz is enough. The log says "is Bike:1". One of the six clips here, an X5's, is such a clip; without FlowState the test is not made.
+A night flag could switch all this off, but MediaSDK never sets it (seen in one run).
+
+At rest `calcPureAIFlow` keeps a running average of both 544x64 strips, 30% new, and compares the new ones with it
+(`calcMotion`, as in the optical flow stitch). Where nothing moved, the flow is 98% of the previous frame's and 2% of the new one;
+where something did, it is the new one. On the first such frame there is no average yet and the new flow is taken. Parts of the new
+flow outside -60 to 4 strip pixels across the seam (-4 to 60 for the flow right to left), or 2 along it, are always left out.
+
+## Speed
+
+Exports at 5760x2880 on the computer this was made on (8 cores, Intel GPU, other jobs running): 239 ms per frame for an X4 clip and 577 ms
+for an X5, where optical flow took 329 and 522 in the same session. The stitch alone takes 135 and 169 ms per frame, optical flow 218
+and 181; the network itself 18 to 30 ms. Opening the network takes about 10 seconds, once per export or preview.
+
+## Checked
+
+Whole frames at 1024x512, 14 in a row each, without a differing pixel: X4, X4 Air, X5 and X6 from the start, without and with fusion;
+an X4 from frame 60 and an X5 from frame 300; X6 and X4 Air without FlowState. Encoder input, 12 frames each: X6 in 8 and 10 bits,
+X5 with fusion. The SDK does allow `-enable_stitchfusion` with this stitch.
+
+`setAIFlowImpl1`, `classifyOnAiStitch` and the branches for other model versions do not run with this model and were not rebuilt.

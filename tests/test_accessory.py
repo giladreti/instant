@@ -23,12 +23,20 @@ def test_pictures(d, tmp_path):
 
 @pytest.mark.parametrize("d", sorted(d.name for d in O.glob("enc_*") if (d / "enc2_2.bin").exists()))
 def test_encoder_input(d, tmp_path):
+    """enc_CLIP_TYPE, 14 frames in a row: the flow searches fully every 10, and parts of it every 5; with _dyn the dynamic stitch, with _den denoise"""
     clips = dict(l.split("\t")[:2] for l in (R / "clips.txt").read_text().splitlines() if "\t" in l); _, name, kind, *more = d.split("_")
-    c = render.Clip.open(clips[name].strip()); c.accessory = int(kind)
-    n = len(list((O / d).glob("enc*_2.bin"))); render.video(c, (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo", "-pix_fmt", "yuv420p"], sound="none", denoise="den" in more); ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(n, -1)
-    for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(O / d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i
+    c = render.Clip.open(clips[name].strip()); c.accessory = int(kind); n = len(list((O / d).glob("enc*_2.bin"))); k = n + 3 * ("den" in more); T = np.uint8
+    render.video(c, (1024, 512), tmp_path / "o.yuv", 0, k, ["-f", "rawvideo", "-pix_fmt", "yuv420p"], stitch="dynamic" if "dyn" in more else "optflow", sound="none", denoise="den" in more)
+    ours = np.fromfile(tmp_path / "o.yuv", T).reshape(k, -1)
+    for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(O / d / f"enc{i}_{p}.bin", T) for p in range(3)])).sum() == 0, i
 
 def test_names():
     assert accessory.number("nd-filter", "X4 Air") == 21 and accessory.number("auto", "X4", 4) == 11
     for a in (("lens-guard-as", "X5"), ("nd-filter", "X6"), ("auto", "X5", 10), ("auto", "X4", 0)):
         with pytest.raises(ValueError): accessory.number(*a)
+
+def test_ai_stitch_refuses():
+    from types import SimpleNamespace as N
+    from insv import aistitch
+    for kind, photo, said in ((107, False, "behind"), (71, True, "photos")):
+        with pytest.raises(ValueError, match=said): aistitch.Seam([N(type=kind)] * 2, "X4", None, network=lambda a: a, photo=photo)

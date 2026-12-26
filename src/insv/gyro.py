@@ -4,6 +4,7 @@ Quaternions are (x, y, z, w). Sums are written in the order the SDK's vector cod
 import struct
 from math import acos, cos, floor, pi, sin, sqrt
 
+import cv2
 import numpy as np
 
 from . import meta
@@ -24,6 +25,16 @@ def samples(path):
     out[:, 3:6] = v[:, 3:] / 32768. * (2000. * (pi / 180.))
     out[:, 6] = r["t"] * 1e-6
     return out
+
+
+def cycling(path):
+    """`CalcBikeFrequency`: the SDK takes it for a bicycle ride when the acceleration along any axis is strongest between 10 and 250 Hz"""
+    a = samples(path)[:, :3]
+    if len(a) > 200000:
+        a = a[len(a) // 2 - 100000:len(a) // 2 + 100000]
+    n = cv2.getOptimalDFTSize(len(a))
+    power = np.abs(np.fft.fft(a, n, 0)[1:n // 2]) ** 2
+    return bool(len(power)) and any(10 < (k + 1) * 1000 / n < 250 for k in power.argmax(0))
 
 
 def _jitter(s):

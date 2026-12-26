@@ -10,6 +10,7 @@ CASES = [c for c in (("stitches_x6_template_f", "template", 0, True), ("stitches
 
 @pytest.mark.parametrize("name,stitch,start,stabilise", CASES)
 def test_textures(name, stitch, start, stabilise):
+    import contextlib
     import clstep
     cap = clstep.Cap(O / name / "gl")
     clip = Path(re.search(r"file: (.*?\.insv) video stream", (O / name / "log").read_text(errors="replace"))[1])
@@ -17,7 +18,7 @@ def test_textures(name, stitch, start, stabilise):
     class Now:                                                      # runs in this process, in order
         def submit(self, f, *a): self.v = f(*a); r = type("R", (), {})(); r.result = lambda v=self.v: v; return r
     c = render.Clip.open(clip); render._start(c, (1024, 512), stabilise)
-    jobs = render._follow(render.STITCH[stitch], True, Now(), c, start, len(cap.r), 1)
+    jobs = render._follow(render.STITCH[stitch], True, Now(), c, start, len(cap.r), 1, contextlib.ExitStack())
     for i, (_, m) in enumerate(jobs):
         m = np.frombuffer(m, np.float32).reshape(-1, 100, 200); weight = cap.tex(i, "leftAlphaLookupMap")
         assert (np.moveaxis(m[:4], 0, -1) != cap.tex(i, "leftUVLookupMap")).sum() == 0, i

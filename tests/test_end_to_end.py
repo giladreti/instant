@@ -17,7 +17,8 @@ FLOW = [r for r in FLOW if r[1]]
 # stitches_CLIP_STITCH[_fus]_(seq|late|nofs)
 OTHER = [(d.name, sorted(int(f.stem) for f in d.glob("*.png"))) for d in sorted(O.glob("stitches_*")) if d.name.endswith(("_seq", "_late", "_nofs"))]
 OTHER = [r for r in OTHER if r[1]]
-KIND = {"template": "template", "optflow": "optflow", "dynamic": "dynamic", "dyn": "dynamic"}
+KIND = {"template": "template", "optflow": "optflow", "dynamic": "dynamic", "dyn": "dynamic", "ai": "sdk-ai"}
+SDK = O.parent / ".sdk/sdk"             # the networks run in it
 
 def check(name, start, count, tmp_path, stabilise, stitch, fusion=False):
     d = O / name
@@ -35,5 +36,6 @@ def test_frames(name, start, count, tmp_path): check(name, start, count, tmp_pat
 def test_flow(name, frames, tmp_path): check(name, frames[0], len(frames), tmp_path, "_nofs" not in name, "optflow")
 
 @pytest.mark.parametrize("name,frames", OTHER, ids=[r[0] for r in OTHER])
-def test_other(name, frames, tmp_path):
+def test_other(name, frames, tmp_path, monkeypatch):
+    monkeypatch.setenv("INSV_SDK", str(SDK))
     check(name, frames[0], len(frames), tmp_path, "_nofs" not in name, KIND[name.split("_")[2]], "_fus_" in name)
