@@ -18,6 +18,10 @@ _RAD = F(0.017453292)
 _OLD = ((0, 92.5), (11, 92.5), (47, 100)), ((0, 92.5), (10, 92.5), (18, 94.5), (24, 96), (28, 97.5), (42, 100))
 _NEW = ((0, 93.5), (10, 93.5), (13, 94), (18, 94.5), (40, 100)), ((0, 93.5), (13, 93.5), (36, 100))
 EDGE = {"X4": _OLD, "X5": _OLD, "X4 Air": _NEW, "X6": _NEW}
+# The same by lens type, behind a dive case (see accessory.py)
+_CASE = ((0, 92.5), (30, 92.5), (35, 94), (40, 95)), ((0, 93), (13, 93), (36, 95))
+BEHIND = {117: (((0, 91), (10, 91), (32, 93.5), (50, 96)),) * 2, 119: (((0, 91), (10, 91), (32, 92.5), (55, 93.5)),) * 2, 147: _CASE, 148: _CASE,
+          198: (((0, 92.3), (10, 92.5), (20, 93.2), (30, 94.2), (40, 95.5)), ((0, 92.5), (10, 92.8), (20, 94), (30, 95), (40, 96)))}
 
 
 # --- sampling
@@ -118,10 +122,20 @@ def sphere_to_strip(weight, size=(200, 100)):
     return out
 
 
+def _within(table, limit):
+    """The table up to where it reaches `limit`, half of what the lens sees"""
+    n = next((k for k, (_, deg) in enumerate(table) if deg > limit), len(table))
+    if n in (0, len(table)):
+        return table[:n]
+    (a, u), (b, v) = np.array(table[n - 1:n + 1], F)
+    return (*table[:n], *([((F(limit) - u) * ((b - a) / (v - u)) + a, limit)] if u != limit else []))
+
+
 def edge_tables(lenses, camera, maps):
     """calcPhiRadiusTableV6: per lens (angles, radii in units of the lens width, slopes)"""
     out = []
-    for i, (l, table) in enumerate(zip(lenses, EDGE[camera])):
+    for i, (l, table) in enumerate(zip(lenses, BEHIND.get(lenses[0].type, EDGE[camera]))):
+        table = _within(table, l.fov / 2)
         a = np.array([t[0] for t in table], F)
         r = np.array([np.sqrt(mask._square_radius(l, i == 0, maps[i][..., :2], deg, around, 1)) for around, deg in table], F)
         out.append((a, r, (r[1:] - r[:-1]) / (a[1:] - a[:-1])))

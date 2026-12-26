@@ -60,3 +60,14 @@ def test_colour(site):
 
 def test_colour_options():
     assert web._sliders({"exposure": -20, "tint": 0, "definition": 5}) == ["--exposure=-20", "--definition=5"]
+
+def test_view(site):
+    key = {"yaw": 10, "pitch": 0, "roll": 0, "fov": 80, "distance": 0}; ask = lambda **v: site("POST", "/api/jobs", {"clip": 0, "start": 1, "count": 9, "view": v}, **{"X-Insv": "1"})
+    assert ask(size="1080x1920", panini=False, keys=[{"frame": 3, **key}, {"frame": 9, **key}])[0] == 200
+    assert "1080x1920" in wait(site, "done")["name"]
+    for bad in ({}, {"keys": []}, {"keys": [{"frame": 100, **key}]}, {"keys": [{"frame": 1, "zoom": 1}]}, {"keys": [{"frame": 3}, {"frame": 2}]}, {"size": "9x9", "keys": [{"frame": 3}]}): assert ask(**bad)[0] == 400 or not bad
+
+def test_view_options():
+    clip = render.Clip(Path("a.insv"), {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100)
+    size, options = web._view({"panini": True, "keys": [{"frame": 15, "yaw": 5}]}, clip)
+    assert size == "1920x1080" and options == ["--view", "panini", "--keys", '[{"time": 0.5, "yaw": 5}]']

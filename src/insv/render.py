@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import alpha, color, flowstate, lens, mask, mesh, meta, optflow
+from . import accessory, alpha, color, flowstate, lens, mask, mesh, meta, optflow, view
 
 F = np.float32
 MAP = 200, 100
@@ -24,22 +24,23 @@ STITCH = "template", "optflow"
 BOTTOM = {"X5": 15., "X6": 15.}                # wider seam at the nadir, degrees
 
 
-def kernels(ten=False):
-    """The stitch program. ten: 10 bit output, which only video export has"""
-    return f"#define TEN {int(ten)}\n" + "".join((KERNELS / n).read_text() for n in ("mesa.cl", "stitch.cl"))
+def kernels(ten=False, flat=False):
+    """The stitch program. ten: 10 bit output, which only video export has. flat: for a view"""
+    return f"#define TEN {int(ten)}\n#define VIEW {int(flat)}\n#define PLAIN {'1.1f' if flat else '2.0f'}\n" \
+        + "".join((KERNELS / n).read_text() for n in ("mesa.cl", "view.cl", "stitch.cl"))
 
 
-def export_kernels(full_range, ten):
-    """The stitch program with the passes of a video export. ten: the passes before the last have 10 bits"""
+def export_kernels(full_range, ten, space="bt709"):
+    """The program with the passes of a video export. ten: the passes before the last have 10 bits. space: the clip's matrix"""
     table = lambda name, v: f"constant float {name}[] = {{{', '.join(float(x).hex() + 'f' for x in v)}}};\n"
-    return kernels(ten) + table("RGB2YUV1", color.to_yuv(full_range, ten)) + table("RGB2YUV2", color.to_yuv(full_range, False)) \
-        + table("YUV2RGB", color.back(full_range, ten)) + (KERNELS / "export.cl").read_text()
+    return kernels(ten) + table("RGB2YUV1", color.to_yuv(full_range, ten, space)) + table("RGB2YUV2", color.to_yuv(full_range, False, color.encoded(space))) \
+        + table("YUV2RGB", color.back(full_range, ten, space)) + (KERNELS / "export.cl").read_text()
 
 
 def params(size, cells, rotation, colour, box, map_size, src):
     """The kernel's `params` image, float32 (9, width)"""
     w, h = size
-    p = np.zeros((9, max(w, h, 59)), F)
+    p = np.zeros((9, max(w, h, 72)), F)
     x, y = mesh.axis(w, cells[0]), mesh.axis(h, cells[1])
     p[:4, :w], p[4:8, :h] = x.T, y.T
     p[8, :59] = np.concatenate([np.ravel(rotation), colour, box, map_size, src, mesh.slopes(x, y)])
@@ -61,7 +62,9 @@ class Clip:
     full_range: bool
     pix_fmt: str
     frames: int
+    space: tuple = ("bt709", color.BT709)          # color.space
     photo = False
+    accessory = 0          # in front of the lenses, see accessory.TYPES
 
     @property
     def ten_bit(self):
@@ -80,19 +83,21 @@ class Clip:
             raise NotImplementedError("both lenses in one video track")
         v = s[0]
         return cls(Path(path), m, meta.camera(m), (v["width"], v["height"]), v["r_frame_rate"], v.get("color_range") == "pc" or v["pix_fmt"].startswith("yuvj"),
-                   v["pix_fmt"], int(v.get("nb_frames", 0)))
+                   v["pix_fmt"], int(v.get("nb_frames", 0)), color.space(v.get("color_space"), v.get("color_primaries"), v.get("color_transfer")))
 
 
 class Template:
     """The kernel's inputs, frame by frame, for a template stitch. Without FlowState every frame has the same ones."""
 
-    def __init__(self, clip, size, stabilise=True, lock=False):
-        self.lenses = L = lens.parse(meta.offset(clip.meta))
+    def __init__(self, clip, size, stabilise=True, lock=False, look=None):
+        self.look = look if look is None or isinstance(look, view.Move) else view.still(look)
+        self.rate = Fraction(clip.rate)
+        self.lenses = L = lens.parse(accessory.convert(meta.offset(clip.meta), clip.camera, clip.accessory, clip.meta.get("offset_state", 0)))
         sw, sh = clip.size
         self.src, self.size = clip.size, size
         self.cells = (200, 100) if max(2 * sw, sh) > 5759 else (100, 50)
         self.box = [int(2 * sw / size[0]), int(sh / size[1])]
-        self.colour = color.matrix(clip.full_range, clip.ten_bit)
+        self.colour = color.matrix(clip.full_range, clip.ten_bit, clip.space[0])
         self.bottom = BOTTOM.get(clip.camera, 0.)
         self.uv = [lens.lens_map(l, i == 0, MAP, clip.size) for i, l in enumerate(L)]
         self.masks = mask.masks(L, clip.camera, self.uv)          # made once, from the unstabilised maps
@@ -102,14 +107,20 @@ class Template:
         """(lens maps, view matrix)"""
         return self.stabiliser.frame(n) if self.stabiliser else (self.uv, np.eye(4))
 
-    def tables(self, uv, rotation):
+    def tables(self, uv, rotation, n=0):
         """(params, maps)"""
         table = flowstate.merge(*uv) if self.stabiliser else lens.merge(*uv, self.src[0])
         weight = alpha.weights(self.lenses, uv, self.masks, MAP, bottom=self.bottom)
-        return params(self.size, self.cells, rotation, self.colour, self.box, MAP, self.src), maps(table, weight)
+        if not self.look:
+            return params(self.size, self.cells, rotation, self.colour, self.box, MAP, self.src), maps(table, weight)
+        look = self.look.at(float(n / self.rate))
+        p = np.zeros((9, 72), F)
+        p[8, :39] = np.concatenate([np.ravel(rotation), self.colour, [view.box(look, self.size, self.src[1], self.lenses[0].fov)] * 2, MAP, self.src])
+        p[8, 59:] = view.numbers(look, self.size)
+        return p, maps(table, weight)
 
     def frame(self, n):
-        return self.tables(*self.geometry(n))
+        return self.tables(*self.geometry(n), n)
 
 
 _worker = None
@@ -132,8 +143,8 @@ def _geometry(n):
     return _worker.geometry(n)
 
 
-def _finish(uv, rotation):
-    return _bytes(_worker.tables(uv, rotation))
+def _finish(uv, rotation, n):
+    return _bytes(_worker.tables(uv, rotation, n))
 
 
 class _Pipe(threading.Thread):
@@ -196,9 +207,9 @@ def _optflow(pool, clip, start, count, workers):
     geometry = _ahead((pool.submit(_geometry, n) for n in range(start, start + count)), 2 * workers)
 
     def jobs():
-        for (uv, rotation), luma in zip(geometry, _lumas(clip, start, count)):
+        for n, (uv, rotation), luma in zip(itertools.count(start), geometry, _lumas(clip, start, count)):
             moved = seam.frame([m[..., :2] for m in uv], luma)
-            yield pool.submit(_finish, [np.dstack([a, m[..., 2]]) for a, m in zip(moved, uv)], rotation)
+            yield pool.submit(_finish, [np.dstack([a, m[..., 2]]) for a, m in zip(moved, uv)], rotation, n)
     return _ahead(jobs(), workers)
 
 
@@ -211,42 +222,44 @@ def _raw(path, shape):
     return ["-f", "rawvideo", "-pix_fmt", "grayf32le", "-s", f"{shape[1]}x{shape[0]}", "-r", "25", "-i", str(path)]
 
 
-def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", passes=(), lock=False):
+def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", passes=(), lock=False, look=None):
     """Render `count` frames from frame `start` to `out`, an ffmpeg output such as frames/%05d.png
     lock: direction lock, which includes FlowState
     stitch: template or optflow. The flow carries over between frames and starts afresh at `start`, as in the SDK.
-    passes: what the picture goes through after the stitch, in order; see `_chain`"""
+    passes: what the picture goes through after the stitch, in order; see `_chain`
+    look: a flat view in place of the panorama, a view.View or a view.Move; the size can then have any shape"""
     if clip.photo:
-        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch, passes)     # the SDK has no direction lock for photos
-    _run(clip, size, out, start, count, options, stabilise, workers, stitch, False, passes, lock=lock)
+        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch, passes, look)     # the SDK has no direction lock for photos
+    _run(clip, size, out, start, count, options, stabilise, workers, stitch, False, passes, lock=lock, look=look)
 
 
-def video(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", audio=True, progress=None, passes=(), lock=False):
+def video(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", audio=True, progress=None, passes=(), lock=False, look=None):
     """Render `count` frames from frame `start` to a video. The encoder gets the pictures the SDK's encoder would get;
     `options` are ffmpeg's for the encoder. The sound is copied. progress(n) is called with the number of frames under way."""
     if clip.photo:
         raise ValueError("a photo makes no video")
-    space = [f"-{o}" for o in ("color_primaries", "color_trc", "colorspace")]
-    tags = ["-color_range", "pc" if clip.full_range else "tv", *itertools.chain(*((o, "bt709") for o in space))]
+    tags = ["-color_range", "pc" if clip.full_range else "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", color.tag(clip.space[0])]
     sound = ["-map", "0:a:0?", "-c:a", "copy"] if audio else []
-    _run(clip, size, out, start, count, [*sound, *tags, *options], stabilise, workers, stitch, True, passes, progress, lock)
+    _run(clip, size, out, start, count, [*sound, *tags, *options], stabilise, workers, stitch, True, passes, progress, lock, look)
 
 
-def _export_graph(d, size, ten):
-    """From [formats] and the picture [passed] on the GPU to [out], yuv420p"""
+def _export_graph(d, size, ten, passes=()):
+    """From [formats] and the picture [passed] on the GPU to [out], yuv420p. passes: on the picture that comes back from the first YUV"""
     w, h = size
     cl = lambda k, h: f"program_opencl=source={d}/export.cl:kernel={k}:inputs=2:size={w}x{h}"
     return [f"[formats]split=3[f0][f1][f2];[f0]format={'gray16le' if ten else 'gray'},hwupload[g0];[f1]format=rgba,hwupload[g1];[f2]format=gray,hwupload[g2]",
-            f"[g0][passed]{cl('pack1', h * 3 // 2)}[y0];[g1][y0]{cl('unpack', h)}[r1];[g2][r1]{cl('pack2', h * 3 // 2)},hwdownload,format=gray,split=3[p0][p1][p2]",
+            f"[g0][passed]{cl('pack1', h * 3 // 2)}[y0];[g1][y0]{cl('unpack', h)}[r1];[g2][r2]{cl('pack2', h * 3 // 2)},hwdownload,format=gray,split=3[p0][p1][p2]",
+            *_chain(d, passes, "r1", "r2"),
             f"[p0]crop={w}:{h}:0:0[py];[p1]crop={w // 2}:{h // 2}:0:{h}[pu];[p2]crop={w // 2}:{h // 2}:{w // 2}:{h}[pv];[py][pu][pv]mergeplanes=0x001020:yuv420p[yuv]"]
 
 
-def _chain(d, passes):
-    """The passes after the stitch, from [rgb] to [passed], all on the GPU. A pass is (source, steps): an OpenCL program and its
+def _chain(d, passes, picture="rgb", end="passed"):
+    """Passes after the stitch, from [rgb] to [passed], all on the GPU. A pass is (source, steps): an OpenCL program and its
     kernels in order, each as (kernel, inputs, output, size). Inputs and outputs are names of pictures: `in` is what the pass
     gets, `out` what it must give, any other is its own. Every picture has the format of the stitched one (rgba, 8 or 16 bit)."""
-    g, picture = [], "rgb"
-    for n, (source, steps) in enumerate(passes):
+    g, first = [], picture
+    for i, (source, steps) in enumerate(passes):
+        n = f"{first}{i}"
         (d / f"pass{n}.cl").write_text(source)
         label = {"in": picture, "out": f"p{n}out"}
         uses = collections.Counter(i for _, inputs, _, _ in steps for i in inputs)
@@ -260,28 +273,31 @@ def _chain(d, passes):
                 taken += f"[p{n}{i}_{uses[i]}]"
             g.append(f"{taken}program_opencl=source={d}/pass{n}.cl:kernel={kernel}:inputs={len(inputs)}:size={w}x{h}[{label[output]}]")
         picture = label["out"]
-    return [*g, f"[{picture}]null[passed]"]
+    return [*g, f"[{picture}]null[{end}]"]
 
 
-def _run(clip, size, out, start, count, options, stabilise, workers, stitch, export, passes=(), progress=None, lock=False):
+def _run(clip, size, out, start, count, options, stabilise, workers, stitch, export, passes=(), progress=None, lock=False, look=None):
     if stitch not in STITCH:
         raise ValueError(f"stitch must be one of {', '.join(STITCH)}")
-    moving = stabilise or lock or stitch == "optflow"
+    convert = color.passes(clip.space[1])
+    passes = [*convert, *passes]
+    moving = stabilise or lock or stitch == "optflow" or isinstance(look, view.Move) and len(look.keys) > 1
     w, h = size
     left = clip.frames - start
     count = left if count is None else min(count, left)
     if count < 1:
         raise ValueError(f"the clip has {clip.frames} frames")
-    _start(clip, size, stabilise, lock)                                  # workers are forked from here and share it
+    _start(clip, size, stabilise, lock, look)                                  # workers are forked from here and share it
     first = _worker.frame(start)                                  # for the shapes, and all there is when nothing moves
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
     with tempfile.TemporaryDirectory(prefix="insv-") as d:
         d = Path(d)
-        ten = export and clip.ten_bit and not passes               # with a pass the picture has 10 bits only in a 10 bit export
-        (d / "stitch.cl").write_text(kernels(ten))
+        deep = export and clip.ten_bit and len(passes) == len(convert)       # the sliders' pictures have 8 bits
+        ten = deep and not convert                                 # the converter gets 8 bits and gives 10
+        (d / "stitch.cl").write_text(kernels(ten, look is not None))
         if export:
-            (d / "export.cl").write_text(export_kernels(clip.full_range, clip.ten_bit))
-        rgba = "rgba64le" if ten else "rgba"
+            (d / "export.cl").write_text(export_kernels(clip.full_range, clip.ten_bit, clip.space[0]))
+        rgba = "rgba64le" if deep else "rgba"
         pipes = d / "params", d / "maps"
         if moving:
             for p in pipes:
@@ -301,13 +317,13 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, exp
             g += [f"[{name}{p}a]format={gray},hwupload[{name}{p}]" for p in "yuv"]
         g += [f"[1:v]{clock},hwupload[params]", f"[2:v]{clock},hwupload[maps]"]
         g.append(f"[main][params][maps][ly][lu][lv][ry][ru][rv]program_opencl=source={d}/stitch.cl:kernel=stitch:inputs=9:size={w}x{h}[rgb]")
-        g += _chain(d, [p(size, ten) for p in passes])
+        g += _chain(d, [p(size, deep) for p in passes])
         if not export:
             g.append("[passed]hwdownload,format=rgba[out]")
         else:
-            g += _export_graph(d, size, clip.ten_bit)
+            g += _export_graph(d, size, clip.ten_bit, [p(size, False) for p in convert])      # the SDK converts twice
             rate = Fraction(clip.rate)
-            g.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace=bt709[out]")
+            g.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])}[out]")
             options = [*options, "-t", f"{float(count / rate):.6f}"]
         cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path),
                *_raw(pipes[0], first[0].shape), *_raw(pipes[1], first[1].shape),

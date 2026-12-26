@@ -2,12 +2,13 @@
 import json
 from pathlib import Path
 import cv2, numpy as np, pytest
-from insv import flowstate, jpeg, meta, render
+from insv import adjust, flowstate, jpeg, meta, render
 from insv.refine import refine
 from clstep import Cap
 O = Path(__file__).resolve().parent.parent / ".oracle/geometry_photo"
 C = Path.home() / "Pictures/Insta360/Madeira"
 photo = lambda n: next((C / "DCIM/Camera01").glob(f"*_{n[:3]}.insp"))
+SLIDERS = {"005_opt_adj": {"contrast": 40, "definition": 30, "exposure": 20, "warmth": -30}, "050_tmpl_adj": {"shadows": 60, "saturation": -40, "tint": 25}}
 pytestmark = pytest.mark.skipif(not O.exists() or not C.exists(), reason="no photo captures")
 
 def test_steps():
@@ -27,7 +28,7 @@ def test_refinement():
 @pytest.mark.parametrize("d", sorted(p.name for p in (O / "out").glob("*") if list(p.glob("out.*"))))
 def test_pictures(d, tmp_path):
     f = next((O / "out" / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
-    render.Clip.open(photo(d)).save(b.shape[1::-1], out, "_off" not in d, "optflow" if "_opt" in d else "template")
+    render.Clip.open(photo(d)).save(b.shape[1::-1], out, "_off" not in d, "optflow" if "_opt" in d else "template", adjust.passes(SLIDERS.get(d, {})))
     assert (cv2.imread(str(out)) != b).any(-1).sum() == 0
     if f.suffix == ".jpg": assert out.read_bytes() == f.read_bytes()
 

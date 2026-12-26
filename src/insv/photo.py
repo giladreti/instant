@@ -23,7 +23,9 @@ class Photo:
     full_range = True
     ten_bit = False
     frames = 1
+    space = "bt709", 3          # not used: the picture is RGB already
     photo = True
+    accessory = 0
 
     @classmethod
     def open(cls, path):
@@ -34,9 +36,9 @@ class Photo:
             raise ValueError(f"{Path(path).name} is not a photo from an Insta360 camera: {e}") from None
         return cls(Path(path), m, meta.camera(m), (w // 2, h))
 
-    def tables(self, size, picture, stabilise=True, stitch="optflow"):
+    def tables(self, size, picture, stabilise=True, stitch="optflow", look=None):
         """(params, maps) of the kernel"""
-        t = render.Template(self, size, stabilise)
+        t = render.Template(self, size, stabilise, look=look)
         uv, rotation = t.geometry(0)
         if stitch == "optflow":
             gray = cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY)
@@ -47,14 +49,14 @@ class Photo:
         p[8, 16:33], p[8, 37] = 0, 2 * self.size[0]                        # no colour matrix; the size is that of the whole picture
         return p, maps
 
-    def stitch(self, size, stabilise=True, stitch="optflow", passes=()):
-        """The stitched picture, uint8 (h, w, 3), RGB. passes: as in render.frames"""
+    def stitch(self, size, stabilise=True, stitch="optflow", passes=(), look=None):
+        """The stitched picture, uint8 (h, w, 3), RGB. passes, look: as in render.frames"""
         picture = jpeg.decode(self.path.read_bytes())
-        tables = self.tables(size, picture, stabilise, stitch)
+        tables = self.tables(size, picture, stabilise, stitch, look)
         (w, h), (sh, sw) = size, picture.shape[:2]
         with tempfile.TemporaryDirectory(prefix="insv-") as d:
             d = Path(d)
-            (d / "photo.cl").write_text(render.kernels() + (render.KERNELS / "photo.cl").read_text())
+            (d / "photo.cl").write_text(render.kernels(flat=look is not None) + (render.KERNELS / "photo.cl").read_text())
             for name, a in zip(("params", "maps"), tables):
                 a.astype("<f4").tofile(d / name)
             g = [f"[0:v]format=rgba,hwupload[p];[1:v]hwupload[a];[2:v]hwupload[b];[p][a][b]program_opencl=source={d}/photo.cl:kernel=photo:inputs=3:size={w}x{h}[rgb]",

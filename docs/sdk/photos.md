@@ -47,7 +47,7 @@ rebuilt: `insv` takes one photo at a time.
 ## What was compared
 
 With the SDK's output, 0 differing pixels (`tests/test_photo.py`): ten photos at 1024x512, template and optical flow, FlowState on;
-two photos without it; one at 2048x1024 (template) and 5888x2944 (template and optical flow). A JPEG from `insv` is the SDK's, byte for byte. The decoded JPEG (17.3 million
+two photos without it; one at 2048x1024 (template) and 5888x2944 (template and optical flow); two with [colour sliders](colour-sliders.md), four sliders with optical flow and three with the template. A JPEG from `insv` is the SDK's, byte for byte. The decoded JPEG (17.3 million
 pixels), the lens maps, the seam weights and the view matrix of photo 003 are equal bit for bit, and so are 12 calls of the refinement.
 
 Of the 63 `.insp` files, 38 in `DCIM/Camera01` are photos. The 25 in `MISC` are 459360 byte thumbnails that are not JPEG files;

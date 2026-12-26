@@ -3,19 +3,26 @@
 constant sampler_t LIN = CLK_NORMALIZED_COORDS_TRUE | CLK_ADDRESS_CLAMP_TO_EDGE | CLK_FILTER_LINEAR;
 constant sampler_t PIX = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_CLAMP_TO_EDGE | CLK_FILTER_NEAREST;
 
-/* Direction of an output pixel in the lens maps: equirect -> sphere -> rotated -> equirect. */
-float2 map_plane_uv(float2 uv, const float *m) {
-  float th = 6.283185482025146484375f * uv.x, ph = PI_F * (1.0f - uv.y);
-  float sp = native_sin(ph), cp = native_cos(ph);
-  float px = -sp * native_sin(th), pz = sp * native_cos(th);
+/* Where a direction of the picture's sphere is in the lens maps: rotated -> equirect. */
+float2 sphere_uv(float px, float cp, float pz, const float *m) {
   float x = fma(m[8], pz, fma(m[0], px, fma(m[4], cp, m[12])));
   float y = fma(m[9], pz, fma(m[1], px, fma(m[5], cp, m[13])));
   float z = fma(m[10], pz, fma(m[2], px, fma(m[6], cp, m[14])));
   float n = native_rsqrt(fma(x, x, fma(y, y, z * z)));
   x *= n; y *= n; z *= n;
+#if VIEW                                      /* the viewer has no arcs in its shader, so not the rough ones of the panorama's */
+  float phi = acos(clamp(y, -1.0f, 1.0f)), t = atan2(-x, z);
+#else
   float phi = gl_acos(y), t = gl_atan2(-x, z);
+#endif
   if (0.0f >= t) t += 6.283185482025146484375f;
   return clamp((float2)(0.15915493667125701904296875f * t, phi * 0.3183098733425140380859375f), 0.0f, 1.0f);
+}
+/* The same for a pixel of the panorama. */
+float2 map_plane_uv(float2 uv, const float *m) {
+  float th = 6.283185482025146484375f * uv.x, ph = PI_F * (1.0f - uv.y);
+  float sp = native_sin(ph), cp = native_cos(ph);
+  return sphere_uv(-sp * native_sin(th), cp, sp * native_cos(th), m);
 }
 
 /* tex2DBiLinear: bilinear between texel centres; x wraps, y is held at the edge. Four texels and the weights. */
@@ -48,9 +55,9 @@ float lerp1(read_only image2d_t m, Tap t, int2 at) {
 }
 
 /* boxSampling: the mean over a box of source pixels, taken two pixels at a time with the
- * hardware's bilinear filter. */
+ * hardware's bilinear filter. PLAIN: the largest box that is one sample. */
 float box(read_only image2d_t im, float2 c, float2 size, float2 bs) {
-  if (fmax(bs.x, bs.y) <= 2.0f) return read_imagef(im, LIN, c).x;
+  if (fmax(bs.x, bs.y) <= PLAIN) return read_imagef(im, LIN, c).x;
   float2 h = bs * 0.5f, a = fma(c, size, -h), b = fma(c, size, h);
   float2 texel = (float2)(native_recip(size.x), native_recip(size.y));
   int xe = (int)ceil(b.x), ye = (int)ceil(b.y);
@@ -95,10 +102,24 @@ float2 mesh_uv(int2 p, read_only image2d_t params) {
   return (float2)(fma((x.w - x.z) * sx, x.x - x.y, x.y), fma(y.z * sy, y.y - y.x, y.x));
 }
 
-float3 stitch_pixel(float2 o, int2 msz, float2 src, float2 bs, const float *rot, const float *cm, read_only image2d_t maps,
+/* The numbers of `params` and where the pixel is in the lens maps; false where a view shows nothing. */
+bool place(int2 p, read_only image2d_t params, float *n, float2 *uv) {
+  for (int i = 0; i < 39; i++) n[i] = read_imagef(params, PIX, (int2)(i, 8)).x;
+#if VIEW
+  float v[13];
+  float3 ray;
+  for (int i = 0; i < 13; i++) v[i] = read_imagef(params, PIX, (int2)(59 + i, 8)).x;
+  if (!view_ray(p, v, &ray)) return false;
+  *uv = sphere_uv(ray.x, ray.y, ray.z, n);
+#else
+  *uv = map_plane_uv(mesh_uv(p, params), n);
+#endif
+  return true;
+}
+
+float3 stitch_pixel(float2 uv, int2 msz, float2 src, float2 bs, const float *cm, read_only image2d_t maps,
                     read_only image2d_t ly, read_only image2d_t lu, read_only image2d_t lv,
                     read_only image2d_t ry, read_only image2d_t ru, read_only image2d_t rv) {
-  float2 uv = map_plane_uv(o, rot);
   uv.y = fma(uv.y, (float)msz.y - 1.0f, 0.5f) * native_recip((float)msz.y);
   uv.x = fma(0.5f, native_recip((float)msz.x), uv.x);
   Tap t = tap(uv, msz);
@@ -117,15 +138,16 @@ float3 stitch_pixel(float2 o, int2 msz, float2 src, float2 bs, const float *rot,
  *   main    only gives the output its format (rgba)
  *   params  float: rows 0-3 the mesh table of x, 4-7 that of y, row 8 the numbers: rotation (16), colour matrix (16),
  *           chroma offset, box width and height, map width and height, source width and height, then mesh.slopes
+ *           and for a view (VIEW) the numbers of view_ray
  *   maps    float: five planes one below the other: the lens map's left u, v and right u, v, the left lens's weight */
 kernel void stitch(write_only image2d_t dst, unsigned int frame, read_only image2d_t main, read_only image2d_t params, read_only image2d_t maps,
                    read_only image2d_t ly, read_only image2d_t lu, read_only image2d_t lv,
                    read_only image2d_t ry, read_only image2d_t ru, read_only image2d_t rv) {
   int2 p = (int2)(get_global_id(0), get_global_id(1));
   float n[39];
-  for (int i = 0; i < 39; i++) n[i] = read_imagef(params, PIX, (int2)(i, 8)).x;
-  float2 o = mesh_uv(p, params);
-  float3 v = stitch_pixel(o, convert_int2(vload2(0, n + 35)), vload2(0, n + 37), vload2(0, n + 33), n, n + 16, maps, ly, lu, lv, ry, ru, rv);
+  float2 uv;
+  float3 v = (float3)(0.0f);
+  if (place(p, params, n, &uv)) v = stitch_pixel(uv, convert_int2(vload2(0, n + 35)), vload2(0, n + 37), vload2(0, n + 33), n + 16, maps, ly, lu, lv, ry, ru, rv);
   /* the first row of the SDK's framebuffer is the bottom row of its image */
   int2 at = (int2)(p.x, get_global_size(1) - 1 - p.y);
 #if TEN                                        /* for video export: 10 bits, in the high bits of 16 */

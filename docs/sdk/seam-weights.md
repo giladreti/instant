@@ -4,9 +4,14 @@ Part of [what the SDK does](README.md); step numbers are those of the overview.
 
 ## 5. Seam weights
 
-The seam plane comes from the offset string: both lens rotations are inverted, the mean optical axis check passes when the
-axes are within 0.8 degrees of opposite, and the first lens's own image axes then define the frame (float32 matrices,
-closed form 3x3 inverse in double). Lenses further out of line take another path, not implemented yet.
+The seam plane comes from the offset string (`getRotationFromIMUToBody`, 0x5af3240): both lens rotations are inverted (float32 matrices, closed form 3x3
+inverse in double). `needCalcRotationFromIMUToBody` (0x5af30f0) lists the lens types this is done for; for others the seam stays level.
+
+- Optical axes a, b within 0.8 degrees of opposite (1 - |a.b| < 0.0001): the first lens's own image axes define the frame, z = -M e_y, y = -M e_x.
+- Further out of line: with n = (a x b) x (a + b), all normalised, z = n x (n x e_z), turned to point up, y = n x z, turned to point along +y.
+- Both: x = y x z, and the frame's inverse is the rotation.
+
+The second path was checked with copies of an X4 and an X5 clip whose offset string has one angle changed by 1.8 and 1.7 degrees.
 
 All float32, using glibc's `sinf/cosf/acosf/atan2f`; the division by pi is done in double. The weight falls linearly
 from 1 to 0 across a band around the great circle between the lenses. The band's half width depends on z: on X6 it is

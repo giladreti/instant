@@ -16,8 +16,13 @@ With the SDK run on the same computer (Intel GPU, software decoding), 1024x512 p
 
 Another GPU may round differently, both here and in the SDK.
 
-Not there yet: the dynamic and AI stitch, stitch fusion, denoise, deflicker, defringe, colour plus,
-10 bit export, lens guards and cases, and colour spaces other than BT.709.
+- photos (`.insp`): every pixel equal, and the JPEG files byte for byte;
+- direction lock, lens guards and dive cases, and clips with other colour spaces: every pixel equal.
+
+Flat views use the projections of the SDK's viewer. That viewer cannot be run on its own, so there is no picture to compare with;
+[flat views](docs/sdk/flat-views.md) says what was checked.
+
+Not there yet: the dynamic and AI stitch, stitch fusion, denoise, deflicker, defringe, colour plus and 10 bit export.
 
 ## Install
 
@@ -35,11 +40,24 @@ uv run insv video clip.insv out.mp4                          # 5760x2880, optica
 uv run insv video clip.insv out.mp4 --size 3840x1920 --codec libx265 --crf 20
 uv run insv frames clip.insv folder --start 100 --count 5     # folder/100.png ...
 uv run insv photo picture.insp out.jpg                        # quality 100, as the SDK writes it
+uv run insv video clip.insv flat.mp4 --view fisheye --yaw 90   # an ordinary 1920x1080 video
 uv run insv web ~/Videos --out ~/Videos/exports               # http://127.0.0.1:8360/
 ```
 
 The SDK's colour sliders are `--exposure`, `--highlights`, `--shadows`, `--contrast`, `--brightness`, `--blackpoint`, `--saturation`, `--vibrance`,
-`--warmth`, `--tint` (-100 to 100) and `--definition` (0 to 100, local contrast), for `frames` and `video` and on the web page.
+`--warmth`, `--tint` (-100 to 100) and `--definition` (0 to 100, local contrast), for `frames`, `video` and `photo` and on the web page.
+
+`--view perspective|fisheye|small-world|magic-ball|panini` makes an ordinary picture out of the sphere, of any `--size`. `--yaw`, `--pitch`, `--roll`, `--fov` (from top to bottom)
+and `--distance` (how far the camera is behind the centre) change it. `--keys moves.json` moves it, easing from each keyframe to the next; what a key leaves out stays as before:
+
+```json
+[{"time": 0, "yaw": 0}, {"time": 4, "yaw": 90, "fov": 60}]
+```
+
+The times are seconds of the clip. On the web page, set the view with the mouse and the sliders, put keyframes on the timeline and export "The view on the screen".
+
+`--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
+`auto` takes what an X4 noted in the clip. Without the option nothing is assumed, as in the SDK.
 
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.

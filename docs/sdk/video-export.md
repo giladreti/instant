@@ -13,7 +13,7 @@ The SDK does not encode the stitched picture directly. For every frame it draws
 3. that YUV picture back to an 8 bit RGB target, with the chroma interpolated;
 4. luma and chroma again, now 8 bit. The encoder gets these as yuv420p.
 
-Colours are BT.709; the range (full or limited) is the clip's. The 10 bit target rounds as `rt_unorm10` in `kernels/mesa.cl` says.
+Colours are BT.709, but see [other colour spaces](colour-spaces.md); the range (full or limited) is the clip's. The 10 bit target rounds as `rt_unorm10` in `kernels/mesa.cl` says.
 
 Differences we keep: in the one export looked at (X6), the SDK writes the last frame twice, 325 frames from 324; we write each
 frame once. It encodes the sound anew, we copy it.

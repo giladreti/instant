@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import adjust, meta, render, web
+from . import accessory, adjust, meta, render, view, web
 
 
 def size(text):
@@ -13,9 +13,18 @@ def size(text):
         w, h = (int(v) for v in text.lower().split("x"))
     except ValueError:
         raise argparse.ArgumentTypeError(f"a size is WIDTHxHEIGHT, not {text!r}") from None
-    if w != 2 * h or w % 2 or w > 16384:
-        raise argparse.ArgumentTypeError("the width must be twice the height, at most 16384")
+    if min(w, h) < 16 or w % 2 or h % 2 or max(w, h) > 16384:
+        raise argparse.ArgumentTypeError("width and height must be even, from 16 to 16384")
     return w, h
+
+
+def picture(a):
+    """(size, view or None)"""
+    look = view.chosen(a)
+    w, h = a.size or ((1920, 1080) if look else (5760, 2880))
+    if not look and w != 2 * h:
+        raise ValueError("the width of the whole sphere must be twice the height")
+    return (w, h), look
 
 
 def info(a):
@@ -28,24 +37,34 @@ def info(a):
     print(f"lens offset {meta.offset(c.meta)}")
 
 
+def opened(path, a):
+    """The clip or photo with what was in front of its lenses"""
+    c = render.Clip.open(path)
+    if a.accessory:
+        c.accessory = accessory.number(a.accessory, c.camera, c.meta.get("offset_state", 0))
+    return c
+
+
 def frames(a):
-    a.out.mkdir(parents=True, exist_ok=True)
-    c = render.Clip.open(a.clip)
+    c = opened(a.clip, a)
     if c.frames and a.start >= c.frames:
         raise ValueError(f"the clip has {c.frames} frames")
-    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, lock=a.lock, passes=passes(a))
+    size, look = picture(a)
+    a.out.mkdir(parents=True, exist_ok=True)
+    render.frames(c, size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, lock=a.lock, passes=passes(a), look=look)
 
 
 def photo(a):
-    c = render.Clip.open(a.photo)
+    c = opened(a.photo, a)
     if not c.photo:
         raise ValueError("not a photo; use insv frames")
+    size, look = picture(a)
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    c.save(a.size, a.out, a.flowstate, a.stitch, passes(a))
+    c.save(size, a.out, a.flowstate, a.stitch, passes(a), look)
 
 
 def video(a):
-    c = render.Clip.open(a.clip)
+    c = opened(a.clip, a)
     count = c.frames - a.start if a.count is None else min(a.count, c.frames - a.start)
     if count < 1:
         raise ValueError(f"the clip has {c.frames} frames")
@@ -58,7 +77,8 @@ def video(a):
     options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(a.crf)]), "-preset", a.preset]
     if a.codec == "libx265":
         options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
-    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress, passes=passes(a), lock=a.lock)
+    size, look = picture(a)
+    render.video(c, size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress, passes=passes(a), lock=a.lock, look=look)
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
@@ -75,12 +95,14 @@ def clip_options(q):
 
 
 def stitch_options(q):
-    q.add_argument("--size", type=size, default=(5760, 2880), help="default 5760x2880")
+    q.add_argument("--size", type=size, help="default 5760x2880")
     q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; it builds on the frames since --start. template is faster")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
+    q.add_argument("--accessory", choices=("auto", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. auto: as the clip says, X4 only")
     g = q.add_argument_group("colour", "0, the default, changes nothing")
     for k in adjust.SLIDERS:
         g.add_argument(f"--{k}", type=int, default=0, metavar="N", help="0 to 100, local contrast" if k == "definition" else "-100 to 100")
+    view.options(q)
 
 
 def main(argv=None):

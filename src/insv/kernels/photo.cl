@@ -1,6 +1,6 @@
 /* The stitch of a photo: both lenses side by side in one RGB picture (DynamicStitchDoubleFisheyeStitchProgram). Follows stitch.cl. */
 float3 box3(read_only image2d_t im, float2 c, float2 size, float2 bs) {
-  if (fmax(bs.x, bs.y) <= 2.0f) return read_imagef(im, LIN, c).xyz;
+  if (fmax(bs.x, bs.y) <= PLAIN) return read_imagef(im, LIN, c).xyz;
   float2 h = bs * 0.5f, a = fma(c, size, -h), b = fma(c, size, h);
   float2 texel = (float2)(native_recip(size.x), native_recip(size.y));
   int xe = (int)ceil(b.x), ye = (int)ceil(b.y);
@@ -28,10 +28,14 @@ float3 plain(float3 c) { return clamp((c + (float3)(1.0000000116860974e-07f, 0.0
 kernel void photo(write_only image2d_t dst, unsigned int frame, read_only image2d_t src, read_only image2d_t params, read_only image2d_t maps) {
   int2 p = (int2)(get_global_id(0), get_global_id(1));
   float n[39];
-  for (int i = 0; i < 39; i++) n[i] = read_imagef(params, PIX, (int2)(i, 8)).x;
+  float2 uv;
+  int2 at = (int2)(p.x, get_global_size(1) - 1 - p.y);
+  if (!place(p, params, n, &uv)) {
+    write_imagef(dst, at, (float4)(0.0f, 0.0f, 0.0f, 1.0f));
+    return;
+  }
   int2 msz = convert_int2(vload2(0, n + 35));
   float2 size = vload2(0, n + 37), bs = vload2(0, n + 33);
-  float2 uv = map_plane_uv(mesh_uv(p, params), n);
   uv.y = fma(uv.y, (float)msz.y - 1.0f, 0.5f) * native_recip((float)msz.y);
   uv.x = fma(0.5f, native_recip((float)msz.x), uv.x);
   Tap t = tap(uv, msz);
@@ -40,5 +44,5 @@ kernel void photo(write_only image2d_t dst, unsigned int frame, read_only image2
   float3 a = plain(box3(src, f.xy, size, bs)), b = plain(box3(src, f.zw, size, bs));
   if (fmax(la, ra) > 0.0f) alpha = la * native_recip(la + ra);
   float3 v = fma((float3)(alpha), a - b, b);
-  write_imagef(dst, (int2)(p.x, get_global_size(1) - 1 - p.y), (float4)(rt_unorm8(v) / 255.0f, 1.0f));
+  write_imagef(dst, at, (float4)(rt_unorm8(v) / 255.0f, 1.0f));
 }

@@ -1,0 +1,69 @@
+# Lens guards, dive cases and filters (`-camera_accessory_type`)
+
+A piece of glass in front of the lens changes how it maps. The SDK takes that into account by rewriting the clip's lens
+offset string before anything else reads it; every later step then sees another lens type with other numbers.
+Ours: `accessory`, `lens.fov`, tables in `mask`, `optflow` and `radial`.
+
+## Which types do something
+
+`ins::CameraAccessoryType` (header `ins_common.h`). `MediaSDKTest` uses 0 unless told otherwise, so what the clip says about an accessory is
+**not** used by default. Types that are not in this table leave the camera's offset as it is; 1 to 8 are for older cameras.
+
+| Type | Meaning | X4 | X4 Air (its two lenses) | X5 | X6 | `--accessory` |
+|------|---------|----|--------|----|----|---|
+| 9 | invisible dive case, in air | 87 | 149 / 150 | 118 | 199 | `dive-case-air` |
+| 10 | the same, in water | 86 | 147 / 148 | 117 | 198 | `dive-case-water` |
+| 11 | lens guard A | 107 | 140 / 141 | 115 | 197 | `lens-guard-a` |
+| 12 | lens guard S | 106 | 140 / 141 | 115 | 197 | `lens-guard-s` |
+| 13 | lens guard AS | 108 | – | – | – | `lens-guard-as` |
+| 14, 15, 16 | ND filters | 115 | 115 | 115 | 115 | `nd-filter` (X5) |
+| 19, 20 | X4 Air's dive case, air and water | – | as 9 and 10 | – | – | |
+| 21 | X4 Air's ND filter | – | 196 | – | – | `nd-filter` (X4 Air) |
+
+The numbers are lens types (`ins::Lens::LENSTYPE`); the bare lenses are 71 (X4), 131 and 142 (X4 Air), 113 (X5) and 193 (X6).
+With an ND type on the wrong camera the SDK warns and still uses 115, X5's lens; `insv` refuses. When the clip's `offset_state`
+(field 68) is 10 or 11 both dive case types become 120 and 119, not on X6. Our X5 clip has a 10, and its pictures are exact only with that rule.
+
+## The new offset
+
+`RenderModelCreator::ProtectionCaseOffset` (0x4fd6640) picks the lens type, `OffsetConvert::convertOffset` (0x5912f70) makes the string. Version 6 strings,
+which all four cameras' clips have, change like this for each lens; centre, angles, translation, tangential terms and size stay:
+
+1. Distance of the projection centre, focal length in mm and distortion of the new lens: from a table for types 106 to 108, 115, 140, 196 to 198
+   (`Lens::getV6distort`, 0x592a780); for the others by least squares (`getV6DistortAndFocalFromLens`, 0x590fb80): the image height, a polynomial of
+   the angle, is sampled every tenth of a degree to half the field of view and fitted with r, r^3, r^5, r^7 and r^9 of the unified sphere model.
+2. Pixels per mm of the sensor: the clip's own lens on the same angles, weighted least squares through the origin
+   (`getPhysical2PixelScale`, 0x58fc1d0). For 197 and 198 only the height at 90 degrees counts (0x58fbe00).
+3. The new focal length is the product, for both axes; divided by 1.002 for types 106 to 108.
+
+Types 193 and 199 have a polynomial of degree 6 here, while the masks use one of degree 4.
+The older strings (version 3) are converted too, but nothing reads them when there is one of version 6, so they are not rebuilt.
+
+## What else depends on the lens type
+
+- Field of view for the masks (`setOffset`, table at 0x479F7E0). It is not the same table as the projection's (0x49704E0).
+- [Fisheye masks](seam-weights.md): the edge tables per angle, and the angle where the mask ends: 2 degrees inside half the field of view, but 96 degrees for
+  106, 107, 140, 141 and 196, and 94 for 198 and 199. Types 86 and 87 go through the code for X3 (0x5b14790), which leaves the picture's border in the mask.
+- [Seam rotation](seam-weights.md): `needCalcRotationFromIMUToBody` (0x5af30f0) is a list of lens types. 108 and 197 are not in it, so there the seam
+  does not follow the lenses' tilt.
+- [Optical flow](optical-flow.md): edge tables for 117, 119, 147, 148 and 198, cut off where they reach half the field of view.
+
+FlowState, the draw call and the colour matrix know nothing of accessories.
+
+## `-1`: found by the SDK itself
+
+With type -1 `RenderModelCreator::DetectedAccessoryType` (0x4fdcfb0) chooses. Read, not rebuilt: the last step is a classifier.
+
+1. A lens type in the clip's offset that already belongs to an accessory gives 1, 7 or 8.
+2. `GetMetaAccessoryType` (0x4ffe760): the clip's `offset_state` (field 68): 1 and 4 give type 11, 2: 8, 3: 10 (X4 Air 20), 5: 12, 6: 13 (X3, X4), 7, 8, 9: 14, 15, 16 (X4 Air 21),
+   10: 10, 11: 9, anything else 0. A type the camera does not support becomes 0.
+3. On X5, X4 Air and X6 a hall sensor's value in the metadata (`GetMetaAccessoryTypeByHall`, 0x4ffd240) of 1 or 2 means guard A or S and wins; 3 and 4 mean undecided.
+4. Where that leaves it open (state 6 on X4, no hall value on the others) frames of the clip go through a HOG and SVM classifier
+   (`AlgDetectedAccessoryType`, 0x4fdc110, with `models/cameraaccessory/*.xml`).
+
+Our X4 clip and all 38 photos have a 4 there, which gives lens guard A; the X5 clip has 10, those of X4 Air and X6 have 0.
+Without the option (type 0, the SDK's default) none of this is looked at. `--accessory auto` does the first two steps where they decide, on X4, and says so where the
+SDK would go on to the hall sensor or the classifier.
+
+Run with `-1`, the SDK chose guard A for our X4 clip (from the clip's note), the dive case in air for X5 (hall value 100, then the classifier), and nothing for X6 and X4 Air;
+the pictures equal ours with these types.

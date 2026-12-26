@@ -118,8 +118,8 @@ def refine(alphas, maps, masks, index):
     return out
 
 
-# Lens types whose rotation is built from the image's own axes; the others swap the two axes.
-_UPRIGHT = {71, 77} | {76 + b for b in range(56) if 0x801EA0C0000D0D >> b & 1} | {140 + b for b in range(60) if 0xD20000000010787 >> b & 1}
+# Lens types for which the seam follows the lenses' own tilt (needCalcRotationFromIMUToBody); for the others it stays level.
+_TILTED = {71, 77} | {76 + b for b in range(56) if 0x801EA0C0000D0D >> b & 1} | {140 + b for b in range(60) if 0xD20000000010787 >> b & 1}
 
 
 def _turn(m, axis, deg):
@@ -149,19 +149,24 @@ def _unit(v):
 
 def rotation(lenses):
     """getRotationFromIMUToBody: the plane of the seam, midway between the two lenses' own planes"""
+    if lenses[0].type not in _TILTED:
+        return np.eye(3, dtype=F)
     m = []
     for i, l in enumerate(lenses):
         yaw, pitch, roll = l.euler
         r = _turn(_turn(_turn(np.eye(3, dtype=F), "pitch", F(F(pitch) + F(90))), "yaw", yaw), "roll", roll)
         m.append(_inv(_turn(r, "yaw", 180) if i == 0 else r))
     ax = [_unit(k[:, 2]) for k in m]
-    if 1. - abs(float(ax[0].astype(float) @ ax[1].astype(float))) >= F(0.0001):
-        raise NotImplementedError("lenses more than 0.8 degrees out of line")
-    if lenses[0].type in _UPRIGHT:
-        z, y = _unit(-m[0][:, 1]), _unit(-m[0][:, 0])
+    cross = lambda a, b: np.array([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], F)
+    if 1. - abs(float(ax[0].astype(float) @ ax[1].astype(float))) >= F(0.0001):        # more than 0.8 degrees out of line
+        middle = _unit(cross(_unit(cross(*ax)), _unit(ax[0] + ax[1])))
+        z = cross(middle, cross(middle, np.array([0, 0, 1], F)))
+        z = -z if z[2] < 0 else z
+        y = cross(middle, z)
+        z, y = _unit(z), _unit(-y if y[1] < 0 else y)
     else:
-        z, y = _unit(-m[0][:, 0]), _unit(m[0][:, 1])
-    x = _unit(np.array([y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]], F))
+        z, y = _unit(-m[0][:, 1]), _unit(-m[0][:, 0])
+    x = _unit(cross(y, z))
     return _inv(np.stack([x, y, z], 1))
 
 

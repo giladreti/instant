@@ -5,6 +5,7 @@ The server listens on 127.0.0.1, checks the Host header, and wants a custom head
 Clips are named by their number in the list, never by a path from the page.
 """
 import collections
+import dataclasses
 import hashlib
 import http.server
 import itertools
@@ -17,13 +18,15 @@ import sys
 import tempfile
 import threading
 import urllib.parse
+from fractions import Fraction
 from pathlib import Path
 
-from . import adjust, render
+from . import accessory, adjust, render, view
 
 PAGE = Path(__file__).with_name("web.html")
 LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
+VIEWS = "1920x1080", "2560x1440", "3840x2160", "1080x1920", "2160x3840", "1080x1080", "2160x2160"       # of a flat view
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
 STEADY = {"flowstate": [], "lock": ["--direction-lock"], "unstabilised": ["--no-flowstate"]}
 ENDINGS = {"video": ".mp4", "photo": ".jpg"}
@@ -76,6 +79,34 @@ def _sliders(o):
     return [f"--{k}={v}" for k, v in adjust.check(o).items()]
 
 
+def _accessory(o, clip):
+    """What was in front of the lenses, as an option of the command line"""
+    name = _choice(o, "accessory", ("", *accessory.TYPES), "")
+    if name:
+        accessory.number(name, clip.camera)
+    return ["--accessory", name] if name else []
+
+
+def _view(o, clip):
+    """(size, options of the command line) of a flat view: {"size": ..., "panini": ..., "keys": [{"frame": n, "yaw": ...}, ...]}"""
+    if not isinstance(o, dict) or not isinstance(o.get("keys"), list) or not 1 <= len(o["keys"]) <= 500:
+        raise ValueError("a view needs from 1 to 500 keyframes")
+    size, keys = _choice(o, "size", VIEWS, VIEWS[0]), []
+    for k in o["keys"]:
+        if not isinstance(k, dict):
+            raise ValueError("a keyframe must be an object")
+        keys.append({"time": float(_number(k, "frame", 0, clip.frames - 1) / Fraction(clip.rate)), **{n: v for n, v in k.items() if n != "frame"}})
+    view.path(keys)
+    return size, ["--view", "panini" if o.get("panini") is True else "perspective", "--keys", json.dumps(keys)]
+
+
+def _fits(name, camera):
+    try:
+        return bool(accessory.number(name, camera))
+    except ValueError:
+        return False
+
+
 class App:
     def __init__(self, target, out):
         self.clips, self.out = find(target), Path(out).expanduser().resolve()
@@ -95,11 +126,11 @@ class App:
     def about(self, n):
         c = self.clip(n)
         return {"name": c.path.name, "camera": c.camera, "lens": list(c.size), "rate": c.rate, "frames": c.frames, "bits": 10 if c.ten_bit else 8, "photo": c.photo,
-                "firmware": c.meta.get("fw_version", "")}
+                "firmware": c.meta.get("fw_version", ""), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
 
     def listing(self):
         return {"clips": [{"id": i, "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6)} for i, p in enumerate(self.clips)],
-                "out": str(self.out), "sizes": SIZES, "presets": PRESETS, "sliders": adjust.SLIDERS}
+                "out": str(self.out), "sizes": SIZES, "presets": PRESETS, "views": VIEWS, "modes": {k: dataclasses.asdict(v) for k, v in view.MODES.items()}, "farthest": view.FARTHEST, "sliders": adjust.SLIDERS}
 
     # --- preview ----------------------------------------------------------------------------------------------------
     def picture(self, n, frame, width, stitch, steady, look=()):
@@ -143,10 +174,13 @@ class App:
         stitch = _choice(o, "stitch", render.STITCH, "optflow")
         steady = _choice(o, "steady", tuple(STEADY), "flowstate")
         look = _sliders(o.get("adjust", {}))
-        args = ["--size", f"{width}x{width // 2}", "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady], *look]
-        name = f"{c.path.stem}_{width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}{'_adjusted' if look else ''}_{start}-{start + count - 1}"
+        adjusted, front = bool(look), _accessory(o, c)
+        size, flat = _view(o["view"], c) if o.get("view") else (f"{width}x{width // 2}", [])
+        look += flat
+        args = ["--size", size, "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady], *front, *look]
+        name = f"{c.path.stem}_{size if flat else width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}{'_' + front[1] if front else ''}{'_adjusted' if adjusted else ''}{'_view' if flat else ''}_{start}-{start + count - 1}"
         if kind == "photo":
-            args = ["--size", f"{width}x{width // 2}", "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else []), *look]
+            args = ["--size", size, "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else []), *front, *look]
             name = name.rsplit("_", 1)[0]
         if kind == "video":
             args += ["--codec", _choice(o, "codec", ("libx264", "libx265"), "libx264"), "--crf", str(_number(o, "crf", 0, 51, 18)),
@@ -293,8 +327,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.about(self.index(parts[2])))
         if parts[:2] == ["api", "frame"] and len(parts) == 3:
             o = {"width": int(q.get("width", 1920)), "stitch": q.get("stitch", "template")}
-            f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _choice(o, "stitch", render.STITCH, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
-                            _sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}))
+            n = self.index(parts[2])
+            f = app.picture(n, int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _choice(o, "stitch", render.STITCH, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
+                            _accessory(q, app.clip(n)) + _sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}))
             return self.reply(f.read_bytes(), "image/png")
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])

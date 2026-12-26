@@ -19,6 +19,15 @@ _FOV = {1: 220, 2: 210, 3: 170, 4: 236, 6: 211, 8: 220, 9: 210, 10: 200.3, 11: 2
         179: 126.4, 190: 98, 191: 106.6, 193: 200, 194: 145, 195: 189}
 
 
+# ins::Offset and the offset conversion have a table of their own (0x479F7E0), with other values for these
+_MASK_FOV = {56: 210, 114: 158, 115: 195, 118: 200, 120: 200, 151: 190, 152: 190, 196: 195}
+
+
+def fov(kind):
+    """What a lens type sees, in degrees, as masks and offsets have it"""
+    return _MASK_FOV.get(kind, _FOV.get(kind, 190))
+
+
 @dataclass(frozen=True)
 class Lens:
     xi: float
@@ -29,6 +38,11 @@ class Lens:
     d: tuple          # k1..k5, p1..p4, s1..s4
     size: tuple
     type: int
+
+    @property
+    def fov(self):
+        """In degrees"""
+        return fov(self.type)
 
     def resized(self, w, h):
         """GeometryWrapper::resetResolution"""

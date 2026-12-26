@@ -18,6 +18,14 @@ EDGE = {
 }
 EDGE["X4"] = EDGE["X4 Air"]
 
+# The same by lens type, for lenses with an accessory in front (see accessory.py) that have tables of their own
+_CASE = ((0, 91), (13, 91), (18, 91), (24, 94.5), (28, 95.5), (37, 96.5), (45, 96.5), (53.5, 96.5), (57, 97.5), (61, 98.5), (70, 99.5)),
+_WATER, _GUARD = (((0, 90.5), (10, 90.5), (20, 91.8), (60, 94)),), (((0, 90.5), (11, 90.5), (17, 92), (33, 94)), ((0, 91.5), (10, 91.5), (15, 92), (18, 93.5), (23, 94)))
+_DEEP = ((0, 91), (10, 91), (32, 92.5), (55, 93.5)),
+BEHIND = {**dict.fromkeys((86, 87, 147, 148, 149, 150), _CASE * 2), **dict.fromkeys((117, 118, 198, 199), _WATER * 2), **dict.fromkeys((119, 120), _DEEP * 2),
+          **dict.fromkeys((115, 156, 197), _GUARD)}
+LIMIT = {**dict.fromkeys((106, 107, 140, 141, 196), 96.), 198: 94., 199: 94.}      # degrees where the mask ends at most; else 2 less than half of what the lens sees
+
 
 def radius(kind, deg):
     c, a = COEFF[kind], np.asarray(deg, F).astype(float)
@@ -78,7 +86,7 @@ def _ramp(table, base, f=lambda v: v):
 
 def _polynomial_edge(lens, table, fov, size):
     """X4, X4 Air, X6: calcFisheyeMaskErodeCircleMethord2"""
-    limit = fov / 2 - 2
+    limit = LIMIT.get(lens.type, fov / 2 - 2)
     img, (cx, cy, k), rows = disc(lens, limit, fov, size)
     base = radius(lens.type, fov / 2)
     rad = lambda deg: F(radius(lens.type, deg) * edge_radius(lens, fov)) / base * k
@@ -116,10 +124,10 @@ def _square_radius(lens, first, m, deg, around, size):
     return d[0] * d[0] + d[1] * d[1]
 
 
-def _sampled_edge(lens, first, m, table, fov, size):
+def _sampled_edge(lens, first, m, table, fov, size, last):
     """X5: calcFisheyeMaskErodeCircleMethord3, squared radii read from the lens map"""
     rad = lambda deg, around: _square_radius(lens, first, m, deg, around, size)
-    r = np.sqrt(rad(min(fov / 2 - 2, EDGE["X5"][0][-1][1]), 0))
+    r = np.sqrt(rad(min(fov / 2 - 2, last), 0))
     k = F(size) / F(lens.size[0])
     cx, cy = F(np.trunc(F(lens.c[1]))) * k, F(np.trunc(F(lens.size[0]) - F(lens.c[0]))) * k
     img = np.zeros((size, size), np.uint8)
@@ -129,13 +137,15 @@ def _sampled_edge(lens, first, m, table, fov, size):
     return img
 
 
-def masks(lenses, camera, maps=None, fov=200., size=SIZE):
+def masks(lenses, camera, maps=None, size=SIZE):
     """One float32 mask per lens. maps: the lens maps, only needed for X5."""
-    out = []
-    for i, (lens, table) in enumerate(zip(lenses, EDGE[camera])):
-        img = _sampled_edge(lens, i == 0, maps[i][..., :2], table, fov, size) if camera == "X5" else _polynomial_edge(lens, table, fov, size)
+    out, tables = [], BEHIND.get(lenses[0].type, EDGE[camera])
+    for i, (lens, table) in enumerate(zip(lenses, tables)):
+        fov = lens.fov
+        img = _sampled_edge(lens, i == 0, maps[i][..., :2], table, fov, size, tables[0][-1][1]) if camera == "X5" else _polynomial_edge(lens, table, fov, size)
         img = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
-        img[0] = img[:, 0] = img[:, -1] = 0
+        if lens.type not in (86, 87):                  # the dive case of X4 goes through the code for X3
+            img[0] = img[:, 0] = img[:, -1] = 0
         d = cv2.distanceTransform(img, cv2.DIST_L2, 5, dstType=cv2.CV_32F)
         out.append(np.minimum(d * F(FEATHER), F(1)))
     return out

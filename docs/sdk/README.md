@@ -13,6 +13,7 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 1 | Read clip metadata, pick the lens offset, apply the window crop | `ins_video_metadata.cc`, `extra_info.proto` | `meta` | exact (offset string equal) |
 | 2 | Decode both tracks; the left lens is the second track | `FFmpegDecoderImpl` (software HEVC in our runs) | ffmpeg | exact, all planes |
 | 3 | Parse offset string | `Insta360Lens::OffsetParser::Parse` | `lens.parse` | exact (through step 4) |
+| 3a | [Lens guards, dive cases, filters](accessories.md) | `ProtectionCaseOffset`, `OffsetConvert::convertOffset` | `accessory` | exact when the type is given; `-1`, which looks for it, open |
 | 4 | Lens map: equirect grid to lens texture coordinates | `CalFlowstateMap` -> `FlowstateRender2::FlowMapCpu` -> `OmniProjection<RadtanDistortPro>::Project` | `lens.lens_map` | exact |
 | 5 | Seam weights on the sphere | `TemplateBlenderImpl::getAlpha` -> `getLeftSphereAlpha` | `alpha.seam` | exact |
 | 5a | Seam rotation (IMU to body) from the offset | `getRotationFromIMUToBody` | `alpha.rotation` | exact |
@@ -20,7 +21,8 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 7 | Refine the weights with the masks, straighten the bottom rows | `getAlphaIndex`, `RefineAlphaWithFishmask` | `alpha.index_map`, `alpha.refine` | exact |
 | 8 | Merge both lens maps into one texture | `arvrender::MergeUVMap` | `lens.merge` | exact |
 | 9 | Draw: box filter, blend, YUV to RGB | GL program `DynamicStitchDoubleFisheye2TextureStitchProgram_YUV` | `mesh.axis`, `kernels/stitch.cl` | exact given the SDK's textures: 0 differing pixels at 1024x512, 1920x960 and 5760x2880, FlowState on and off |
-| 10 | Colour matrix, box size, mesh size | `GetColorConvertMatrixOfYUV2RGB`, `RenderModelCreator` | `color`, `render.template` | exact for BT.709, 8 and 10 bit |
+| 10 | Colour matrix, box size, mesh size | `GetColorConvertMatrixOfYUV2RGB`, `RenderModelCreator` | `color`, `render.template` | exact, 8 and 10 bit |
+| 10a | [Other colour spaces](colour-spaces.md) to BT.709 | `CreateTkColorSpaceWithParams`, `TkPixelConvertProgram` | `color.space`, `color.passes`, `kernels/space.cl` | exact on clips with changed tags |
 | 11a | Gyro samples to orientations | `GyroProcessImpl::inputGyroDataBatchWithBoxGravityFilter` | `gyro.orientation` | exact |
 | 11b | Gyro time of every frame and lens | `FixedExposureRawData`, `GyroTimeConverter::StaticAddDeltaTime` | `gyro.frame_times` | exact |
 | 11c | View direction of a frame: mean of the two lenses' orientations | `averageQuaternions` | `gyro.average` | exact |
@@ -35,11 +37,14 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 13a | Colour sliders: exposure ... definition | `bcv::ColorAdjustmentCpu` | `adjust`, `kernels/adjust.cl` | exact |
 | 13b | Defringe, colour plus | neural networks in MNN | – | read, not rebuilt: the model files are encrypted |
 | 14 | Video export: the picture through YUV, RGB and YUV again, 8 bit 4:2:0 to the encoder | GL programs 36, 39, 33, 42, 45 in our captures | `kernels/export.cl`, `color.to_yuv`, `color.back` | exact up to the encoder's input |
+| 15 | [Flat views](flat-views.md): the viewer's camera, keyframes | `HybridProjectionParam::Build`, `SphereViewMode`, `Oryol::Animator` | `view`, `kernels/view.cl` | matrices equal; pixels finer than the viewer's on purpose |
 | 14a | 10 bit export (`-enable_10bit`), the encoder's own settings | – | – | open |
 
 ## Deep dives
 
 - [Inputs: metadata, decoding, colour matrix](inputs.md)
+- [Lens guards, dive cases and filters](accessories.md)
+- [Clips with other colour spaces](colour-spaces.md)
 - [Lens map](lens-map.md)
 - [Seam weights, fisheye masks and their refinement (template stitch)](seam-weights.md)
 - [The draw call](draw.md)
@@ -50,6 +55,7 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 - [Colour sliders](colour-sliders.md)
 - [Defringe and colour plus](defringe-colour-plus.md)
 - [Video export](video-export.md)
+- [Flat views](flat-views.md)
 
 ## Order of calls (template mode)
 
