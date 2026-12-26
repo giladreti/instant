@@ -109,5 +109,18 @@ def test_filters(site, monkeypatch):
     seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
     site("POST", "/api/jobs", {"clip": 0, "denoise": True, "cooling-shell": True}, **{"X-Insv": "1"})
     assert "_denoise_cooling-shell_" in wait(site, "done")["name"]
-    assert "--denoise" in seen[0] and "--cooling-shell" in seen[0] and "--deflicker" not in seen[0]
+    assert "--denoise" in seen[0] and "--cooling-shell" in seen[0] and "--sdk-deflicker" not in seen[0]
     assert site("POST", "/api/jobs", {"clip": 0, "denoise": "yes"}, **{"X-Insv": "1"})[0] == 400
+
+
+def test_address_through_a_pipe(tmp_path):
+    """A script that starts the server reads the address from it"""
+    import select, subprocess, sys
+    (tmp_path / "a.insv").touch()
+    p = subprocess.Popen([sys.executable, "-m", "insv.cli", "web", str(tmp_path), "--out", str(tmp_path / "out"), "--port", "0"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        assert select.select([p.stdout], [], [], 20)[0] and p.stdout.readline().startswith(b"http://127.0.0.1:")
+    finally:
+        p.terminate()
+        p.wait(10)
+        p.stdout.close()

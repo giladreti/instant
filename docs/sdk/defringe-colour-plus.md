@@ -10,6 +10,8 @@ key, the model, its graph or its weights from the SDK or its memory; only what g
 | Defringe | `defringe_hr_dynamic_7b56e80f.ins`, on X4 Air `defringe_air_hr_dynamic_6fbc2886.ins` (10 KB each) | OpenCL, low | y, u, v, float32 0 to 255, 3 x h x w; w and h a quarter of the picture's, up to a multiple of 16 | what to add to u and v, float32, 2 x h x w |
 | Colour plus | `colorplus_model.ins` (5 MB) | CPU, normal | 256x256, bytes blue, green, red, bottom row last | a colour table, bytes blue, green, red, 33 x 33 x 33 |
 
+The third network, `deflicker_86ccba0d.ins`, is run the same way; see [deflicker](deflicker.md).
+
 Both run in MNN 2.8.1 inside the SDK. Their results repeat on this computer without a differing number. The SDK declares the memory of the
 two defringe arrays as interleaved, but it is one plane after the other.
 

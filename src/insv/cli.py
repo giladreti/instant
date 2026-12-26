@@ -7,7 +7,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, colorplus, deflicker, denoise, export, meta, render, sdkdefringe, sdknet, view, web
+from . import accessory, adjust, colorplus, denoise, export, meta, render, sdkdefringe, sdkdeflicker, sdknet, view, web
 
 
 def size(text):
@@ -84,11 +84,10 @@ def video(a):
             print("frame", n + 1, file=sys.stderr, flush=True)
         elif sys.stderr.isatty():
             print(f"\r{n + 1}/{count}", end="", file=sys.stderr, flush=True)
-    if a.deflicker:
-        deflicker.check(c, a.start, count)
-    ten = (a.ten_bit or a.denoise or a.deflicker or a.sdk_defringe) and c.ten_bit     # as the SDK does
+    ten = (a.ten_bit or a.denoise or a.sdk_deflicker or a.sdk_defringe) and c.ten_bit     # as the SDK does
     a.size, look = picture(a)
     before, last = passes(a, c, ten, True)
+    steady = sdkdeflicker.step(c, a.start, count, lambda: sdknet.Motion(sdknet.folder(a.sdk))) if a.sdk_deflicker else None
     if a.crf is None and a.preset is None:
         options = export.encoder(c, a.codec, a.bitrate, ten)
     else:
@@ -97,7 +96,7 @@ def video(a):
             options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
     if a.ten_bit and not ten:
         print("insv: the clip has 8 bits, and so will the video", file=sys.stderr)
-    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=before, last=last, lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell)
+    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=before, last=last, lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell, deflicker=steady)
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
@@ -114,7 +113,7 @@ def passes(a, clip, ten=False, video=False):
     out, last, rate = [], [], float(Fraction(clip.rate))
     if a.stitch.startswith("sdk"):
         os.environ["INSV_SDK"] = str(sdknet.folder(a.sdk))           # where the stitch looks for it
-    if a.sdk_colorplus or a.sdk_defringe:
+    if a.sdk_colorplus or a.sdk_defringe or a.sdk_deflicker and video:
         sdk = sdknet.folder(a.sdk)
         if a.sdk_colorplus:
             out += colorplus.passes(lambda: sdknet.Colorplus(sdk), rate)
@@ -142,15 +141,15 @@ def stitch_options(q):
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
     q.add_argument("--accessory", choices=("auto", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. auto: as the clip says, X4 only")
     q.add_argument("--denoise", action="store_true", help="the SDK's denoisers: one for single pictures, another over 7 frames for video. A 10 bit clip gives a 10 bit video. For photos it is a local contrast, and from ISO 400 on a network, which needs --sdk")
-    q.add_argument("--deflicker", action="store_true", help="changes nothing unless the camera noted flickering lamps; such a clip is refused, the SDK's model for it is encrypted. For video only")
     q.add_argument("--cooling-shell", action="store_true", help="look for a cooling shell around an X4 or X5 and keep it out of the seam. Reads the SDK's models, from the folder INSV_SDK. A clip whose camera was told so needs no option")
     g = q.add_argument_group("colour", "0, the default, changes nothing")
     for k in adjust.SLIDERS:
         g.add_argument(f"--{k}", type=int, default=0, metavar="N", help="0 to 100, local contrast" if k == "definition" else "-100 to 100")
-    g = q.add_argument_group("what needs the MediaSDK", "these and --stitch sdk-ai use networks that run in your own copy of it, see docs/sdk/defringe-colour-plus.md and ai-stitch.md")
+    g = q.add_argument_group("what needs the MediaSDK", "these and --stitch sdk-ai use networks that run in your own copy of it, see docs/sdk/defringe-colour-plus.md, deflicker.md and ai-stitch.md")
     g.add_argument("--sdk", metavar="FOLDER", help="the SDK's folder, the one with lib and bin/models; default: the environment's INSV_SDK")
     g.add_argument("--sdk-colorplus", action="store_true", help="the SDK's colour plus: colours set by what is in the picture, and local contrast")
     g.add_argument("--sdk-defringe", action="store_true", help="the SDK's defringe: takes away violet rims at bright places")
+    g.add_argument("--sdk-deflicker", action="store_true", help="the SDK's deflicker: evens out lamps that flicker, over neighbouring frames. For video only, and only where the camera noted flicker; elsewhere it changes nothing")
     view.options(q)
 
 

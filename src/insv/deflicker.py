@@ -1,5 +1,5 @@
 """Where the SDK's deflicker (`fcp::DeflickerAlgoFilterWin`) acts. The camera notes in the clip when lamps flicker; the filter only
-runs there, and only in video exports. The filter itself is a neural network whose model file is encrypted, so it is not here."""
+runs there, and only in video exports. The filter is in sdkdeflicker.py."""
 import struct
 from fractions import Fraction
 
@@ -35,8 +35,7 @@ def intervals(clip):
     return [(a, min(b, end)) for a, b in joined if a < end]
 
 
-def check(clip, start, count):
-    """NotImplementedError when the SDK would change one of these frames"""
-    ms = 1000 / float(Fraction(clip.rate))
-    if any(a < (start + count) * ms and b >= start * ms for a, b in intervals(clip)):
-        raise NotImplementedError("the camera noted flicker in this part of the clip, and the SDK's deflicker model is encrypted; export it without deflicker")
+def frames(clip, start, count):
+    """For each of these frames whether it is in an interval, both ends included"""
+    at = [float(n * 1000 / Fraction(clip.rate)) for n in range(start, start + count)]
+    return [any(a <= t <= b for a, b in intervals(clip)) for t in at]

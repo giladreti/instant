@@ -76,7 +76,7 @@ def _choice(o, key, values, default):
     return v
 
 
-FILTERS = "denoise", "deflicker", "cooling-shell", "sdk-colorplus", "sdk-defringe"
+FILTERS = "denoise", "cooling-shell", "sdk-colorplus", "sdk-defringe", "sdk-deflicker"
 
 
 def _filters(o):
@@ -404,7 +404,7 @@ def server(target, out, port=8360):
 
 def serve(target, out, port=8360):
     s, app = server(target, out, port)
-    print(f"http://127.0.0.1:{s.server_address[1]}/  ({len(app.clips)} clips, exports go to {app.out}; Ctrl-C ends it)")
+    print(f"http://127.0.0.1:{s.server_address[1]}/  ({len(app.clips)} clips, exports go to {app.out}; Ctrl-C ends it)", flush=True)
     signal.signal(signal.SIGTERM, signal.default_int_handler)          # `kill` ends exports too, like Ctrl-C
     try:
         s.serve_forever()

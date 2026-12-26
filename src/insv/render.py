@@ -266,26 +266,26 @@ def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, wor
     _run(clip, size, out, start, count, options, stabilise, workers, stitch, fusion, False, passes, lock=lock, look=look, shell=shell)
 
 
-def video(clip, size, out, start=0, count=None, options=None, stabilise=True, workers=None, stitch="optflow", fusion=False, sound="sdk", ten=False, progress=None, passes=(), last=(), lock=False, look=None, denoise=False, shell=False):
+def video(clip, size, out, start=0, count=None, options=None, stabilise=True, workers=None, stitch="optflow", fusion=False, sound="sdk", ten=False, progress=None, passes=(), last=(), lock=False, look=None, denoise=False, shell=False, deflicker=None):
     """Render `count` frames from frame `start` to a video. The pictures and the sound are those of the SDK's own export; its last
     picture comes twice, so ours does too when it runs to the end of the clip.
     options: ffmpeg's for the encoder, in place of the SDK's (export.encoder). sound: sdk (encoded as the SDK does), copy or none.
     ten: 10 bit video, for a 10 bit clip; others give 8 bits, as in the SDK. passes, lock, look, shell: as for `frames`. last: what its
     first YUV form goes through; see `_chain`. denoise: makes 10 bits of a 10 bit clip
-    in any case, as in the SDK. progress(n) is called with the number of frames under way."""
+    in any case, as in the SDK. deflicker: sdkdeflicker.step, comes after it. progress(n) is called with the number of frames under way."""
     if clip.photo:
         raise ValueError("a photo makes no video")
     if sound not in export.SOUND:
         raise ValueError(f"sound must be one of {', '.join(export.SOUND)}")
     ten = (ten or denoise) and clip.ten_bit
     tags = ["-color_range", "pc" if clip.full_range else "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", color.tag(clip.space[0])]
-    _run(clip, size, out, start, count, [*tags, *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, fusion, True, passes, progress, sound, ten, lock, look, blockdenoise.step(clip, size, start) if denoise else None, shell, last)
+    _run(clip, size, out, start, count, [*tags, *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, fusion, True, passes, progress, sound, ten, lock, look, [s for s in (blockdenoise.step(clip, size, start) if denoise else None, deflicker) if s], shell, last)
 
 
 def _export_graph(d, size, ten, ten_out, passes, cut):
     """From [formats] and the picture [passed] on the GPU to [yuv], yuv420p or yuv420p10le. passes: on the picture that comes back from the first YUV.
     In two parts: up to the first YUV picture [packed], one grey picture (see export.cl), and from it [y0] after the last passes. cut: something comes between, see
-    detour.graph; the second part begins with [y1] and has another [more]"""
+    detour.graphs; the second part begins with [y1] and has another [more]"""
     w, h = size
     cl = lambda k, h: f"program_opencl=source={d}/export.cl:kernel={k}:inputs=2:size={w}x{h}"
     deep = lambda t: "gray16le" if t else "gray"
@@ -331,7 +331,7 @@ def _chain(d, passes, size, form, picture="rgb", last="passed", used=0):
     return [*g, f"[{picture}]null[{last}]"], taps
 
 
-def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fuse, video, passes=(), progress=None, sound="none", ten=False, lock=False, look=None, step=None, shell=False, last=()):
+def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fuse, video, passes=(), progress=None, sound="none", ten=False, lock=False, look=None, cuts=(), shell=False, last=()):
     if stitch not in STITCH:
         raise ValueError(f"stitch must be one of {', '.join(STITCH)}")
     convert = color.passes(clip.space[1])
@@ -381,11 +381,11 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         before, after = chain, ["[passed]hwdownload,format=rgba[out]"]
         inputs = []
         if video:
-            before, after = _export_graph(d, size, clip.ten_bit, ten, [p(size, ten) for p in color.passes(color.again(clip.space[0]))], bool(step))
+            before, after = _export_graph(d, size, clip.ten_bit, ten, [p(size, ten) for p in color.passes(color.again(clip.space[0]))], bool(cuts))
             more, late = _chain(d, [p(size, clip.ten_bit) for p in last], (w, h * 3 // 2), "gray16le" if clip.ten_bit else "gray", "packed", "y0", len(taps))
             before, taps = before + more, taps + late
-            if step:
-                end, begin = detour.graph(d, step, size, clip.ten_bit, count)
+            if cuts:
+                end, between, begin = detour.graphs(d, cuts, size, clip.ten_bit, count)
                 before, after = before + end, begin + after
             before = chain + before
             rate = Fraction(clip.rate)
@@ -394,7 +394,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                      f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])},setsar=0[out]")
             if sound == "sdk":
                 export.sound(clip, start, total, d / "sound.m4a")
-                inputs, options = ["-i", str(d / "sound.m4a")], ["-map", f"{2 if isinstance(step, detour.OnCpu) else 3 if step else 3 + len(taps)}:a", "-c:a", "copy", *options]
+                inputs, options = ["-i", str(d / "sound.m4a")], ["-map", f"{3 + len(taps) if not cuts else 2 if isinstance(cuts[-1], detour.OnCpu) else 3}:a", "-c:a", "copy", *options]
             elif sound == "copy":
                 options = ["-map", "0:a:0?", "-c:a", "copy", *options]
             options = [*options, "-t", f"{float(total / rate):.6f}"]
@@ -404,8 +404,8 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         raws = [*_raw(pipes[0], first[0].shape), *_raw(pipes[1], (map_rows, first[1].shape[1])), *itertools.chain(*(t.input() for t in taps))]
         seen = [*itertools.chain(*(t.output() for t in taps))]
         end = ["-map", "[out]", "-fps_mode", "passthrough"]
-        if step:
-            launch = lambda: detour.Run(step, [*ffmpeg, *raws, "-filter_complex", ";".join(g + before), *seen],
+        if cuts:
+            launch = lambda: detour.Run(cuts, [*ffmpeg, *raws, "-filter_complex", ";".join(g + before), *seen], between,
                                         (ffmpeg, [*inputs, "-filter_complex", ";".join(after), *end, *options, str(out)]), size, clip.rate, clip.ten_bit)
         else:
             launch = lambda: subprocess.Popen([*ffmpeg, *raws, *inputs, "-filter_complex", ";".join(g + before + after), *seen, *end, *options, str(out)])

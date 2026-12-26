@@ -4,8 +4,8 @@ This is the only module that uses the SDK, and nothing else needs it. The networ
 a process of its own (`python -m insv.sdknet`), through functions it exports for its filters and stitches. Those are not a public interface:
 this is for MediaSDK 3.2.0, linux64, and another version may refuse or stop, which ends here in an error message.
 
-To use a network of your own, give colorplus.passes, sdkdefringe.passes or aistitch.Seam something else that makes a function with the
-same arrays, as `Colorplus`, `Defringe` and `Flow` here do."""
+To use a network of your own, give colorplus.passes, sdkdefringe.passes, sdkdeflicker.step or aistitch.Seam something else that makes a
+function with the same arrays, as `Colorplus`, `Defringe`, `Motion` and `Flow` here do."""
 import contextlib
 import ctypes
 import os
@@ -22,6 +22,7 @@ COLORPLUS = "colorplus_model.ins"
 DEFRINGE = "defringe_hr_dynamic_7b56e80f.ins"
 DEFRINGE_AIR = "defringe_air_hr_dynamic_6fbc2886.ins"      # X4 Air
 PHOTO = "alo9zXMdqW2MzZXCCNmNm.ins"
+DEFLICKER = "deflicker_86ccba0d.ins"
 FLOW = "model_clean_video_v2_5_1_20260616.ins"
 
 
@@ -111,6 +112,19 @@ class Photo(Network):
         return np.frombuffer(self.run(picture[..., ::-1].tobytes()), np.uint8).reshape(picture.shape)[..., ::-1]
 
 
+class Motion(Network):
+    """The deflicker's flow. Two uint8 pictures (544, 960), grey -> float32 (136, 240, 2), how far each place of the first moved to the right and
+    down in the second"""
+
+    def __init__(self, sdk):
+        if not (Path(sdk) / "bin/models" / DEFLICKER).exists():
+            raise ValueError(f"{sdk} has no bin/models/{DEFLICKER}, which the deflicker needs")
+        super().__init__(sdk, DEFLICKER)
+
+    def __call__(self, first, second):
+        return np.frombuffer(self.run(first.tobytes() + second.tobytes()), "<f4").reshape(136, 240, 2)
+
+
 class Flow(Network):
     """The AI stitch's flow. uint8 (4, 544, 64): the left and right strip along the seam and where each has a picture, 0 to 255
     -> float32 (2, 136, 16, 2): left to right and right to left, x and y"""
@@ -135,6 +149,8 @@ def sizes(model, size):
         return 256 * 256 * 3, 33 ** 3 * 3
     if model == PHOTO:
         return (size[0] * size[1] * 3,) * 2
+    if model == DEFLICKER:
+        return 2 * 544 * 960, 136 * 240 * 2 * 4
     if model == FLOW:
         return 4 * 544 * 64, 2 * 136 * 16 * 2 * 4
     w, h = seen(size)
@@ -200,6 +216,19 @@ def _serve(sdk, model, w, h, iso):
             empty(m)
         run = function("_ZN3bva4flow15AIFlowV2Context16EstimateWithMaskERKN2cv3MatES5_S5_S5_RS3_S6_", *[pointer] * 7, result=integer)
         return serve(lambda: run(owner[0], *taken, *given), given)
+    if model == DEFLICKER:                                               # as DeflickerWrapper::Open opens it
+        function("_ZN3bva4flow12UPFlowConfigC1ERKNS0_10UPFlowTaskEiiffiii", *[pointer] * 2, *[integer] * 2, *[ctypes.c_float] * 2, *[integer] * 3)(
+            config, ctypes.byref(integer(7)), 544, 960, 0, 1, 1, 0, 0)
+        struct.pack_into("<2i", config, 0x2c, 0, 1)
+        function(f"_ZN3bva4flow13UPFlowContextC1ERK{STRING}RKNS_12AIEngineTypeERKNS0_12UPFlowConfigE", *[pointer] * 4)(context, ctypes.byref(text), ctypes.byref(engine), config)
+        if code := function("_ZNK3bva4flow13UPFlowContext6IsOpenEv", pointer, result=integer)(context):
+            raise SystemExit(f"it could not be opened (code {code})")
+        taken, given = [new(256) for _ in range(2)], new(256)
+        for i, m in enumerate(taken):
+            matrix(m, 544, 960, U8, ctypes.addressof(data) + i * 544 * 960, 0)
+        empty(given)
+        run = function("_ZN3bva4flow13UPFlowContext8EstimateERKN2cv3MatES5_RS3_", *[pointer] * 4, result=integer)
+        return serve(lambda: run(context, *taken, given), [given])
     if model == COLORPLUS:
         name, call, setting, shape = "16ColorplusContext", "10RunAutoLut", "15ColorplusConfig", (256, 256, U8C3)
     elif model == PHOTO:
