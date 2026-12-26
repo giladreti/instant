@@ -1,28 +1,44 @@
-"""The web server, without rendering"""
+"""The web server without rendering, and the page in a browser with a made-up clip"""
 import http.client
 import json
+import shutil
+import sys
 import threading
 import time
 from pathlib import Path
+import numpy as np
 import pytest
-from insv import render, sdknet, web
+import browser
+import synthetic
+from insv import draft, project, render, sdknet, view, web
 from insv.photo import Photo
+
+X = {"X-Insv": "1"}
+PLAN = {"shots": [{"start": 1, "end": 2, "keys": [{"time": 1, "yaw": 5}]}]}
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.delenv("INSV_SDK", raising=False)
     (tmp_path / "a.insv").write_bytes(b"x")
     clip = render.Clip(tmp_path / "a.insv", {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100, 0, 0, 0)
     monkeypatch.setattr(render.Clip, "open", classmethod(lambda cls, p: clip))
-    # stands in for `insv video`: reports frames and writes the file, or waits for ever when asked for frame 7
-    monkeypatch.setattr(web, "_spawn", lambda args: web.subprocess.Popen(
-        ["sh", "-c", '[ "$2" = 7 ] && sleep 60; echo frame 3 >&2; printf 0123456789 > "$1"', "sh", args[2], args[args.index("--start") + 1]],
-        stderr=web.subprocess.PIPE, text=True, start_new_session=True))
+    monkeypatch.setattr(draft, "about", lambda c: {"date": "2026-01-02", "time": "03:04:05"})
+    # stands in for the renderer: reports a frame and writes the files, or waits for ever for a shot named "slow"
+    seen = []
+    def spawn(args, module="insv"):
+        seen.append(args)
+        out = str(Path(args[1]).with_name(f"{args[3] if len(args) > 3 else 'film'}.mp4")) if module != "insv" else args[2]
+        return web.subprocess.Popen(["sh", "-c", 'case "$1" in *slow*) sleep 60;; esac; echo frame 3 >&2; echo insv: a note >&2; printf 0123456789 > "$1"', "sh", out],
+                                    stderr=web.subprocess.PIPE, text=True, start_new_session=True)
+    monkeypatch.setattr(web, "_spawn", spawn)
     s, app = web.server(tmp_path, tmp_path / "out", 0)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     def ask(method, path, body=None, **headers):
         c = http.client.HTTPConnection("127.0.0.1", s.server_address[1], timeout=10)
         c.request(method, path, json.dumps(body) if body is not None else None, headers); r = c.getresponse(); data = r.read(); c.close()
         return r.status, data
+    ask.seen, ask.out = seen, tmp_path / "out"
     yield ask
     s.shutdown(); s.server_close(); app.close()
 
@@ -36,102 +52,119 @@ def wait(ask, state):
 def test_only_this_page(site):
     assert site("GET", "/api/clips", Host="evil.example")[0] == 403
     assert site("POST", "/api/jobs", {"clip": 0})[0] == 403
-    assert site("GET", "/api/clip/1")[0] == 404
-    assert site("GET", "/api/clip/-1")[0] == 404
-    assert site("GET", "/../pyproject.toml")[0] == 404
+    for path in ("/api/clip/1", "/api/clip/-1", "/../pyproject.toml", "/page/index.html", "/api/project/0/..%2F..%2Fa"): assert site("GET", path)[0] in (400, 404), path
 
-@pytest.mark.parametrize("bad", [{"clip": 5}, {"clip": 0, "start": 100}, {"clip": 0, "count": 101}, {"clip": 0, "width": 123}, {"clip": 0, "stitch": "--x"}, {"clip": 0, "crf": "1"}, {"clip": 0, "adjust": {"exposure": 101}}, {"clip": 0, "adjust": {"--out": 1}}, {"clip": 0, "adjust": [1]}, {"clip": 0, "sdk-defringe": "yes"}, {"clip": 0, "enhance": "loud"}, {"clip": 0, "enhance": "vivid", "enhance-strength": 101}, []])
-def test_bad_exports(site, bad): assert site("POST", "/api/jobs", bad, **{"X-Insv": "1"})[0] == 400
+def test_page_files(site):
+    """Every file that the page names is served, and nothing comes from elsewhere"""
+    page = site("GET", "/")[1].decode()
+    for f in ("style.css", "common.js", "viewer.js", "editor.js", "clips.js"):
+        code, text = site("GET", "/" + f); assert code == 200 and f'"{f}"' in page and b"https://" not in text and b"http://" not in text
+    assert "http" not in page
 
-def test_export(site):
-    assert site("POST", "/api/jobs", {"clip": 0, "start": 1, "count": 9}, **{"X-Insv": "1"})[0] == 200
-    j = wait(site, "done"); assert j["done"] == 9
-    assert site("GET", "/api/file/1") == (200, b"0123456789")
-    assert site("GET", "/api/file/1", Range="bytes=2-4") == (206, b"234")
+@pytest.mark.parametrize("bad", [{}, {"clip": 5}, {"clip": 0}, {"clip": 0, "project": {"shots": []}}, {"clip": 0, "project": {"shots": [{"start": 2, "end": 1}]}}, {"clip": 0, "project": {"shots": [{}], "options": {"stitch": "--x"}}},
+                                 {"clip": 0, "project": {"shots": [{}], "options": {"out": "x"}}}, {"clip": 0, "project": {"shots": [{}], "options": {"exposure": 101}}}, {"clip": 0, "project": PLAN, "make": "x"}, {"clip": 0, "project": PLAN, "shots": ["nobody"]},
+                                 {"clip": 0, "project": PLAN, "name": "../x"}, {"clip": 0, "project": PLAN, "make": "picture", "frame": 100}, {"clip": 0, "project": {"shots": [{"fade": [1, 0]}]}, "make": "frames"}, []])
+def test_bad_renders(site, bad): assert site("POST", "/api/jobs", bad, **X)[0] == 400 and not site.seen
 
-def test_stitch_options(site):
-    assert site("POST", "/api/jobs", {"clip": 0, "count": 2, "stitch": "dynamic", "fusion": False}, **{"X-Insv": "1"})[0] == 200
-    assert "_dynamic_no-fusion_0-1" in str(wait(site, "done"))
-    assert site("POST", "/api/jobs", {"clip": 0, "fusion": "yes"}, **{"X-Insv": "1"})[0] == 400
+def test_render_a_shot(site):
+    assert site("POST", "/api/jobs", {"clip": 0, "project": PLAN, "name": "my film"}, **X)[0] == 200
+    j = wait(site, "done"); assert j["done"] == j["count"] == 30 and j["files"] == ["shot1.mp4"] and j["notes"] == ["a note"]
+    assert site.seen[0][0] == "render" and site.seen[0][2:] == ["shots", "shot1"]
+    assert site("GET", "/api/file/1/0") == (200, b"0123456789") and site("GET", "/api/file/1/0", Range="bytes=2-4") == (206, b"234")
+    site("POST", "/api/jobs", {"clip": 0, "project": PLAN, "name": "my film"}, **X)          # a file that is there stays
+    while len(json.loads(site("GET", "/api/jobs")[1])) < 2: time.sleep(.05)
+    assert wait(site, "done")["files"] == ["shot1_2.mp4"] and sorted(f.name for f in (site.out / "my film").iterdir()) == ["shot1.mp4", "shot1_2.mp4"] and not list(site.out.glob(".insv-*"))
 
-def test_parallax_needs_its_network(site, monkeypatch):
-    monkeypatch.delenv("INSV_PARALLAX", raising=False)
-    assert site("POST", "/api/jobs", {"clip": 0, "stitch": "parallax"}, **{"X-Insv": "1"})[0] == 400
-    assert json.loads(site("GET", "/api/clips")[1])["parallax"] is False
-    monkeypatch.setattr(web.parallax, "model", lambda: "x")
-    assert site("POST", "/api/jobs", {"clip": 0, "stitch": "parallax"}, **{"X-Insv": "1"})[0] == 200
-    assert json.loads(site("GET", "/api/clips")[1])["parallax"] is True
+def test_render_one_film_or_every_shot(site):
+    two = {"shots": [{"name": "a", "end": 1}, {"name": "b", "start": 2, "end": 3}]}
+    assert len(json.loads(site("POST", "/api/jobs", {"clip": 0, "project": two, "make": "film"}, **X)[1])) == 1 and wait(site, "done")["count"] == 60
+    assert len(json.loads(site("POST", "/api/jobs", {"clip": 0, "project": two}, **X)[1])) == 2
 
-def test_encoder_options(site, monkeypatch):
-    seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
-    site("POST", "/api/jobs", {"clip": 0}, **{"X-Insv": "1"}); wait(site, "done")
-    assert "--crf" not in seen[0] and "--preset" not in seen[0] and seen[0][seen[0].index("--sound") + 1] == "sdk"
-    site("POST", "/api/jobs", {"clip": 0, "encoder": "own", "crf": 20, "sound": "copy", "ten": True}, **{"X-Insv": "1"})
-    while len(seen) < 2: time.sleep(.05)
-    assert seen[1][seen[1].index("--crf") + 1] == "20" and "--10bit" in seen[1] and "copy" in seen[1]
+def test_render_copied_sound_and_pictures(site):
+    """What insv render has no word for goes to insv video and insv frames, with the options of the shot"""
+    plan = {"options": {"denoise": False, "crf": 20}, "shots": [{"start": 1, "end": 2, "options": {"exposure": -20}, "keys": [{"time": 1, "yaw": 5}]}]}
+    site("POST", "/api/jobs", {"clip": 0, "project": plan, "copy": True}, **X); wait(site, "done"); a = site.seen[0]
+    assert a[0] == "video" and a[a.index("--start") + 1] == "30" and a[a.index("--count") + 1] == "30" and a[-3:] == ["--sound", "copy", "--progress"] and {"--no-denoise", "--crf=20", "--exposure=-20"} <= set(a)
+    site("POST", "/api/jobs", {"clip": 0, "project": plan, "make": "picture", "frame": 40}, **X)
+    while len(site.seen) < 2: time.sleep(.05)
+    b = site.seen[1]; assert b[0] == "frames" and b[b.index("--start") + 1] == "40" and b[b.index("--count") + 1] == "1" and "--crf=20" not in b and json.loads(b[b.index("--keys") + 1]) == [{"time": 1, "yaw": 5}]
 
 def test_cancel(site):
-    site("POST", "/api/jobs", {"clip": 0, "start": 7}, **{"X-Insv": "1"}); wait(site, "running")
-    assert site("POST", "/api/jobs/1/cancel", {}, **{"X-Insv": "1"})[0] == 200
-    wait(site, "cancelled")
+    site("POST", "/api/jobs", {"clip": 0, "project": {"shots": [{"name": "slow"}]}}, **X); wait(site, "running")
+    assert site("POST", "/api/jobs/1/cancel", {}, **X)[0] == 200
+    wait(site, "cancelled"); time.sleep(.2); assert not list(site.out.glob("*/*")) and not list(site.out.glob(".insv-*"))
 
-def test_colour(site):
-    assert site("POST", "/api/jobs", {"clip": 0, "start": 1, "count": 9, "adjust": {"exposure": -20, "tint": 0}}, **{"X-Insv": "1"})[0] == 200
-    assert "_adjusted_" in wait(site, "done")["name"]
-    assert site("GET", "/api/frame/0?exposure=200")[0] == 400
-
-def test_colour_options():
-    assert web._sliders({"exposure": -20, "tint": 0, "definition": 5}) == ["--exposure=-20", "--definition=5"]
-
-def test_deflicker(site, monkeypatch):
-    seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
-    assert site("POST", "/api/jobs", {"clip": 0, "count": 2, "deflicker": "50"}, **{"X-Insv": "1"})[0] == 200
-    assert "_deflicker_50_0-1" in wait(site, "done")["name"] and seen[0][seen[0].index("--deflicker"):][:2] == ["--deflicker", "50"]
-    assert site("POST", "/api/jobs", {"clip": 0, "deflicker": "55"}, **{"X-Insv": "1"})[0] == 400 and web._deflicker({}, None) == []
-
-def test_enhance(site, monkeypatch):
-    seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
-    assert site("POST", "/api/jobs", {"clip": 0, "count": 2, "enhance": "vivid", "enhance-strength": 60}, **{"X-Insv": "1"})[0] == 200
-    assert "_vivid-60_0-1" in wait(site, "done")["name"] and seen[0][seen[0].index("--enhance"):][:4] == ["--enhance", "vivid", "--enhance-strength", "60"]
-    site("GET", "/api/frame/0?enhance=natural&enhance-strength=30"); assert seen[1][-4:] == ["--enhance", "natural", "--enhance-strength", "30"]
-    assert site("GET", "/api/frame/0?enhance=loud")[0] == 400 and web._enhance({}) == web._enhance({"enhance": "vivid", "enhance-strength": 0}) == []
-
-def test_view(site):
-    key = {"yaw": 10, "pitch": 0, "roll": 0, "fov": 80, "distance": 0}; ask = lambda **v: site("POST", "/api/jobs", {"clip": 0, "start": 1, "count": 9, "view": v}, **{"X-Insv": "1"})
-    assert ask(size="1080x1920", panini=False, keys=[{"frame": 3, **key}, {"frame": 9, **key}])[0] == 200
-    assert "1080x1920" in wait(site, "done")["name"]
-    for bad in ({}, {"keys": []}, {"keys": [{"frame": 100, **key}]}, {"keys": [{"frame": 1, "zoom": 1}]}, {"keys": [{"frame": 3}, {"frame": 2}]}, {"size": "9x9", "keys": [{"frame": 3}]}): assert ask(**bad)[0] == 400 or not bad
-
-def test_view_options():
-    clip = render.Clip(Path("a.insv"), {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100, 0, 0, 0)
-    size, options = web._view({"panini": True, "keys": [{"frame": 15, "yaw": 5}]}, clip)
-    assert size == "1920x1080" and options == ["--view", "panini", "--keys", '[{"time": 0.5, "yaw": 5}]']
-
-def test_photo_view(tmp_path, monkeypatch):
-    """A photo takes the view on the screen like a clip, and gives a JPEG"""
-    monkeypatch.setattr(render.Clip, "open", classmethod(lambda cls, p: Photo(p, {}, "X4", (2944, 2944)))); (tmp_path / "a.insp").write_bytes(b"x")
-    monkeypatch.setattr(web, "_spawn", lambda args: web.subprocess.Popen(["true"], stderr=web.subprocess.PIPE, text=True, start_new_session=True))
-    s, app = web.server(tmp_path, tmp_path / "out", 0)
-    app.add({"clip": 0, "view": {"size": "1080x1080", "keys": [{"frame": 0, "pitch": -90, "fov": 137, "distance": 1}]}, "adjust": {"exposure": 20}})
-    job = app.jobs[1]; s.server_close(); app.close()
-    assert job["path"].name == "a_1080x1080_optflow_adjusted_view.jpg" and job["args"][0] == "photo"
-    assert job["args"][3:] == ["--size", "1080x1080", "--stitch", "optflow", "--exposure=20", "--view", "perspective", "--keys", '[{"time": 0.0, "pitch": -90, "fov": 137, "distance": 1}]']
-
-def test_sdk_filters(site, monkeypatch, tmp_path):
-    ask = lambda: site("POST", "/api/jobs", {"clip": 0, "start": 1, "count": 9, "sdk-defringe": True}, **{"X-Insv": "1"})
-    monkeypatch.delenv("INSV_SDK", raising=False)
-    assert not json.loads(site("GET", "/api/clips")[1])["sdk"] and ask()[0] == 400 and b"MediaSDK" in ask()[1]
+def test_parallax_and_the_sdk(site, monkeypatch, tmp_path):
+    says = lambda: json.loads(site("GET", "/api/clips")[1]); ask = lambda **o: site("POST", "/api/jobs", {"clip": 0, "project": {"options": o, "shots": [{}]}}, **X)
+    monkeypatch.setattr(web.parallax, "model", lambda: None); assert says()["parallax"] is False
+    monkeypatch.setattr(web.parallax, "model", lambda: "x"); assert says()["parallax"] is True
+    assert not says()["sdk"]
     for f in (sdknet.LIBRARY, "bin/models/" + sdknet.COLORPLUS, "bin/models/" + sdknet.DEFRINGE):
         (tmp_path / "sdk" / f).parent.mkdir(parents=True, exist_ok=True); (tmp_path / "sdk" / f).write_bytes(b"x")
-    monkeypatch.setenv("INSV_SDK", str(tmp_path / "sdk"))
-    assert json.loads(site("GET", "/api/clips")[1])["sdk"] and ask()[0] == 200 and "_sdk-defringe_" in wait(site, "done")["name"]
+    monkeypatch.setenv("INSV_SDK", str(tmp_path / "sdk")); assert says()["sdk"] and ask(**{"sdk-defringe": True})[0] == 200
 
-def test_filters(site, monkeypatch):
-    seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
-    site("POST", "/api/jobs", {"clip": 0, "denoise": False, "defringe": True, "cooling-shell": True}, **{"X-Insv": "1"})
-    assert "_no-denoise_cooling-shell_" in wait(site, "done")["name"]
-    assert "--no-denoise" in seen[0] and "--cooling-shell" in seen[0] and not any("deflicker" in x or "defringe" in x or "fusion" in x or "accessory" in x for x in seen[0])
-    assert site("POST", "/api/jobs", {"clip": 0, "denoise": "yes"}, **{"X-Insv": "1"})[0] == 400
+def test_paused_picture(site):
+    """The options of the project go to insv frames, without those that only a film has"""
+    q = web.urllib.parse.urlencode({"n": 7, "width": 1920, "options": json.dumps({"stitch": "dynamic", "fusion": False, "crf": 20, "deflicker": "50", "enhance": "vivid"})})
+    site("GET", "/api/frame/0?" + q); a = site.seen[0]
+    assert a[0] == "frames" and a[a.index("--start") + 1] == "7" and a[-3:] == ["--stitch=dynamic", "--no-fusion", "--enhance=vivid"]
+    for bad in ("n=100", "n=0&width=9", "n=0&options=[1]", "n=0&options=%7B%22out%22:1%7D"): assert site("GET", "/api/frame/0?" + bad)[0] == 400, bad
+
+def test_projects(site, tmp_path):
+    assert site("POST", "/api/project/0", {"name": "x", "project": PLAN})[0] == 403
+    for bad in ({"name": "../x", "project": PLAN}, {"name": "", "project": PLAN}, {"name": "x", "project": {"shots": [{"zoom": 1}]}}, {"name": "x"}): assert site("POST", "/api/project/0", bad, **X)[0] == 400
+    assert site("POST", "/api/project/0", {"name": "Été 1", "project": PLAN}, **X)[0] == 200
+    file = site.out / "projects" / "Été 1.json"; plan = project.load(file); assert plan["clip"] == str(tmp_path / "a.insv") and project.check(plan, file.parent).shots[0].frames == 30
+    assert json.loads(site("GET", "/api/project/0/%C3%89t%C3%A9%201")[1])["shots"][0]["keys"] == [{"time": 1, "yaw": 5}]
+    c = json.loads(site("GET", "/api/clips")[1])["clips"][0]; assert c["project"] == {"name": "Été 1", "shots": 1}
+
+def test_card_of_a_damaged_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); (tmp_path / "a.insv").write_bytes(b"x")
+    s, app = web.server(tmp_path, tmp_path / "out", 0); s.server_close(); app.close()
+    with pytest.raises(ValueError, match="a.insv cannot be read. It is damaged"): app.clip(0)
+
+@pytest.fixture(scope="module")
+def film(tmp_path_factory):
+    return synthetic.make(tmp_path_factory.mktemp("film") / "a.insv")
+
+def test_draft(film, monkeypatch, tmp_path):
+    """Cards and the small copy are made outside the clip's folder, and the draft shows the marks where they were painted"""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path)); before = {f: f.stat().st_mtime for f in film.parent.iterdir()}
+    clip = draft.readable(film); assert draft.small(clip) is None
+    draft.make(clip, lambda *_: None); assert draft.small(clip).is_file() and 0 < draft.used() == sum(f.stat().st_size for f in tmp_path.rglob("*") if f.is_file())
+    assert draft.strip(clip).is_file() and {f: f.stat().st_mtime for f in film.parent.iterdir()} == before
+    both, table, turn = draft.frame(draft.small(clip), 5.7 / synthetic.RATE), draft.table(clip), draft.turns(clip)[6]; off = {}
+    for name, (lon, lat, colour) in synthetic.MARKS.items():
+        p = draft.picture(both, table, turn, view.View(yaw=lon, pitch=lat, fov=24), (240, 240)); near = np.abs(p[..., ::-1].astype(int) - colour).sum(-1) < 110
+        y, x = np.nonzero(near); off[name] = max(abs(x.mean() - 119.5), abs(y.mean() - 119.5)) / 10
+    assert max(off.values()) < .4, off                                         # degrees: the draft does not undo the rolling shutter
+    draft.trim(0); assert draft.small(clip) is None
+
+@pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
+def test_in_the_browser(film, monkeypatch, tmp_path):
+    """Open the folder, a clip, aim, two keyframes, save, come back: they are there"""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_DECODE", "cpu"); folder = tmp_path / "clips"; folder.mkdir(); shutil.copy(film, folder / "a.insv"); (folder / "bad.insv").write_bytes(b"x")
+    s, app = web.server(folder, tmp_path / "out", 0); app.prepare(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/") as b:
+            b.wait("document.querySelectorAll('.card .strip[style*=url]').length===1&&document.querySelector('.tag.bad')", 40)
+            b.js("store.set('pq','0')||($('pq').value='0')"); b.click(".card[data-id='0']"); b.wait("C&&haveSmall&&tableReady&&turns&&seen>=0", 40)
+            assert b.js("[$('which').textContent,P.size,shot().sphere,shot().keys.length]") == ["draft", "1920x1080", False, 1]
+            yaw = b.js("shot().keys[0].yaw"); b.drag((400, 300), (520, 300)); assert b.js("shot().keys[0].yaw") < yaw - 5
+            b.js("seek(.4)"); b.wait("!video.seeking&&seen===12"); b.click("#addk"); b.drag((400, 300), (300, 340)); assert b.js("[shot().keys.length,dirty]") == [2, True]
+            b.key("ArrowLeft"); assert b.js("frameOf(T)") == 11
+            for tab in ("flat", "color", "fix", "info", "help", "objects", "timeline"): b.click(f"[data-tab={tab}]"); assert b.js(f"$('tab-{tab}').offsetHeight") > 0
+            path = [{"time": t, "yaw": y, "pitch": -y / 3, "roll": 0, "fov": 60 + y / 2, "distance": 0, "move": m} for t, y, m in ((0, 0, "ease"), (.1, 20, "smooth"), (.2, 50, "smooth"), (.35, 40, "smooth"), (.4, 70, "linear"), (.5, 10, "hold"), (.6, 0, "ease"))]
+            move = view.path(path); times = [i / 90 for i in range(60)]
+            for t, seen in zip(times, b.js(f"{json.dumps(times)}.map(t=>pathAt({json.dumps(path)},t))")): assert all(abs(seen[k] - getattr(move.at(t), k)) < 1e-9 for k in seen), t       # the page has view.Move once more
+            keys = b.js("JSON.stringify(toProject().shots[0].keys)")
+            b.click("#lib"); b.wait("document.querySelector('.tag.warn')"); b.js("location.hash='#0'"); b.wait("C&&shots.length"); assert b.js("[dirty,shot().keys.length]") == [True, 2]     # left without saving
+            b.click("#save"); b.wait("!dirty"); b.js("store.set('gone',null)||location.reload()"); time.sleep(.5); b.wait("C&&shots.length&&haveSmall", 20)
+            assert b.js("JSON.stringify(toProject().shots[0].keys)") == keys and b.js("[dirty,projectName]") == [False, "a"]
+            b.js("location.hash='#1'"); b.wait("$('msg').textContent.includes('cannot be read')")
+            assert not b.errors and all(u.startswith((f"http://127.0.0.1:{s.server_address[1]}/", "data:", "blob:")) for u in b.requests)
+    finally:
+        s.shutdown(); s.server_close(); app.close()
 
 
 def test_address_through_a_pipe(tmp_path):

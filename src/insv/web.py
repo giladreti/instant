@@ -1,10 +1,12 @@
-"""The web UI: look at stitched frames in a 360 viewer and queue exports.
+"""The web UI: a page with the clips of a folder, and an editor for each.
 
-Every picture and every export is made by an `insv` process of its own, so the page can do only what the command line does.
+Every stitched picture and every export is made by an `insv` process of its own, so the page can do only what the command line does.
+What the page plays, and shows until a stitched picture is there, is the draft of draft.py.
 The server listens on 127.0.0.1, checks the Host header, and wants a custom header on every POST, which other sites cannot send.
 Clips are named by their number in the list, never by a path from the page.
 """
 import collections
+import contextlib
 import dataclasses
 import hashlib
 import http.server
@@ -15,22 +17,23 @@ import re
 import signal
 import subprocess
 import sys
+import shutil
 import tempfile
 import threading
+import time
 import urllib.parse
-from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, enhance, export, lampflicker, parallax, render, sdknet, view
+from . import accessory, adjust, draft, parallax, project, render, sdknet, view
 
-PAGE = Path(__file__).with_name("web.html")
+PAGE = Path(__file__).with_name("page")
+FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("editor.js", "text/javascript"))}}
 LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
-VIEWS = "1920x1080", "2560x1440", "3840x2160", "1080x1920", "2160x3840", "1080x1080", "2160x2160"       # of a flat view
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
-STEADY = {"flowstate": [], "lock": ["--direction-lock"], "unstabilised": ["--no-flowstate"]}
-ENDINGS = {"video": ".mp4", "photo": ".jpg"}
-KEPT = 200                                       # preview pictures on disk
+STEADY = "flowstate", "lock", "unstabilised"
+FILM = *project.FILM, "sound", "deflicker"           # options without a meaning for one picture; our deflicker first has to read seconds of the clip
+KEPT = 600e6                                     # bytes of preview pictures on disk
 
 
 def find(target):
@@ -53,9 +56,14 @@ def _stop(process):
         pass
 
 
-def _spawn(args):
-    return subprocess.Popen([sys.executable, "-m", "insv", *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+def _spawn(args, module="insv"):
+    return subprocess.Popen([sys.executable, "-m", module, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                             text=True, start_new_session=True)
+
+
+def _helper(args, **more):
+    """draft.py in a process of its own, with less claim to the processor than what the user waits for"""
+    return subprocess.Popen([sys.executable, "-m", "insv.draft", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, preexec_fn=lambda: os.nice(5), **more)
 
 
 def _number(o, key, low, high, default=None):
@@ -72,68 +80,9 @@ def _choice(o, key, values, default):
     return v
 
 
-USUAL = "fusion", "denoise", "defringe", "sdk-deflicker"          # on by default; the command line leaves out what a clip cannot have
-EXTRA = "cooling-shell", "sdk-colorplus", "sdk-defringe"
-
-
-def _filters(o):
-    """What differs from the defaults, as options of the command line"""
-    on = [f"--no-{k}" for k in USUAL if not _choice(o, k, (True, False), True)] + [f"--{k}" for k in EXTRA if _choice(o, k, (True, False), False)]
-    if any(k.startswith("--sdk") for k in on):                   # not for --no-sdk-
-        sdknet.folder()
-    return on
-
-
-def _enhance(o):
-    """Our own enhancement, as options of the command line"""
-    style = _choice(o, "enhance", ("", *enhance.STYLES), "")
-    strength = _number(o, "enhance-strength", 0, 100, 100)
-    return ["--enhance", style, "--enhance-strength", str(strength)] if style and strength else []
-
-
-def _deflicker(o, clip):
-    """Our own deflicker, as an option of the command line. Exports only: it has to read seconds of the clip around a frame first"""
-    kind = _choice(o, "deflicker", ("", *lampflicker.CHOICES), "")
-    if kind and clip.photo:
-        raise ValueError("deflicker is not for photos")
-    return ["--deflicker", kind] if kind else []
-
-
-def _stitch(o, default):
-    kind = _choice(o, "stitch", render.STITCH, default)
-    if kind.startswith("sdk"):
-        sdknet.folder()
-    if kind == "parallax":
-        parallax.model()
-    return kind
-
-
-def _sliders(o):
-    """The colour sliders that are not at 0, as options of the command line"""
-    if not isinstance(o, dict):
-        raise ValueError("adjust must be an object")
-    return [f"--{k}={v}" for k, v in adjust.check(o).items()]
-
-
-def _accessory(o, clip):
-    """What was in front of the lenses, as an option of the command line. auto, the default: what the clip says, if it does"""
-    name = _choice(o, "accessory", ("auto", "none", *accessory.TYPES), "auto")
-    if name in accessory.TYPES:
-        accessory.number(name, clip.camera)
-    return ["--accessory", name] if name != "auto" else []
-
-
-def _view(o, clip):
-    """(size, options of the command line) of a flat view: {"size": ..., "panini": ..., "keys": [{"frame": n, "yaw": ...}, ...]}"""
-    if not isinstance(o, dict) or not isinstance(o.get("keys"), list) or not 1 <= len(o["keys"]) <= 500:
-        raise ValueError("a view needs from 1 to 500 keyframes")
-    size, keys = _choice(o, "size", VIEWS, VIEWS[0]), []
-    for k in o["keys"]:
-        if not isinstance(k, dict):
-            raise ValueError("a keyframe must be an object")
-        keys.append({"time": float(_number(k, "frame", 0, clip.frames - 1) / Fraction(clip.rate)), **{n: v for n, v in k.items() if n != "frame"}})
-    view.path(keys)
-    return size, ["--view", "panini" if o.get("panini") is True else "perspective", "--keys", json.dumps(keys)]
+def _words(options):
+    """Options of a project file, as the command line has them"""
+    return [f"--{'no-' * (v is False)}{k}" if isinstance(v, bool) else f"--{k}={v}" for k, v in options.items()]
 
 
 def _fits(name, camera):
@@ -153,40 +102,150 @@ def _has(find):
 class App:
     def __init__(self, target, out):
         self.clips, self.out = find(target), Path(out).expanduser().resolve()
+        self.one = Path(target).expanduser().is_file()
+        self.cards, self.helpers, self.closing = {}, set(), False
+        self.copies = {}                                   # clip -> {"state", "done", "error"} of a small copy that is made here
         self.opened, self.lock = {}, threading.Lock()
         self.jobs, self.ids, self.wake = collections.OrderedDict(), itertools.count(1), threading.Condition()
         self.cache = tempfile.TemporaryDirectory(prefix="insv-web-")
         self.showing, self.preview = None, threading.Lock()
         threading.Thread(target=self._work, daemon=True).start()
 
+    def prepare(self):
+        """Dates, lengths and pictures of the cards, in the background; what was made before is there at once"""
+        threading.Thread(target=self._prepare, daemon=True).start()
+
     # --- clips -------------------------------------------------------------------------------------------------------
     def clip(self, n):
         with self.lock:
             if n not in self.opened:
-                self.opened[n] = render.Clip.open(self.clips[n])
+                self.opened[n] = draft.readable(self.clips[n])
             return self.opened[n]
 
     def about(self, n):
         c = self.clip(n)
         return {"name": c.path.name, "camera": c.camera, "lens": list(c.size), "rate": c.rate, "frames": c.frames, "bits": 10 if c.ten_bit else 8, "photo": c.photo,
-                "firmware": c.meta.get("fw_version", ""), "noted": accessory.noted(c), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
+                "firmware": c.meta.get("fw_version", ""), "path": str(c.path), "mb": round(c.path.stat().st_size / 1e6), "date": draft.about(c)["date"], "time": draft.about(c)["time"], "cache": draft.used(), "cached": str(draft.home()), "small": "the camera's, .lrv" if not c.photo and draft.beside(c.path) else "made here" if draft.small(c) else "", "sound": bool(getattr(c, "channels", 0)), "projects": [self._summary(p, d) for p, d in self.projects(n)], "noted": accessory.noted(c), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
 
     def listing(self):
-        return {"clips": [{"id": i, "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6)} for i, p in enumerate(self.clips)],
-                "out": str(self.out), "sizes": SIZES, "presets": PRESETS, "views": VIEWS, "modes": {k: dataclasses.asdict(v) for k, v in view.MODES.items()}, "farthest": view.FARTHEST, "sliders": adjust.SLIDERS, "sdk": _has(sdknet.folder), "parallax": _has(parallax.model)}
+        projects = self.projects()
+        return {"clips": [{"id": i, "path": str(p), "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6), "photo": p.suffix.lower() == ".insp", **{k: bool(v) if k == "strip" else v for k, v in self.cards.get(i, {}).items()},
+                           "project": next((self._summary(f, d) for f, d in projects if self._about(f, d) == p.resolve()), None)} for i, p in enumerate(self.clips)],
+                "out": str(self.out), "folder": str(os.path.commonpath([p.parent for p in self.clips])), "one": self.one, "sizes": SIZES, "presets": PRESETS, "modes": {k: dataclasses.asdict(v) for k, v in view.MODES.items()}, "farthest": view.FARTHEST, "sliders": adjust.SLIDERS, "thumbs": draft.THUMBS,
+                "sdk": _has(sdknet.folder), "parallax": _has(parallax.model)}
+
+    def _prepare(self):
+        p = self._help(["cards", *map(str, self.clips)])
+        for line in p.stdout if p else ():
+            d = json.loads(line)
+            n = d.pop("n")
+            strip = d.pop("strip", None)
+            with self.lock:
+                self.cards[n] = {**self.cards.get(n, {}), **d.pop("about", {}), **d, **({"strip": strip} if strip else {})}
+        self._done(p)
+        draft.trim()
+
+    def _help(self, args):
+        with self.lock:
+            if self.closing:
+                return None
+            p = _helper(args)
+            self.helpers.add(p)
+            return p
+
+    def _done(self, p):
+        """What it said when it failed, or None"""
+        if not p:
+            return "the server ends"
+        said = p.communicate()[1]
+        with self.lock:
+            self.helpers.discard(p)
+        return (said.strip().split("\n")[-1][-300:] or "it was stopped") if p.returncode else None
+
+    # --- the draft that is played ------------------------------------------------------------------------------------
+    def turns(self, n, steady):
+        c = self.clip(n)
+        file = draft.folder(c.path) / f"turns-{steady}.npy"
+        if not file.is_file() and (error := self._done(self._help(["turns", steady, str(c.path)]))):
+            raise ValueError(error)
+        return draft.np.load(file).astype("<f4").tobytes()
+
+    def copy(self, n, make=False):
+        """How far the small copy of a clip is; make: begin it"""
+        c = self.clip(n)
+        if draft.small(c):
+            return {"state": "ready"}
+        with self.lock:
+            j = self.copies.get(n)
+            if make and (not j or j["state"] == "failed"):
+                j = self.copies[n] = {"state": "running", "done": 0, "count": c.frames}
+                threading.Thread(target=self._copy, args=(c, j), daemon=True).start()
+            return dict(j or {"state": "none"})
+
+    def _copy(self, c, j):
+        p = self._help(["small", str(c.path)])
+        for line in p.stdout if p else ():
+            j["done"] = json.loads(line)["frames"]
+        error = self._done(p)
+        j.update(state="failed", error=error) if error else j.update(state="ready")
+
+    # --- projects ----------------------------------------------------------------------------------------------------
+    def projects(self, n=None):
+        """[(file, what is in it), ...], the newest first; n: of that clip"""
+        out = []
+        for f in (self.out / "projects").glob("*.json"):
+            try:
+                out.append((f.stat().st_mtime, f, json.loads(f.read_text())))
+            except (OSError, ValueError):
+                continue
+        return [(f, d) for _, f, d in sorted(out, key=lambda x: -x[0]) if isinstance(d, dict) and (n is None or self._about(f, d) == self.clips[n].resolve())]
+
+    @staticmethod
+    def _about(file, data):
+        return (file.parent / str(data.get("clip", ""))).resolve()
+
+    @staticmethod
+    def _summary(file, data):
+        shots = data.get("shots")
+        return {"name": file.stem, "shots": len(shots) if isinstance(shots, list) else 0}
+
+    def project(self, n, name):
+        return next(d for f, d in self.projects(n) if f.stem == name)
+
+    def save(self, n, name, data):
+        """Writes the project file; a name that belongs to another clip is refused"""
+        self.title(name)
+        if not isinstance(data, dict):
+            raise ValueError("a project must be an object")
+        self.check(n, data)
+        file = self.out / "projects" / f"{name}.json"
+        if file.exists() and not any(f == file for f, _ in self.projects(n)):
+            raise ValueError(f"{name} is the project of another clip: choose another name")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        data = {"insv": 1, **data, "clip": str(self.clips[n])}
+        project.save(data, file)
+        return {"name": name, "file": str(file)}
 
     # --- preview ----------------------------------------------------------------------------------------------------
-    def picture(self, n, frame, width, stitch, steady, look=()):
-        """Path of the stitched frame as PNG. look: more options of the command line. A newer request ends the one before."""
+    def check(self, n, data, **how):
+        """The project of a clip, checked by project.py: ValueError with a line for each mistake"""
+        return project.check({"insv": 1, **data, "clip": str(self.clip(n).path)}, **how)
+
+    def picture(self, n, frame, width, options):
+        """Path of the stitched sphere as PNG, with these options of a project. A newer request ends the one before."""
         c = self.clip(n)
         if not 0 <= frame < c.frames:
             raise ValueError(f"the clip has {c.frames} frames")
-        d = Path(self.cache.name) / hashlib.sha256(repr((n, width, stitch, steady, look)).encode()).hexdigest()[:16]
+        if not isinstance(options, dict):
+            raise ValueError("options must be an object")
+        options = {k: v for k, v in options.items() if k not in FILM}
+        self.check(n, {"options": options, "shots": [{}]})
+        d = Path(self.cache.name) / hashlib.sha256(repr((n, width, sorted(options.items()))).encode()).hexdigest()[:16]
         file = d / f"{frame}.png"
         if file.exists():
             os.utime(file)
             return file
-        args = ["frames", str(c.path), str(d), "--size", f"{width}x{width // 2}", "--start", str(frame), "--stitch", stitch, *STEADY[steady], *look]
+        args = ["frames", str(c.path), str(d), "--size", f"{width}x{width // 2}", "--start", str(frame), *_words(options)]
         with self.lock:
             if self.showing:
                 _stop(self.showing)
@@ -198,58 +257,98 @@ class App:
                 self.showing = None
         if code:
             file.unlink(missing_ok=True)
-            if code < 0:
+            if code in (-signal.SIGTERM, -signal.SIGKILL, 128 + signal.SIGTERM):
                 raise InterruptedError
             raise RuntimeError(errors.strip()[-400:] or "ffmpeg failed")
-        old = sorted(Path(self.cache.name).glob("*/*.png"), key=lambda p: p.stat().st_mtime)
-        for p in old[:-KEPT]:
-            p.unlink(missing_ok=True)
+        room = KEPT
+        for p in sorted(Path(self.cache.name).glob("*/*.png"), key=lambda p: -p.stat().st_mtime):
+            room -= p.stat().st_size
+            if room < 0 and p != file:
+                p.unlink(missing_ok=True)
         return file
 
     # --- exports ----------------------------------------------------------------------------------------------------
     def add(self, o):
+        """Queue a render. make: film (all shots in one), shots (a file for each), picture (one frame as it will look), frames (PNG). shots: their
+        names, all without it. copy: keep the clip's own sound, which only a shot without cuts, speeds and fades can"""
         n = _number(o, "clip", 0, len(self.clips) - 1)
-        c = self.clip(n)
-        kind = "photo" if c.photo else _choice(o, "kind", ("video", "frames"), "video")
-        width = _choice(o, "width", SIZES, 5760)
-        start = _number(o, "start", 0, c.frames - 1, 0)
-        count = _number(o, "count", 1, c.frames - start, c.frames - start)
-        stitch = _stitch(o, "optflow")
-        steady = _choice(o, "steady", tuple(STEADY), "flowstate")
-        look = _sliders(o.get("adjust", {}))
-        adjusted, front = bool(look), [*_accessory(o, c), *_filters(o), *_deflicker(o, c)]
-        ours = _enhance(o)
-        size, flat = _view(o["view"], c) if o.get("view") else (f"{width}x{width // 2}", [])
-        look += flat
-        args = ["--size", size, "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady], *front, *ours, *look]
-        name = f"{c.path.stem}_{size if flat else width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}{''.join('_' + x.lstrip('-') for x in front if x != '--accessory')}{'_' + '-'.join(ours[1::2]) if ours else ''}{'_adjusted' if adjusted else ''}{'_view' if flat else ''}_{start}-{start + count - 1}"
-        if kind == "photo":
-            args = ["--size", size, "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else []), *front, *ours, *look]
-            name = name.rsplit("_", 1)[0]
-        if kind == "video":
-            args += ["--codec", _choice(o, "codec", ("libx264", "libx265"), "libx264"), "--sound", _choice(o, "sound", export.SOUND, "sdk"), "--progress"]
-            own = ["--crf", str(_number(o, "crf", 0, 51, 18)), "--preset", _choice(o, "preset", PRESETS, "fast")]
-            if _choice(o, "encoder", ("sdk", "own"), "sdk") == "own":
-                args += own
-            if _choice(o, "ten", (True, False), False):
-                args.append("--10bit")
+        c, data, make, names = self.clip(n), o.get("project"), _choice(o, "make", ("film", "shots", "picture", "frames"), "shots"), o.get("shots")
+        if not isinstance(data, dict) or names is not None and not isinstance(names, list):
+            raise ValueError("a render needs a project, and shots is a list of names")
+        title = self.title(o.get("name") or c.path.stem)
+        plan = self.check(n, data, only=names)
+        data = {"insv": 1, **data, "clip": str(c.path)}
+        plain = make in ("picture", "frames") or o.get("copy") is True and not c.photo
+        jobs = [{"shot": s} for s in plan.shots] if plain or make == "shots" else [{}]
+        if make == "picture":
+            jobs = jobs[:1]
         with self.wake:
-            taken, end = {j["path"] for j in self.jobs.values()}, ENDINGS.get(kind, "")
-            path, i = self.out / f"{name}{end}", 1
-            while path in taken or path.exists():
-                i += 1
-                path = self.out / f"{name}_{i}{end}"
-            job = {"id": next(self.ids), "kind": kind, "path": path, "state": "waiting", "done": 0, "count": count, "start": start, "error": "", "process": None,
-                   "args": [kind, str(c.path), str(path), *args]}
-            self.jobs[job["id"]] = job
+            out = []
+            for j in jobs:
+                s, first = j.get("shot"), 0
+                if s:
+                    count, first = sum(t.many for p in s.pieces for t in p), s.pieces[0][0].first
+                else:
+                    count = sum(t.many for s in plan.shots for p in s.pieces for t in p)
+                if make == "picture" and not c.photo:
+                    first, count = _number(o, "frame", 0, c.frames - 1), 1
+                elif plain and (len(s.pieces) > 1 or len(s.pieces[0]) > 1 or s.pieces[0][0].speed != 1 or any(s.fade)):
+                    raise ValueError(f"{s.name} has cuts, speeds or fades: PNG frames and copied sound are for shots without")
+                job = {"id": next(self.ids), "make": make, "folder": self.out / title, "state": "waiting", "done": 0, "count": count, "error": "", "notes": [], "files": [], "process": None,
+                       "name": f"{title}: {s.name if s else ', '.join(s.name for s in plan.shots)}" + (f", frame {first}" if make == "picture" and not c.photo else "")}
+                if c.photo or not plain:
+                    job["plan"], job["words"] = data, ["film" if make == "film" and not c.photo else "shots", *([s.name] if s else names or [])]
+                else:
+                    raw = next(x for i, x in enumerate(data["shots"]) if x.get("name", f"shot{i + 1}") == s.name)
+                    options = {**data.get("options", {}), **raw.get("options", {})}
+                    options = {k: v for k, v in options.items() if make == "shots" and k != "sound" or k not in FILM}
+                    flat = ["--view", raw.get("view") or "perspective", "--keys", json.dumps([{k: v for k, v in x.items() if k != "speed"} for x in raw.get("keys", [])] or [{"time": 0}])] if s.look else []
+                    job["words"] = ["video" if make == "shots" else "frames", str(c.path), s.name + (f"_{first}" if make == "picture" else "") + (".mp4" if make == "shots" else ""),
+                                    "--size", "%dx%d" % s.size, "--start", str(first), "--count", str(count), *_words(options), *flat, *(["--sound", "copy", "--progress"] if make == "shots" else [])]
+                self.jobs[job["id"]] = job
+                out.append(job)
             self.wake.notify()
-        return self.show(job)
+        return [self.show(j) for j in out]
+
+    @staticmethod
+    def title(name):
+        if not isinstance(name, str) or not name.strip() or name.startswith(".") or len(name) > 120 or set(name) & set('/\\\0\n'):
+            raise ValueError("a project's name must be able to name a file")
+        return name
 
     def show(self, j):
         done = j["done"]
-        if j["kind"] == "frames" and j["state"] == "running" and j["path"].is_dir():
-            done = sum(1 for _ in j["path"].glob("*.png"))
-        return {"id": j["id"], "kind": j["kind"], "name": j["path"].name, "state": j["state"], "done": done, "count": j["count"], "error": j["error"]}
+        if j["state"] == "running" and j["words"][0] == "frames" and "temporary" in j:
+            done = sum(1 for _ in j["temporary"].glob("*/*.png"))
+        return {**{k: j[k] for k in ("id", "make", "name", "state", "count", "error", "notes")}, "done": done, "seconds": round(j.get("end", time.time()) - j["begun"]) if "begun" in j else 0,
+                "files": [f.name for f in j["files"]], "folder": str(j["folder"])}
+
+    def _begin(self, j):
+        """Everything is made in a folder of its own and moved when it is finished"""
+        self.out.mkdir(parents=True, exist_ok=True)
+        j["temporary"], j["begun"] = Path(tempfile.mkdtemp(prefix=".insv-", dir=self.out)), time.time()
+        if "plan" in j:
+            file = j["temporary"] / "plan.json"
+            file.write_text(json.dumps(j["plan"]))
+            return _spawn(["render", str(file), *j["words"]], "insv.web")
+        kind, clip, out, *more = j["words"]
+        return _spawn([kind, clip, str(j["temporary"] / out), *more])
+
+    def _keep(self, j):
+        """Moves what was made to a name that is free"""
+        d = j["temporary"]
+        (d / "plan.json").unlink(missing_ok=True)
+        if j["make"] == "picture":
+            for f in d.glob("*/*.png"):
+                f.replace(d / f"{f.parent.name}.png")
+        j["folder"].mkdir(parents=True, exist_ok=True)
+        for f in sorted(p for p in d.iterdir() if p.is_file() or any(p.iterdir())):
+            to, i = j["folder"] / f.name, 1
+            while to.exists():
+                i += 1
+                to = j["folder"] / (f"{f.stem}_{i}{f.suffix}" if f.is_file() else f"{f.name}_{i}")
+            f.replace(to)
+            j["files"].append(to)
 
     def cancel(self, n):
         with self.wake:
@@ -267,32 +366,44 @@ class App:
                 while not (j := next((j for j in self.jobs.values() if j["state"] == "waiting"), None)):
                     self.wake.wait()
                 j["state"] = "running"
-                self.out.mkdir(parents=True, exist_ok=True)
-                p = j["process"] = _spawn(j["args"])
-            tail = collections.deque(maxlen=8)
+                try:
+                    p = j["process"] = self._begin(j)
+                except OSError as e:
+                    j.update(state="failed", error=str(e))
+                    continue
+            tail = collections.deque(maxlen=12)
             for line in p.stderr:
-                if m := re.fullmatch(r"frame (\d+)", line.strip()):
+                line = line.strip()
+                if m := re.fullmatch(r"frame (\d+)", line):
                     j["done"] = int(m[1])
-                elif line.strip():
-                    tail.append(line.strip())
+                elif line:
+                    tail.append(line)
             code = p.wait()
             with self.wake:
-                j["process"] = None
+                j["process"], j["end"] = None, time.time()
                 if j["state"] == "running":
-                    j["state"], j["error"] = ("done", "") if code == 0 else ("failed", " ".join(tail)[-400:] or f"stopped with status {code}")
-                if j["state"] == "done":
-                    j["done"] = j["count"]
-                elif j["kind"] == "video":
-                    j["path"].unlink(missing_ok=True)              # half a video is of no use
+                    if code == 0:
+                        try:
+                            self._keep(j)
+                            j.update(state="done", done=j["count"], notes=[x[6:] for x in tail if x.startswith("insv: ")])
+                        except OSError as e:
+                            j.update(state="failed", error=str(e))
+                    else:
+                        j.update(state="failed", error="\n".join(tail)[-600:] or f"stopped with status {code}")
+                shutil.rmtree(j["temporary"], ignore_errors=True)
 
     def close(self):
+        with self.lock:
+            self.closing = True
+            helpers = list(self.helpers)
+        for p in helpers:
+            _stop(p)
         with self.wake:
             for j in self.jobs.values():
                 if j["process"]:
                     j["state"] = "cancelled"
                     _stop(j["process"])
-                    if j["kind"] == "video":
-                        j["path"].unlink(missing_ok=True)
+                    shutil.rmtree(j["temporary"], ignore_errors=True)
         with self.lock:
             if self.showing:
                 _stop(self.showing)
@@ -314,6 +425,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:")      # nothing from the internet
         self.end_headers()
         self.wfile.write(body)
 
@@ -347,9 +459,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             act()
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
+        except Exception as e:
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):          # the page may have left meanwhile
+                self.fault(e)
+
+    def fault(self, e):
+        try:
+            raise e
         except InterruptedError:
             self.reply({"error": "replaced by a newer request"}, code=409)
-        except (KeyError, IndexError):
+        except (KeyError, IndexError, StopIteration, FileNotFoundError):
             self.reply({"error": "not found"}, code=404)
         except (ValueError, NotImplementedError) as e:
             self.reply({"error": str(e)}, code=400)
@@ -367,25 +486,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(url.query))
         parts = url.path.strip("/").split("/")
         app = self.app
-        if url.path == "/":
-            return self.reply(PAGE.read_bytes(), "text/html; charset=utf-8")
+        if url.path in FILES:
+            name, kind = FILES[url.path]
+            return self.reply((PAGE / name).read_bytes(), f"{kind}; charset=utf-8")
         if parts == ["api", "clips"]:
             return self.reply(app.listing())
         if parts[:2] == ["api", "clip"] and len(parts) == 3:
             return self.reply(app.about(self.index(parts[2])))
-        if parts[:2] == ["api", "frame"] and len(parts) == 3:
-            o = {"width": int(q.get("width", 1920)), "stitch": q.get("stitch", "template")}
-            n = self.index(parts[2])
-            f = app.picture(n, int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _stitch(o, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
-                            [*_accessory(q, app.clip(n)), *_sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}), *_filters({k: q[k] == "1" for k in USUAL + EXTRA if k in q}),
-                             *_enhance({k: int(v) if k == "enhance-strength" else v for k, v in q.items()})])
+        if len(parts) == 3 and parts[:2] == ["api", "strip"]:
+            return self.file(Path(app.cards[self.index(parts[2])]["strip"]), "image/jpeg")
+        if len(parts) == 3 and parts[:2] == ["api", "small"]:
+            c = app.clip(self.index(parts[2]))
+            return self.file(draft.small(c) or Path("/nowhere"), "image/jpeg" if c.photo else "video/mp4")
+        if len(parts) == 3 and parts[:2] == ["api", "copy"]:
+            return self.reply(app.copy(self.index(parts[2])))
+        if len(parts) == 3 and parts[:2] == ["api", "table"]:
+            c = app.clip(self.index(parts[2]))
+            return self.reply(draft.table(c, q.get("accessory", "auto")).astype("<f4").tobytes(), "application/octet-stream")
+        if len(parts) == 3 and parts[:2] == ["api", "turns"]:
+            return self.reply(app.turns(self.index(parts[2]), _choice(q, "steady", tuple(STEADY), "flowstate")), "application/octet-stream")
+        if len(parts) == 4 and parts[:2] == ["api", "project"]:
+            return self.reply(app.project(self.index(parts[2]), urllib.parse.unquote(parts[3])))
+        if len(parts) == 3 and parts[:2] == ["api", "frame"]:
+            f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice({"width": int(q.get("width", 1920))}, "width", SIZES, 1920), json.loads(q.get("options", "{}")))
             return self.reply(f.read_bytes(), "image/png")
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])
-        if parts[:2] == ["api", "file"] and len(parts) == 3:
-            j = app.jobs[int(parts[2])]
-            if j["kind"] in ENDINGS and j["state"] == "done":
-                return self.file(j["path"], "image/jpeg" if j["kind"] == "photo" else "video/mp4")
+        if len(parts) == 4 and parts[:2] == ["api", "file"]:
+            f = app.jobs[int(parts[2])]["files"][int(parts[3])]
+            return self.file(f, {".mp4": "video/mp4", ".jpg": "image/jpeg", ".png": "image/png"}[f.suffix])
         raise KeyError
 
     def index(self, text):
@@ -396,7 +525,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def post(self):
         n = int(self.headers.get("Content-Length") or 0)
-        if self.headers.get("X-Insv") != "1" or n > 65536:
+        if self.headers.get("X-Insv") != "1" or n > 4 << 20:
             self.close_connection = True
             return self.reply({"error": "refused"}, code=403)
         o = json.loads(self.rfile.read(n) or "{}")
@@ -404,21 +533,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise ValueError("expected an object")
         if self.path == "/api/jobs":
             return self.reply(self.app.add(o))
+        if m := re.fullmatch(r"/api/project/(\d+)", self.path):
+            return self.reply(self.app.save(self.index(m[1]), o.get("name"), o.get("project")))
+        if m := re.fullmatch(r"/api/copy/(\d+)", self.path):
+            return self.reply(self.app.copy(self.index(m[1]), True))
         if m := re.fullmatch(r"/api/jobs/(\d+)/cancel", self.path):
             self.app.cancel(int(m[1]))
             return self.reply({})
         raise KeyError
 
 
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, who):
+        if not isinstance(sys.exc_info()[1], ConnectionError):             # the page has left
+            super().handle_error(request, who)
+
+
 def server(target, out, port=8360):
     app = App(target, out)
-    s = http.server.ThreadingHTTPServer(("127.0.0.1", port), type("Handler", (Handler,), {"app": app}))
-    s.daemon_threads = True
+    s = Server(("127.0.0.1", port), type("Handler", (Handler,), {"app": app}))
     return s, app
 
 
 def serve(target, out, port=8360):
     s, app = server(target, out, port)
+    app.prepare()
     print(f"http://127.0.0.1:{s.server_address[1]}/  ({len(app.clips)} clips, exports go to {app.out}; Ctrl-C ends it)", flush=True)
     signal.signal(signal.SIGTERM, signal.default_int_handler)          # `kill` ends exports too, like Ctrl-C
     try:
@@ -428,3 +569,22 @@ def serve(target, out, port=8360):
     finally:
         s.server_close()
         app.close()
+
+
+def draw(words):
+    """`render PLAN film|shots NAME...` in a process of its own: next to the plan, with a line for every frame"""
+    file, make, *names = Path(words[1]), *words[2:]
+    plan = project.check(project.load(file), file.parent, only=names or None)
+    project.render(plan, file.parent, file.parent / f"{_title(plan)}.mp4" if make == "film" else None, lambda n, total: print("frame", n, file=sys.stderr, flush=True), lambda text: print("insv:", text, file=sys.stderr))
+
+
+def _title(plan):
+    return plan.shots[0].name if len(plan.shots) == 1 else "film"
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    try:
+        draw(sys.argv[1:])
+    except (ValueError, NotImplementedError, OSError, subprocess.CalledProcessError) as e:
+        sys.exit(f"insv: {e}")

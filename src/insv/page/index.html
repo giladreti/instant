@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>insv</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css">
+</head><body>
+<div id="clips" hidden>
+ <header><h1>Clips and photos</h1><span id="where" class="dim"></span><span id="count" class="dim"></span><input id="filter" type="search" placeholder="Filter: name, date, camera, photo" aria-label="Filter the clips"></header>
+ <div id="days"></div>
+</div>
+<div id="app" hidden>
+ <div id="left">
+  <div id="stage">
+   <canvas id="gl" aria-label="The picture. Drag to aim the camera, scroll to zoom."></canvas>
+   <div id="topleft"><button id="lib" title="Back to the clips of the folder. This clip stays as you leave it, unsaved changes too, until you come back.">◀ All clips</button><div id="hud"></div></div>
+   <div id="topright"><div id="mode" hidden></div><div id="which" role="status"></div></div>
+   <div id="msg" role="alert" hidden></div>
+  </div>
+  <div id="bar">
+   <button id="play" class="video" title="Space">Play</button>
+   <button id="back" class="video" title="Left arrow">◀ frame</button><button id="fwd" class="video" title="Right arrow">frame ▶</button>
+   <button id="pk" class="video" title="[">◀ key</button><button id="nk" class="video" title="]">key ▶</button>
+   <select id="rate" class="video" title="Playback speed" aria-label="Playback speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
+   <label class="video" title="Playing stops at the end of the shot"><input type="checkbox" id="loop" checked> stay in shot</label>
+   <label><input type="checkbox" id="grid"> thirds</label>
+   <label class="video" title="Dragging the picture while it plays records the view as you steer. Checked: when you let go, the rest of the shot is shifted by the same amount, so the camera stays where you left it. Unchecked: it goes back to the next keyframe of the old path."><input type="checkbox" id="carry" checked> steering carries on</label>
+   <label class="video" title="Checked: turning the picture with the mouse or the wheel changes the project. Paused, it sets a keyframe at the playhead; playing, it records the steering. Unchecked: you only look around (key L)."><input type="checkbox" id="stick" checked> dragging sets keyframes</label>
+   <label class="video" title="Sound while playing"><input type="checkbox" id="loud"> sound</label>
+   <select id="pq" aria-label="Picture when paused" title="A quick draft is there at once. When the picture stands still, the real stitch with your settings replaces it, a few seconds later."><option value="5760">paused: real stitch, full size</option><option value="1920">paused: real stitch, 1920 wide (quicker)</option><option value="0">paused: draft only</option></select>
+   <span class="fill"></span>
+   <button id="addk" class="pri video" title="K">Add keyframe</button>
+   <button id="look" title="L">Look around</button><button id="keylook" hidden>Keyframe from this view</button>
+   <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Shift+Z">Redo</button>
+  </div>
+  <canvas id="tl" class="video" aria-label="Timeline"></canvas>
+ </div>
+ <div id="right">
+  <div id="rtop">
+   <h3 id="title">Project</h3>
+   <div class="row"><button id="save" class="pri" title="Ctrl+S">Save project</button><button id="saveas">Save as...</button><span id="dirty" class="dim fill"></span><button id="helpbtn" data-tab="help">Help</button></div>
+   <div id="tabs"><button data-tab="timeline"><span class="video">Timeline</span><span class="photo">Pictures</span></button><button data-tab="flat">Flattening</button><button data-tab="objects">Objects</button><button data-tab="color">Color &amp; effects</button><button data-tab="fix">Corrections</button><button data-tab="info">Info</button></div>
+  </div>
+  <div id="rmid">
+   <div class="tab" id="tab-timeline">
+    <h3 class="video">Shots</h3><h3 class="photo">Pictures <span>(several from one photo)</span></h3>
+    <div id="shots"></div>
+    <div class="row"><button id="newshot"><span class="video">New shot at playhead</span><span class="photo">New picture from this view</span></button><button id="delshot">Delete</button></div>
+    <h3 class="video">Selected shot</h3><h3 class="photo">Selected picture</h3>
+    <div class="row"><label for="sname">name</label><input type="text" id="sname" class="fill"></div>
+    <div class="video">
+     <div class="row"><label for="sstart">start</label><input type="number" id="sstart" step="0.01"><button id="sstartp">= playhead</button></div>
+     <div class="row"><label for="send">end</label><input type="number" id="send" step="0.01"><button id="sendp">= playhead</button></div>
+     <div class="row"><label title="Leave a stretch out of the middle of the shot: mark where it begins and where the picture comes back, then cut it out. Any number of cuts; each can be put back.">cut</label><button id="tin" title="I: this frame is the first one left out">from here</button><button id="tout" title="O: this frame is the first one that stays">to here</button><button id="tcut" class="pri" title="X">Cut out</button><button id="tkeep" title="The shot starts and ends at the marks">Keep only</button></div>
+     <div id="tmark" class="dim in"></div>
+     <div id="cuts"></div>
+     <div class="row"><label for="sease" title="How the camera gets from one keyframe to the next, for the whole shot. For one stretch: in the list below.">move</label><select id="sease" class="fill"></select></div>
+     <div class="row"><label for="sspeed" title="How fast the shot plays, 0.5 to 20. Every frame is still drawn, so a fast shot takes as long to render as a normal one. Above 4x it is silent. For one stretch: in the list below.">speed</label><input type="number" id="sspeed" min="0.5" max="20" step="0.1" placeholder="mixed"><span class="dim">x</span><span id="splays" class="dim"></span></div>
+     <div class="row"><label>fade</label><label for="fin">in</label><input type="number" id="fin" min="0" step="0.1"><label for="fout">out</label><input type="number" id="fout" min="0" step="0.1"><span class="dim">s, black</span></div>
+     <div class="row"><label>zoom</label><button id="zshot">shot</button><button id="zclip">whole clip</button></div>
+     <h3>Keyframes <span>(time s, yaw, pitch, field of view; between two: the way to the next)</span></h3>
+     <div id="kt"></div>
+    </div>
+   </div>
+   <div class="tab" id="tab-flat">
+    <h3>Flattening <span class="video">(set at the playhead, blended between keyframes)</span></h3>
+    <div class="row" id="flatbtns"></div>
+    <div id="angles"></div>
+    <div id="flatnote" class="dim para"></div>
+    <div class="row"><button id="front">Aim where the front lens looks</button><button id="flatall" class="video" title="Field of view and distance of every keyframe as they are here">Use this flattening for the whole shot</button></div>
+    <h3>For the whole <span class="video low">shot</span><span class="photo low">picture</span></h3>
+    <label class="ck"><input type="checkbox" id="panini"> Panini: upright lines stay upright in a very wide view</label>
+    <label class="ck"><input type="checkbox" id="sphere"> <span>Whole sphere: a 360 <span class="video low">video</span><span class="photo low">picture</span>, not a flat one</span></label>
+    <div class="dim para video">A choice applies at the playhead; a keyframe is added there if there is none. Give two keyframes different flattenings and the picture changes smoothly from one into the other, for instance from Flat into a Small world.</div>
+   </div>
+   <div class="tab" id="tab-objects">
+    <h3>Objects</h3>
+    <p class="para">Not there yet. Marking a person, an animal or a thing and letting the camera follow it is being built and will have its place here.</p>
+    <p class="para dim">Until then: play the clip and drag the picture to keep something in view; the way is recorded as keyframes.</p>
+   </div>
+   <div class="tab" id="tab-color">
+    <h3>Look <span>(our own, not the SDK's)</span></h3>
+    <div class="row" id="lookbtns"></div>
+    <div id="strength"></div>
+    <h3>Colour</h3>
+    <div id="sliders"></div>
+    <div class="row"><button id="zero">Reset colour</button><button id="lookall">Use for all shots</button><button id="before" title="B. Shows the draft, which has no look">Hold: without the look</button></div>
+    <details><summary>With the MediaSDK</summary><label class="ck"><input type="checkbox" data-opt="sdk-colorplus" class="sdk"> Colour plus: colours set by what is in the picture</label><p class="dim para nosdk">Needs the MediaSDK: start insv web with --sdk and its folder.</p></details>
+    <p class="dim para">Double-click a name to put it back. The draft has no look: colours show once the real stitch is there.</p>
+   </div>
+   <div class="tab" id="tab-fix">
+    <h3>Stitch</h3>
+    <div class="row"><label for="stitch">Seam</label><select id="stitch" class="fill"><option value="optflow">Optical flow</option><option value="dynamic">Dynamic: block matching</option><option value="template">Template: holds still</option><option value="sdk-ai">AI, in the MediaSDK</option><option value="parallax">Parallax, our own (experimental)</option></select></div>
+    <div class="row"><label for="accessory">Lens guard</label><select id="accessory" class="fill"></select></div>
+    <label class="ck"><input type="checkbox" data-opt="fusion"> Image fusion: even out the lenses' colours</label>
+    <h3>Stabilisation</h3>
+    <div class="row"><label for="steady">FlowState</label><select id="steady" class="fill"><option value="flowstate">Level, fixed heading</option><option value="lock" class="video">Level, follow the camera (direction lock)</option><option value="unstabilised">Off</option></select></div>
+    <h3>Clean-up</h3>
+    <label class="ck"><input type="checkbox" data-opt="denoise"> Denoise</label>
+    <label class="ck"><input type="checkbox" id="defringe"> Remove blue and violet fringes</label>
+    <div id="defringes"></div>
+    <div class="row"><button id="fixall">Use for all shots</button></div>
+    <details id="rare"><summary>More: flickering lamps, cooling shell, the MediaSDK's own</summary>
+     <div class="video"><div class="row"><label for="deflicker" title="Takes away the bands that flickering lamps leave">Lamps</label><select id="deflicker" class="fill"><option value="">as the MediaSDK does</option><option value="auto">our own: what it recognises</option><option value="50">our own: 50 Hz mains</option><option value="60">our own: 60 Hz mains</option></select></div>
+     <p class="dim para">Our own method is experimental, tested on simulated light only. It shows in renders, not in the paused picture. 50 and 60 Hz remove without asking: choose one only where you see bands.</p>
+     <label class="ck"><input type="checkbox" data-opt="sdk-deflicker" class="sdk"> The MediaSDK's deflicker, where the camera noted lamps</label>
+     <label class="ck"><input type="checkbox" data-opt="sdk-defringe" class="sdk"> Remove violet fringes the MediaSDK's way</label></div>
+     <label class="ck"><input type="checkbox" data-opt="cooling-shell"> Look for a cooling shell (X4, X5)</label>
+     <p class="dim para nosdk">The AI stitch and the MediaSDK's own filters need the MediaSDK: start insv web with --sdk and its folder.</p>
+    </details>
+    <p class="dim para">Not there yet: fog removal and clean-up of grain in narrow views.</p>
+   </div>
+   <div class="tab" id="tab-info"><div id="info"></div></div>
+   <div class="tab" id="tab-help">
+    <h3>Mouse</h3>
+    <p class="para">Drag the picture to aim the camera; the wheel changes the field of view. <span class="video">Paused, this sets a keyframe at the playhead. Playing, it steers: the clip runs on and the way is recorded until you let go. With "dragging sets keyframes" unchecked you only look around.</span></p>
+    <p class="para video">On the timeline, drag a diamond to move a keyframe, drag the ends of the shot's bar or of a cut to trim, and click anywhere to go there.</p>
+    <h3>Keys</h3>
+    <dl class="keys"><dt class="video"><kbd>Space</kbd></dt><dd class="video">play or stop</dd><dt class="video"><kbd>←</kbd> <kbd>→</kbd></dt><dd class="video">one frame; with Shift one second</dd><dt class="video"><kbd>[</kbd> <kbd>]</kbd></dt><dd class="video">to the keyframe before or after</dd><dt class="video"><kbd>K</kbd></dt><dd class="video">add a keyframe</dd><dt class="video"><kbd>Del</kbd></dt><dd class="video">remove the keyframe</dd><dt class="video"><kbd>I</kbd> <kbd>O</kbd> <kbd>X</kbd></dt><dd class="video">mark where a cut begins and ends, and cut it out</dd><dt><kbd>L</kbd></dt><dd>look around without changing anything</dd><dt><kbd>B</kbd></dt><dd>hold: without the look</dd><dt><kbd>Ctrl</kbd> <kbd>S</kbd></dt><dd>save</dd><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>undo; with Shift redo</dd></dl>
+    <h3>Draft and real stitch</h3>
+    <p class="para">What plays and what you see first is a draft: the camera's small copy of the clip, laid out quickly. The top right corner of the picture says which one you see. When the picture stands still, the real stitch with your settings takes its place after some seconds. Renders are always made from the camera's file, never from the draft.</p>
+    <h3>Projects</h3>
+    <p class="para">A project is a text file; the clip itself is never changed. <code>insv check</code> and <code>insv render</code> take the same file. Unsaved changes are kept in this browser until you come back.</p>
+   </div>
+  </div>
+  <div id="rbot">
+   <div class="row"><b class="cap">Output size</b><select id="size" class="fill"></select><label class="video" title="All shots one after the other in one film"><input type="checkbox" id="join" checked> one film</label></div>
+   <div class="row"><button id="rshot" class="pri"><span class="video">Render this shot</span><span class="photo">Render this picture</span></button><button id="rall"><span class="video">Render all shots</span><span class="photo">Render all pictures</span></button><button id="rframe" class="video" title="The frame on the screen, as a render shows it, as a PNG">Frame as PNG</button></div>
+   <details id="film" class="video"><summary id="filmsum">Codec, bit depth, sound</summary>
+    <div class="row"><label for="make">Make</label><select id="make" class="fill"><option value="video">Video (MP4)</option><option value="frames">Single frames (PNG)</option></select></div>
+    <div class="row"><label for="codec">Codec</label><select id="codec" class="fill"><option value="libx264">H.264</option><option value="libx265">H.265</option></select></div>
+    <div class="row"><label for="encoder">Encoder</label><select id="encoder" class="fill"><option value="sdk">As the MediaSDK</option><option value="own">Own quality</option></select></div>
+    <div class="row own"><label for="crf">Quality</label><input type="number" id="crf" min="0" max="51" title="CRF: lower is better"><select id="preset" class="fill" aria-label="Encoder speed"></select></div>
+    <div class="row sdkrate"><label for="bitrate">Bitrate</label><input type="text" id="bitrate" class="fill" placeholder="as the clip, or such as 60M"></div>
+    <div class="row"><label for="sound">Sound</label><select id="sound" class="fill"><option value="sdk">As the MediaSDK</option><option value="copy">The clip's own, copied</option><option value="none">None</option></select></div>
+    <label class="ck" id="tenbox"><input type="checkbox" id="ten"> 10 bit (H.265)</label>
+    <p class="dim para">These hold for the whole project, not for one shot.</p>
+   </details>
+   <div id="jobs"></div>
+  </div>
+ </div>
+</div>
+<video id="v" playsinline preload="auto" hidden></video><video id="v3" muted playsinline preload="metadata" hidden></video>
+<script src="common.js"></script><script src="viewer.js"></script><script src="editor.js"></script><script src="clips.js"></script>
+</body></html>

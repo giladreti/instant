@@ -64,19 +64,19 @@ Exact comparisons protect the SDK's look. These protect everything else, so that
 - [x] **Rules for each step** (`tests/test_rules.py`): sliders, `enhance`, seam weights, denoise, fusion.
 - [x] **Runs that must agree** (`tests/test_agree.py`): twice the same command, one worker or five, GPU or CPU decoding, one frame alone or within a longer run.
 - [ ] **Colour report**, no pass or fail: chosen frames before and after, side by side, with numbers.
-- [ ] **Click through the web page in a real browser.** Its server is tested with real exports, but nobody has used the new controls yet.
+- [x] **Click through the web page in a real browser.** Done with the new editor page; `tests/test_web.py` drives Chrome with a made-up clip. Not tried there: the options that need the MediaSDK, and `parallax`.
 
 ## 5. Editor features
 
 From the older project `look360` (`~/projects/insta360`, read only). None are SDK algorithms, so all are opt-in. In this order, as later ones build on earlier ones:
 
-- [x] **Project file with shots:** cuts, 0.5x to 20x speed with matching sound, fades, joining shots into one film. Readable and writable by scripts. Includes several pictures from one photo. `insv edit`, `check` and `render` ([projects](docs/projects.md)); not on the web page yet.
-- [ ] **Playing preview:** steer the view by dragging while it plays and record that as keyframes.
+- [x] **Project file with shots:** cuts, 0.5x to 20x speed with matching sound, fades, joining shots into one film. Readable and writable by scripts. Includes several pictures from one photo. `insv edit`, `check` and `render` ([projects](docs/projects.md)), and on the web page.
+- [x] **Playing preview:** steer the view by dragging while it plays and record that as keyframes.
 - [ ] **Object tracking:** find and follow people, animals and vehicles, or a chosen shape, and aim the view at them. The older project's people finder has an AGPL licence: no problem for personal use, but it matters if `insv` is ever distributed.
 - [ ] **Fog removal:** measure the grey veil of a fogged or smeared lens and subtract it.
 - [ ] **Clean-up for narrow views:** remove compression grain when a small part of the picture is enlarged.
 - [ ] **Looks:** ready-made HDR and black and white, clarity.
-- [ ] **Clip library:** a folder page with thumbnails.
+- [x] **Clip library:** a folder page with thumbnails.
 - [ ] **Small tools:** contact sheet; shot suggestions; recording date fix (the only one that writes to camera files: shows the change first and can undo it); standalone 360 player.
 
 Left out on purpose: `look360`'s seam options (several-band blending, colour matching between lenses, steady seam).

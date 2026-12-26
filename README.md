@@ -61,6 +61,19 @@ uv run insv render plan.json --join film.mp4                  # --preview: small
 
 [Projects](docs/projects.md) explains the file with a full example. Keyframes for `insv video --keys` can have a `"move"` too: `ease`, `linear`, `smooth` or `hold`.
 
+### The web page
+
+`insv web FOLDER` shows every clip and photo of a folder as a card; move the mouse over a card to run through the clip, click it to edit. `insv web CLIP` opens the editor at once.
+Only this computer can reach the page, and it loads nothing from the internet.
+
+- **Aim** by dragging the picture, zoom with the wheel. Paused, that sets a keyframe at the playhead. While the clip plays it steers: the way is recorded as keyframes until you let go.
+- What plays is a **draft** from the camera's small copy (`.lrv`; without one, a copy is made when you open the clip). When the picture stands still, the real stitch with your settings replaces it after some
+  seconds. The corner of the picture says which one you see. Renders never use the draft.
+- Tabs: Timeline (shots, cuts, speed, fades, keyframes), Flattening (views), Color & effects, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
+  "Whole sphere" under Flattening. Help lists the keys.
+- **Save** writes a [project file](docs/projects.md) to `projects` in the `--out` folder, the same as `insv render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.
+- Card pictures and small copies are kept in `~/.cache/insv`, small copies up to 1 GB; delete it whenever you like. Your clips are only read.
+
 ### Options
 
 The SDK's colour sliders are `--exposure`, `--highlights`, `--shadows`, `--contrast`, `--brightness`, `--blackpoint`, `--saturation`, `--vibrance`,
@@ -73,7 +86,7 @@ and `--distance` (how far the camera is behind the centre) change it. `--keys mo
 [{"time": 0, "yaw": 0}, {"time": 4, "yaw": 90, "fov": 60}]
 ```
 
-The times are seconds of the clip. All of this works for photos too, but for the movement. On the web page, set the view with the mouse and the sliders, put keyframes on the timeline and export "The view on the screen".
+The times are seconds of the clip. All of this works for photos too, but for the movement. On the web page, aim with the mouse.
 
 `--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
 `auto` takes what an X4 noted in the clip. Without the option nothing is assumed, as in the SDK.
