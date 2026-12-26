@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 import pytest
-from insv import render, web
+from insv import render, sdknet, web
 from insv.photo import Photo
 
 @pytest.fixture
@@ -40,7 +40,7 @@ def test_only_this_page(site):
     assert site("GET", "/api/clip/-1")[0] == 404
     assert site("GET", "/../pyproject.toml")[0] == 404
 
-@pytest.mark.parametrize("bad", [{"clip": 5}, {"clip": 0, "start": 100}, {"clip": 0, "count": 101}, {"clip": 0, "width": 123}, {"clip": 0, "stitch": "--x"}, {"clip": 0, "crf": "1"}, {"clip": 0, "adjust": {"exposure": 101}}, {"clip": 0, "adjust": {"--out": 1}}, {"clip": 0, "adjust": [1]}, []])
+@pytest.mark.parametrize("bad", [{"clip": 5}, {"clip": 0, "start": 100}, {"clip": 0, "count": 101}, {"clip": 0, "width": 123}, {"clip": 0, "stitch": "--x"}, {"clip": 0, "crf": "1"}, {"clip": 0, "adjust": {"exposure": 101}}, {"clip": 0, "adjust": {"--out": 1}}, {"clip": 0, "adjust": [1]}, {"clip": 0, "sdk-defringe": "yes"}, []])
 def test_bad_exports(site, bad): assert site("POST", "/api/jobs", bad, **{"X-Insv": "1"})[0] == 400
 
 def test_export(site):
@@ -95,6 +95,15 @@ def test_photo_view(tmp_path, monkeypatch):
     job = app.jobs[1]; s.server_close(); app.close()
     assert job["path"].name == "a_1080x1080_optflow_adjusted_view.jpg" and job["args"][0] == "photo"
     assert job["args"][3:] == ["--size", "1080x1080", "--stitch", "optflow", "--exposure=20", "--view", "perspective", "--keys", '[{"time": 0.0, "pitch": -90, "fov": 137, "distance": 1}]']
+
+def test_sdk_filters(site, monkeypatch, tmp_path):
+    ask = lambda: site("POST", "/api/jobs", {"clip": 0, "start": 1, "count": 9, "sdk-defringe": True}, **{"X-Insv": "1"})
+    monkeypatch.delenv("INSV_SDK", raising=False)
+    assert not json.loads(site("GET", "/api/clips")[1])["sdk"] and ask()[0] == 400 and b"MediaSDK" in ask()[1]
+    for f in (sdknet.LIBRARY, "bin/models/" + sdknet.COLORPLUS, "bin/models/" + sdknet.DEFRINGE):
+        (tmp_path / "sdk" / f).parent.mkdir(parents=True, exist_ok=True); (tmp_path / "sdk" / f).write_bytes(b"x")
+    monkeypatch.setenv("INSV_SDK", str(tmp_path / "sdk"))
+    assert json.loads(site("GET", "/api/clips")[1])["sdk"] and ask()[0] == 200 and "_sdk-defringe_" in wait(site, "done")["name"]
 
 def test_filters(site, monkeypatch):
     seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))

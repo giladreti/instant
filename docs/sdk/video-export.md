@@ -11,6 +11,7 @@ The SDK does not encode the stitched picture directly. For every frame it draws
    ([colour sliders](colour-sliders.md), [the networks](defringe-colour-plus.md)) this has the depth of the export instead, 8 bit, and the
    last filter's 8 bit picture is copied to the 10 bit target that step 2 reads;
 2. luma and chroma of it at the same depth. A chroma sample is made from one pixel, the lower left of its 2x2 block, not from the mean;
+   On X4 Air, X5 and X6 [defringe](defringe-colour-plus.md) works on this picture;
 3. that YUV picture back to an RGB target, with the chroma interpolated;
 4. luma and chroma again.
 

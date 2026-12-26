@@ -11,13 +11,15 @@ constant sampler_t LIN = CLK_NORMALIZED_COORDS_TRUE | CLK_ADDRESS_CLAMP_TO_EDGE 
 #define RAW 65535.0f
 #define SHIFT 6
 #define TOP 1023
-#define FINE 27
+#define INVERSE 0x100401UL           /* 2^PLACES / TOP */
+#define PLACES 30
 #define rt_unorm rt_unorm10
 #else
 #define RAW 255.0f
 #define SHIFT 0
 #define TOP 255
-#define FINE 25
+#define INVERSE 0x1010101UL
+#define PLACES 32
 #define rt_unorm rt_unorm8
 #endif
 
@@ -27,8 +29,6 @@ int4 colour(read_only image2d_t im, int2 p) { return pixel(im, p) >> SHIFT; }
 float4 coloured(int3 c) { return stored((int4)(c << SHIFT, (int)RAW)); }
 float4 bytes(float v) { uint u = as_uint(v); return stored((int4)(u & 255, u >> 8 & 255, u >> 16 & 255, u >> 24)); }
 float number(read_only image2d_t im, int2 p) { uint4 c = convert_uint4(pixel(im, p)); return as_float(c.x | c.y << 8 | c.z << 16 | c.w << 24); }
-/* a / b as a CPU rounds it */
-float quotient(float a, float b) { float q = a / b; return fma(fma(-q, b, a), native_recip(b), q); }
 
 /* What the network sees */
 kernel void small(write_only image2d_t dst, unsigned int frame, read_only image2d_t rgb) {
@@ -41,19 +41,27 @@ kernel void small(write_only image2d_t dst, unsigned int frame, read_only image2
   write_imagef(dst, p, stored((int4)(convert_int3(rt_unorm8(v)), 255)));
 }
 
-/* The colour table, 33 a side, red fastest: `table` has one number in a pixel, blue, green and red below each other. The GPU
- * gives a step between two places 256 levels, and its result about FINE bits. */
+/* The colour table, 33 a side, red fastest: `table` has one number in a pixel, blue, green and red below each other. As the GPU
+ * samples it: a step between two places has 256 levels; each of the two nearest blue slices is summed up exactly, multiplied by
+ * about 1 / TOP and made a float, then the two are added; both times a half is rounded up. */
+ulong bits24(ulong n) {
+  int k = 40 - (int)clz(n);
+  return k > 0 ? (n + (1UL << k >> 1)) >> k << k : n;
+}
+
 kernel void look(write_only image2d_t dst, unsigned int frame, read_only image2d_t rgb, read_only image2d_t table) {
   int2 p = (int2)(get_global_id(0), get_global_id(1));
-  int3 c = colour(rgb, p).xyz, t = clamp((c * (2 * 33 * 256) - (255 * TOP)) / (2 * TOP), 0, 32 * 256), i = t >> 8, w = t & 255;
+  int3 c = colour(rgb, p).xyz, t = c * (2 * 33 * 256) - 255 * TOP;
+  t = (t + 2 * TOP * 256) / (2 * TOP) - 256;                          /* down, below 0 too */
+  int3 i = t >> 8, w = t & 255;
   float v[3];
   for (int k = 0; k < 3; k++) {
-    ulong s = 0;
+    ulong s[2] = {0, 0};
     for (int n = 0; n < 8; n++) {
-      int3 o = (int3)(n & 1, n >> 1 & 1, n >> 2), q = min(i + o, 32), f = select(256 - w, w, o == 1);
-      s += (ulong)(f.x * f.y * f.z) * (ulong)read_imagef(table, PIX, (int2)(33 * q.z + q.y, 33 * (2 - k) + q.x)).x;
+      int3 o = (int3)(n & 1, n >> 1 & 1, n >> 2), q = clamp(i + o, 0, 32), f = select(256 - w, w, o == 1);
+      s[o.z] += (ulong)(f.x * f.y * f.z) * (ulong)read_imagef(table, PIX, (int2)(33 * q.z + q.y, 33 * (2 - k) + q.x)).x;
     }
-    v[k] = (float)(((s << (FINE - 23)) + TOP) / (2 * TOP)) / (float)(1 << FINE);       /* s / 2^24 / TOP */
+    v[k] = (float)bits24(bits24(s[0] * INVERSE) + bits24(s[1] * INVERSE)) / (float)(1UL << (24 + PLACES));
   }
   write_imagef(dst, p, coloured(convert_int3(rt_unorm((float3)(v[0], v[1], v[2])))));
 }
@@ -74,26 +82,13 @@ kernel void halve(write_only image2d_t dst, unsigned int frame, read_only image2
   write_imagef(dst, p, stored((int4)((g + 2) >> 2, 0, 0, 255)));
 }
 
-/* cv::resize, bilinear, from s pixels to d: the four for pixel p, and the weights of the second column and row. Beyond the
- * middle of the last column its weight is dropped; a row there is taken twice, each with its weight. */
-typedef struct { int2 a, b; float2 w; } Four;
-Four four(int2 p, int2 s, int2 d) {
-  int2 t = (2 * p + 1) * s - d, i = select(t / (2 * d), (int2)(-1), t < 0);
-  Four r = {clamp(i, 0, s - 1), clamp(i + 1, 0, s - 1), {0.0f, quotient((float)t.y, (float)(2 * d.y)) - (float)i.y}};
-  if (r.a.x == i.x && r.b.x > i.x) r.w.x = quotient((float)t.x, (float)(2 * d.x)) - (float)i.x;
-  return r;
-}
 int resized(read_only image2d_t im, int2 p, int2 n) {
   Four f = four(p, get_image_dim(im), n);
-  int2 w = convert_int2_rte(f.w * 2048.0f), u = convert_int2_rte((1.0f - f.w) * 2048.0f);
-  int a = pixel(im, f.a).x * u.x + pixel(im, (int2)(f.b.x, f.a.y)).x * w.x, b = pixel(im, (int2)(f.a.x, f.b.y)).x * u.x + pixel(im, f.b).x * w.x;
-  return (((u.y * (a >> 4)) >> 16) + ((w.y * (b >> 4)) >> 16) + 2) >> 2;
+  return blend(f, (int4)(pixel(im, f.a).x, pixel(im, (int2)(f.b.x, f.a.y)).x, pixel(im, (int2)(f.a.x, f.b.y)).x, pixel(im, f.b).x));
 }
-float resized_float(read_only image2d_t im, int2 p, int2 n) {
-  Four f = four(p, get_image_dim(im), n);
-  float2 w = f.w, u = 1.0f - w;
-  float a = number(im, f.a) * u.x + number(im, (int2)(f.b.x, f.a.y)) * w.x, b = number(im, (int2)(f.a.x, f.b.y)) * u.x + number(im, f.b) * w.x;
-  return a * u.y + b * w.y;
+float resized_float(read_only image2d_t im, int2 p) {
+  Place f = place(p, get_image_dim(im));
+  return blend_float(f, (float4)(number(im, f.a), number(im, (int2)(f.b.x, f.a.y)), number(im, (int2)(f.a.x, f.b.y)), number(im, f.b)));
 }
 
 kernel void shrink(write_only image2d_t dst, unsigned int frame, read_only image2d_t half_size) {
@@ -153,7 +148,7 @@ kernel void contrast(write_only image2d_t dst, unsigned int frame, read_only ima
   int2 p = (int2)(get_global_id(0), get_global_id(1)), n = get_image_dim(half_size), q = (int2)(p.x + PAD, get_global_size(1) - 1 - p.y), h = q / 2;
   int3 c = colour(rgb, p).xyz;
   int g = grey(rgb, q);
-  int s = clamp(convert_int_rte((float)pixel(half_size, h).x * resized_float(a, h, n) + (float)resized(b, h, n)), 0, 255);
+  int s = clamp(convert_int_rte((float)pixel(half_size, h).x * resized_float(a, h) + (float)resized(b, h, n)), 0, 255);
   c = clamp(c + ((STRENGTH * min(128 - (int)abs(g - 127), 64) * (g - s)) >> 17) * (TEN ? 4 : 1), 0, TOP);
   write_imagef(dst, p, coloured(c));
 }

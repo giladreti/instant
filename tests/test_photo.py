@@ -1,14 +1,15 @@
 """Photos against dumps from the running SDK and its pictures (.oracle/geometry_photo)."""
-import json
+import json, re
 from pathlib import Path
 import cv2, numpy as np, pytest
-from insv import adjust, flowstate, jpeg, meta, render, view
+from insv import adjust, colorplus, flowstate, jpeg, meta, photodenoise, render, sdknet, view
 from insv.refine import refine
 from clstep import Cap
 O = Path(__file__).resolve().parent.parent / ".oracle/geometry_photo"
 C = Path.home() / "Pictures/Insta360/Madeira"
 photo = lambda n: next((C / "DCIM/Camera01").glob(f"*_{n[:3]}.insp"))
-SLIDERS = {"005_opt_adj": {"contrast": 40, "definition": 30, "exposure": 20, "warmth": -30}, "050_tmpl_adj": {"shadows": 60, "saturation": -40, "tint": 25}}
+SDK = Path(__file__).resolve().parent.parent / ".sdk/sdk"
+SLIDERS = {"012_opt_cp_adj": {"exposure": 30, "definition": 40}, "012_opt_den_cp_adj": {"exposure": 30, "definition": 40}, "050_opt_den_adj": {"shadows": 60, "saturation": -40, "tint": 25}, "005_opt_adj": {"contrast": 40, "definition": 30, "exposure": 20, "warmth": -30}, "050_tmpl_adj": {"shadows": 60, "saturation": -40, "tint": 25}}
 pytestmark = pytest.mark.skipif(not O.exists() or not C.exists(), reason="no photo captures")
 
 def test_steps():
@@ -28,8 +29,8 @@ def test_refinement():
 @pytest.mark.parametrize("d", sorted(p.name for p in (O / "out").glob("*") if list(p.glob("out.*"))))
 def test_pictures(d, tmp_path):
     f = next((O / "out" / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
-    c = render.Clip.open(O / f"on_{d[:3]}.insp" if "_on" in d else photo(d)); c.accessory = 11 if "_acc" in d else 0
-    c.save(b.shape[1::-1], out, "_off" not in d, "dynamic" if "_dyn" in d else "optflow" if "_opt" in d else "template", adjust.passes(SLIDERS.get(d, {})), None, "_fus" in d, False, "_shell" in d)
+    iso = re.search(r"iso\d+", d); c = render.Clip.open(O / f"on_{d[:3]}.insp" if "_on" in d else O / f"{iso[0]}_{d[:3]}.insp" if iso else photo(d)); c.accessory = 11 if "_acc" in d else 0
+    c.save(b.shape[1::-1], out, "_off" not in d, "dynamic" if "_dyn" in d else "optflow" if "_opt" in d else "template", [*(colorplus.passes(lambda: sdknet.Colorplus(SDK), 1.) if "_cp" in d else []), *adjust.passes(SLIDERS.get(d, {}))], None, "_fus" in d, "_den" in d, "_shell" in d, SDK)
     assert (cv2.imread(str(out)) != b).any(-1).sum() == 0
     if f.suffix == ".jpg": assert out.read_bytes() == f.read_bytes()
 
@@ -37,9 +38,12 @@ def test_not_a_photo(tmp_path):
     (tmp_path / "a.insp").write_bytes(b"\0" * 99)
     with pytest.raises(ValueError, match="not a photo"): render.Clip.open(tmp_path / "a.insp")
 
-def test_denoise():
-    """The SDK's network for photos is encrypted"""
-    with pytest.raises(ValueError, match="encrypted"): render.Clip.open(photo("003")).save((64, 32), "x.png", True, "template", (), None, False, True)
+def test_denoise(monkeypatch):
+    """Below ISO 400 without the SDK; from there on with it; other cameras' photos stay as they are"""
+    monkeypatch.delenv("INSV_SDK", raising=False); data = photo("005").read_bytes(); high = (O / "iso600_005.insp").read_bytes(); a = np.random.default_rng(0).integers(0, 256, (256, 512, 3), np.uint8)
+    assert photodenoise.iso(data) == 113 and photodenoise.iso(high) == 600 and photodenoise.iso(b"x") == 0
+    assert (photodenoise.denoise(a, "X4", data) != a).any() and photodenoise.denoise(a, "X5", high) is a
+    with pytest.raises(ValueError, match="INSV_SDK"): photodenoise.denoise(a, "X4", high)
 
 def test_view(tmp_path):
     """The view straight ahead is the middle of the sphere's picture"""

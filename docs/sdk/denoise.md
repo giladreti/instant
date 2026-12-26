@@ -8,7 +8,7 @@ seven frames for video exports. Neither uses a neural network.
 ## Where they stand
 
 - Pictures: stitch, colour plus, defringe, **denoise**, colour sliders.
-- Video: stitch, colour plus, defringe, colour sliders, first YUV picture (GL program 36/39), **denoise**, deflicker, back to RGB (33), the
+- Video: stitch, colour plus, defringe, colour sliders, first YUV picture (GL program 36/39), defringe again (X4 Air, X5, X6), **denoise**, deflicker, back to RGB (33), the
   YUV picture of the encoder (42/45). See [video export](video-export.md).
 
 (From the order of GL draws and CPU filters in runs with all these options on, X4 and X6.)

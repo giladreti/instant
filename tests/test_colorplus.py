@@ -1,8 +1,9 @@
-"""Colour plus around its network, against what the SDK drew (.oracle/filters_net/gl_*, made with CAP=1 tools/oracle/sdk.sh ... -enable_colorplus)"""
+"""Colour plus around its network, against what the SDK drew (.oracle/filters_cp_*, made with
+CAP=1 tools/oracle/sdk.sh ... -enable_colorplus, and in 10 bits CAP=1 tools/oracle/video.sh ... -enable_colorplus -enable_10bit)"""
 import cv2, pytest
 from clstep import *
 from insv import colorplus
-CAPS = [p.parent for n in ("denoise_all_*", "filters_cp_*") for p in sorted((ROOT / ".oracle").glob(n + "/gl/draws.jsonl"))]
+CAPS = [p.parent for n in ("filters_cp_*",) for p in sorted((ROOT / ".oracle").glob(n + "/gl/draws.jsonl"))]
 
 def picture(kernel, size, *images):
     kind = next(a.dtype for a in images if a.dtype != np.float32); fmt = cl.ImageFormat(cl.channel_order.RGBA, cl.channel_type.UNORM_INT16 if kind == np.uint16 else cl.channel_type.UNORM_INT8)
@@ -26,11 +27,13 @@ def load(c, i, name=None):
 def test_draws(d):
     c = Cap(d); seen = 0
     for i, r in enumerate(c.r):
-        if r["uniforms"].get("lutTexture", {}).get("dim") != [33, 33, 33] or i + 2 >= len(c.r): continue
+        if r["uniforms"].get("lutTexture", {}).get("dim") != [33, 33, 33]: continue
         a = load(c, i, "inputTexture"); ten = a.dtype == np.uint16; size = a.shape[1::-1]; text, half, tiny = colorplus.source(size, ten); P = build(text)
         t = colorplus.Tables(lambda x: load(c, i, "lutTexture"), 30)
         if c.r[i - 1]["out"]["dim"] == [256, 256]: assert (picture(P.small, (256, 256), a)[..., :3] != c.out(i - 1)[..., :3]).sum() == 0
         b = picture(P.look, size, a, t(np.empty((256, 256, 4), np.uint8)))[..., :3]; want = load(c, i)[..., :3]
-        assert (b != want).sum() <= (20 if ten else 0) and abs(b.astype(int) - want).max() <= 64      # 10 bit: how the GPU rounds in a table is not fully known
-        assert (contrast(P, half, tiny, load(c, i))[..., :3] != load(c, i + 2)[..., :3]).sum() == 0; seen += 1
+        assert (b != want).sum() == 0
+        last = next((j for j in range(i + 1, len(c.r)) if c.r[j]["uniforms"].get("tex", {}).get("dim") == [2 * half[0], size[1], 1]), None)      # the export's own draws can come between
+        if last is None: continue
+        assert (contrast(P, half, tiny, load(c, i))[..., :3] != load(c, last)[..., :3]).sum() == 0; seen += 1
     assert seen

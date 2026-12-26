@@ -79,7 +79,7 @@ the pictures equal ours with these types.
 `tests/test_accessory.py`, 1024x512, 0 differing pixels:
 
 - pictures with FlowState, frames 0 and 1, template and optical flow: X4 types 9 to 13, X5 9 to 11, X6 9 to 11, X4 Air 9, 10, 11 and 21 (four consecutive frames for X4 type 9 with optical flow);
-- X5 type 9 with optical flow and without FlowState, and what the encoder gets for it, three frames;
+- X5 type 9 with optical flow and without FlowState, and what the encoder gets for it, three frames, and for type 11 with denoise, five;
 - the dynamic stitch, three frames each: X4 types 10 and 11, X5, X6 and X4 Air types 9 and 11;
 - [image fusion](image-fusion.md), three frames each: template X5 and X4 Air type 9, optical flow X4 type 11, dynamic stitch X5 type 11 and X6 type 9;
 - photo 005 with lens guard A, template and optical flow, and dynamic stitch with fusion;

@@ -25,7 +25,7 @@ def test_picture(k):
 def test_frames(k, tmp_path):
     """From the clip, on the GPU"""
     clip = render.Clip.open(PATHS[k])
-    render.frames(clip, (1024, 512), tmp_path / "%d.png", 0, 12, ["-start_number", "0"], True, 2, "template", denoise=True)
+    render.frames(clip, (1024, 512), tmp_path / "%d.png", 0, 12, ["-start_number", "0"], True, 2, "template", passes=denoise.passes((1024, 512)))
     for n in range(12):
         ours, sdk = (cv2.imread(str(d / f"{n}.png"), cv2.IMREAD_COLOR) for d in (tmp_path, ORACLE / f"denoise_pic_{k}_on"))
         assert (ours != sdk).sum() == 0, n
@@ -37,7 +37,7 @@ LOOK = {"exposure": 30, "contrast": -25, "saturation": 40, "warmth": 20, "defini
 @pytest.mark.parametrize("k", [k for k in ("x4", "x6") if (ORACLE / f"denoise_mixpic_{k}/11.png").exists()])
 def test_frames_with_sliders(k, tmp_path):
     clip = render.Clip.open(PATHS[k])
-    render.frames(clip, (1024, 512), tmp_path / "%d.png", 0, 12, ["-start_number", "0"], True, 2, "template", denoise=True, passes=adjust.passes(LOOK))
+    render.frames(clip, (1024, 512), tmp_path / "%d.png", 0, 12, ["-start_number", "0"], True, 2, "template", passes=[*denoise.passes((1024, 512)), *adjust.passes(LOOK)])
     for n in range(12):
         ours, sdk = (cv2.imread(str(d / f"{n}.png"), cv2.IMREAD_COLOR) for d in (tmp_path, ORACLE / f"denoise_mixpic_{k}"))
         assert (ours != sdk).sum() == 0, n

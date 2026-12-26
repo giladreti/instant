@@ -12,6 +12,7 @@ With the SDK run on the same computer (Intel GPU, software decoding), 1024x512 p
 
 - pictures with the template, optical flow and dynamic stitch, with and without FlowState: every pixel equal;
 - the colour sliders on top of that: every pixel equal;
+- colour plus and defringe, with their networks run in your copy of the SDK: every pixel equal;
 - video, whole clips: every decoded frame and every sound sample equal, also with H.265, a bitrate of your own, and 10 bits.
 
 Another GPU may round differently, both here and in the SDK.
@@ -22,7 +23,7 @@ Another GPU may round differently, both here and in the SDK.
 Flat views use the projections of the SDK's viewer. That viewer cannot be run on its own, so there is no picture to compare with;
 [flat views](docs/sdk/flat-views.md) says what was checked.
 
-Not there yet: the AI stitch (its network is in an encrypted file), deflicker, defringe and colour plus.
+Not there yet: the AI stitch (its network is in an encrypted file), and deflicker.
 
 ## Install
 
@@ -60,6 +61,10 @@ The times are seconds of the clip. All of this works for photos too, but for the
 
 `--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
 `auto` takes what an X4 noted in the clip. Without the option nothing is assumed, as in the SDK.
+
+The SDK's colour plus and defringe are neural networks that we do not have, only what is around them. `--sdk-colorplus` and `--sdk-defringe`
+run the networks in your own copy of the MediaSDK 3.2.0 for Linux, in a process of its own: name its folder, the one with `lib` and `bin/models`, with
+`--sdk` (also for `insv web`) or the environment variable `INSV_SDK`. See [how](docs/sdk/defringe-colour-plus.md). The only other use of the SDK is `--denoise` for photos taken at ISO 400 or more; below that it needs none.
 
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.

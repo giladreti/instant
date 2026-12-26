@@ -58,10 +58,13 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
  <label class="ck"><input type="checkbox" id="fusion"> Image fusion: even out the lenses' colours</label>
  <label class="ck"><input type="checkbox" id="cooling-shell"> Look for a cooling shell (X4, X5)</label>
  <h2>Filters</h2>
- <label class="ck video"><input type="checkbox" id="denoise"> Denoise <span class="dim">(the preview shows the one for pictures)</span></label>
+ <label class="ck"><input type="checkbox" id="denoise"> Denoise <span class="dim">(the preview shows the one for pictures)</span></label>
  <label class="ck video"><input type="checkbox" id="deflicker"> Deflicker <span class="dim">(video only)</span></label>
  <div id="cam"><h2>View</h2><div id="angles"></div></div>
  <h2>Colour</h2><div id="sliders"></div><button id="zero" disabled>Reset colour</button>
+ <label class="ck"><input type="checkbox" id="sdk-colorplus" disabled> Colour plus</label>
+ <label class="ck video"><input type="checkbox" id="sdk-defringe" disabled> Remove violet fringes</label>
+ <p id="nosdk" hidden>Colour plus and violet fringes need the MediaSDK. Start insv web with --sdk and its folder.</p>
  <h2>Export</h2>
  <label class="f video"><span>Make</span><select id="kind"><option value="video">Video (MP4)</option><option value="frames">Frames (PNG)</option></select></label>
  <label class="f"><span>Picture</span><select id="what"><option value="sphere">The whole sphere</option><option value="view" id="wv">The view on the screen</option></select></label>
@@ -153,7 +156,7 @@ function marks(){
 $("key").onclick=()=>{if(!info)return;if(flat()){$("view").value="perspective";$("view").onchange()}keys.set(frame,{...cam});if($("what").value!=="view"){$("what").value="view";picked()}marks()};
 $("unkey").onclick=()=>{keys.delete(frame);marks()};
 
-const filters=on=>Object.fromEntries(["denoise","deflicker","cooling-shell"].filter(i=>$(i).checked&&$(i).offsetParent).map(i=>[i,on]));
+const filters=on=>Object.fromEntries(["denoise","deflicker","cooling-shell","sdk-colorplus","sdk-defringe"].filter(i=>$(i).checked&&$(i).offsetParent).map(i=>[i,on]));
 // colour
 const sliders=()=>[...$("sliders").querySelectorAll("input")],colour=()=>Object.fromEntries(sliders().filter(i=>+i.value).map(i=>[i.name,+i.value]));
 function numbers(){for(const i of sliders())i.nextElementSibling.value=i.value;$("zero").disabled=!sliders().some(i=>+i.value)}
@@ -174,7 +177,7 @@ async function load(){
 function clock(n){const[a,b]=info.rate.split("/").map(Number),t=n*(b||1)/a;return Math.floor(t/60)+":"+(t%60).toFixed(2).padStart(5,"0")}
 function go(n,wait=250){if(!info)return;frame=Math.max(0,Math.min(info.frames-1,n));$("seek").value=frame;$("time").textContent=`${clock(frame)}, frame ${frame} of ${info.frames}`;if(keys.size){cam={...at(frame)};show()}marks();clearTimeout(timer);timer=setTimeout(load,wait)}
 $("seek").oninput=e=>go(+e.target.value);$("prev").onclick=()=>go(frame-1);$("next").onclick=()=>go(frame+1);
-for(const i of["pw","stitch","steady","accessory","fusion","cooling-shell","denoise"])$(i).addEventListener("change",()=>go(frame,0));
+for(const i of["pw","stitch","steady","accessory","fusion","cooling-shell","denoise","sdk-colorplus","sdk-defringe"])$(i).addEventListener("change",()=>go(frame,0));
 addEventListener("keydown",e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;const s=e.shiftKey?30:1;if(e.key==="ArrowLeft")go(frame-s);if(e.key==="ArrowRight")go(frame+s)});
 
 async function pick(id){
@@ -221,6 +224,7 @@ async function jobs(){
  show();
  for(const p of l.presets)$("preset").append(new Option(p,p,p==="fast",p==="fast"));
  for(const k of l.sliders)$("sliders").append(el("label",{className:"s"},el("span",{textContent:k[0].toUpperCase()+k.slice(1)}),el("input",{type:"range",name:k,min:k==="definition"?0:-100,max:100,value:0}),el("output",{value:"0"})));
+ $("sdk-colorplus").disabled=$("sdk-defringe").disabled=!l.sdk;$("nosdk").hidden=l.sdk;
  $("out").textContent="Saved in "+l.out;
  $("clips").replaceChildren(...l.clips.map(c=>{const b=el("button",{className:"clip",onclick:()=>pick(c.id)},c.name,el("small",{textContent:`${c.folder}, ${c.mb} MB`}));b.dataset.id=c.id;return b}));
  jobs();pick(l.clips[0].id)})();

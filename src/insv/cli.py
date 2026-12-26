@@ -1,13 +1,13 @@
 """insv: stitch Insta360 clips with the MediaSDK's own arithmetic."""
 import argparse
+import os
 import signal
 import subprocess
 import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, deflicker, export, meta, render, view, web
-from . import adjust, colorplus, meta, render, sdknet, web
+from . import accessory, adjust, colorplus, deflicker, denoise, export, meta, render, sdkdefringe, sdknet, view, web
 
 
 def size(text):
@@ -51,19 +51,26 @@ def frames(a):
     c = opened(a.clip, a)
     if c.frames and a.start >= c.frames:
         raise ValueError(f"the clip has {c.frames} frames")
-    size, look = picture(a)
+    a.size, look = picture(a)
     a.out.mkdir(parents=True, exist_ok=True)
-    render.frames(c, size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a), look=look, denoise=a.denoise, shell=a.cooling_shell)
+    if c.photo:
+        return save(c, a, look, a.out / "0.png")
+    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a, c)[0], look=look, shell=a.cooling_shell)
 
 
 def photo(a):
     c = opened(a.photo, a)
     if not c.photo:
         raise ValueError("not a photo; use insv frames")
-    size, look = picture(a)
+    a.size, look = picture(a)
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    c.save(size, a.out, a.flowstate, a.stitch, passes(a), look, a.fusion, a.denoise, a.cooling_shell)
-    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, passes=passes(a, c))
+    save(c, a, look, a.out)
+
+
+def save(c, a, look, out):
+    if a.sdk_defringe:
+        raise ValueError("the SDK has no defringe for photos")
+    c.save(a.size, out, a.flowstate, a.stitch, passes(a, c)[0], look, a.fusion, a.denoise, a.cooling_shell, a.sdk)
 
 
 def video(a):
@@ -79,7 +86,9 @@ def video(a):
             print(f"\r{n + 1}/{count}", end="", file=sys.stderr, flush=True)
     if a.deflicker:
         deflicker.check(c, a.start, count)
-    ten = (a.ten_bit or a.denoise or a.deflicker) and c.ten_bit     # as the SDK does
+    ten = (a.ten_bit or a.denoise or a.deflicker or a.sdk_defringe) and c.ten_bit     # as the SDK does
+    a.size, look = picture(a)
+    before, last = passes(a, c, ten, True)
     if a.crf is None and a.preset is None:
         options = export.encoder(c, a.codec, a.bitrate, ten)
     else:
@@ -88,21 +97,34 @@ def video(a):
             options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
     if a.ten_bit and not ten:
         print("insv: the clip has 8 bits, and so will the video", file=sys.stderr)
-    size, look = picture(a)
-    render.video(c, size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=passes(a), lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell)
-    options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(a.crf)]), "-preset", a.preset]
-    if a.codec == "libx265":
-        options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
-    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress, passes=passes(a, c))
+    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=before, last=last, lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell)
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
 
-def passes(a, clip):
-    """What the pictures go through after the stitch, in the SDK's order"""
-    sdk = sdknet.folder(a.sdk) if a.sdk_colorplus else None
-    return [*(colorplus.passes(lambda: sdknet.Colorplus(sdk), float(Fraction(clip.rate))) if a.sdk_colorplus else []),
-            *adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS})]
+def serve(a):
+    if a.sdk:
+        os.environ["INSV_SDK"] = str(sdknet.folder(a.sdk))          # the exports are programs of their own and get it from there
+    web.serve(a.path, a.out, a.port)
+
+
+def passes(a, clip, ten=False, video=False):
+    """What the pictures go through after the stitch, in the SDK's order, and what the first YUV form of a video does. A video has a
+    denoiser of its own, see render.video, and so has a photo"""
+    out, last, rate = [], [], float(Fraction(clip.rate))
+    if a.sdk_colorplus or a.sdk_defringe:
+        sdk = sdknet.folder(a.sdk)
+        if a.sdk_colorplus:
+            out += colorplus.passes(lambda: sdknet.Colorplus(sdk), rate)
+        if a.sdk_defringe:
+            network = lambda size: sdknet.Defringe(sdk, size, clip.camera == "X4 Air")
+            if not ten:                                              # the SDK's filter has 8 bits only
+                out += sdkdefringe.passes(network, rate)
+            if sdkdefringe.again(clip):
+                last = sdkdefringe.last(network, rate)
+    if a.denoise and not video and not clip.photo:
+        out += denoise.passes(a.size)
+    return out + adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS}), last
 
 
 def clip_options(q):
@@ -117,18 +139,17 @@ def stitch_options(q):
     q.add_argument("--fusion", action="store_true", help="even out the colours of the two lenses at the seam (the SDK's image fusion)")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
     q.add_argument("--accessory", choices=("auto", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. auto: as the clip says, X4 only")
-    q.add_argument("--denoise", action="store_true", help="the SDK's denoisers: one for single pictures, another over 7 frames for video. A 10 bit clip gives a 10 bit video. Not for photos: the SDK's model for them is encrypted")
+    q.add_argument("--denoise", action="store_true", help="the SDK's denoisers: one for single pictures, another over 7 frames for video. A 10 bit clip gives a 10 bit video. For photos it is a local contrast, and from ISO 400 on a network, which needs --sdk")
     q.add_argument("--deflicker", action="store_true", help="changes nothing unless the camera noted flickering lamps; such a clip is refused, the SDK's model for it is encrypted. For video only")
     q.add_argument("--cooling-shell", action="store_true", help="look for a cooling shell around an X4 or X5 and keep it out of the seam. Reads the SDK's models, from the folder INSV_SDK. A clip whose camera was told so needs no option")
     g = q.add_argument_group("colour", "0, the default, changes nothing")
     for k in adjust.SLIDERS:
         g.add_argument(f"--{k}", type=int, default=0, metavar="N", help="0 to 100, local contrast" if k == "definition" else "-100 to 100")
-    view.options(q)
-
-
     g = q.add_argument_group("filters that need the MediaSDK", "their networks run in your own copy of it, see docs/sdk/defringe-colour-plus.md")
     g.add_argument("--sdk", metavar="FOLDER", help="the SDK's folder, the one with lib and bin/models; default: the environment's INSV_SDK")
     g.add_argument("--sdk-colorplus", action="store_true", help="the SDK's colour plus: colours set by what is in the picture, and local contrast")
+    g.add_argument("--sdk-defringe", action="store_true", help="the SDK's defringe: takes away violet rims at bright places")
+    view.options(q)
 
 
 def main(argv=None):
@@ -165,7 +186,8 @@ def main(argv=None):
     q.add_argument("path", type=Path, nargs="?", default=Path("."), help="a clip or a folder of clips; default: this folder")
     q.add_argument("--out", type=Path, default=Path("exports"), help="folder for exports, default ./exports")
     q.add_argument("--port", type=int, default=8360)
-    q.set_defaults(run=lambda a: web.serve(a.path, a.out, a.port))
+    q.add_argument("--sdk", metavar="FOLDER", help="the MediaSDK's folder, for the filters that need it; default: the environment's INSV_SDK")
+    q.set_defaults(run=serve)
     a = p.parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))          # so that temporary files go, as after Ctrl-C
     try:

@@ -1,6 +1,7 @@
 """Steps of the pass chain that are Python functions: a small picture leaves ffmpeg through one pipe, and what the function makes of
 it comes back through another as an input of the same graph."""
 import contextlib
+import math
 import os
 import threading
 
@@ -10,18 +11,18 @@ CLOCK = "settb=1/25,setpts=N"
 
 
 class Tap(threading.Thread):
-    """One such step. function: from the picture, (h, w, 4) of 8 bits, or 16 if ten, to float32 numbers for a picture of `size`,
-    one number in a pixel. It is called for every frame, in order; its close(), if it has one, at the end."""
+    """One such step. function: from the picture, (h, w, 4), or (h, w, 1) if it is grey, of 8 or 16 bits as `form` (ffmpeg's pixel
+    format) has it, to float32 numbers for a picture of `size`, one number in a pixel. It is called for every frame, in order; its close(), if it has one, at the end."""
 
-    def __init__(self, path, function, seen, size, ten):
+    def __init__(self, path, function, seen, size, form):
         super().__init__(daemon=True)
-        self.path, self.function, self.seen, self.size, self.ten, self.error = path, function, seen, size, ten, None
+        self.path, self.function, self.seen, self.size, self.form, self.unit, self.error = path, function, seen, size, form, 1, None
         for p in ("out", "in"):
             os.mkfifo(f"{path}.{p}")
 
     def graph(self, n, picture, result):
         """n: the index of the input. ffmpeg wants a frame before it opens the outputs, so a blank one goes first."""
-        return [f"[{picture}]hwdownload,format={'rgba64le' if self.ten else 'rgba'}[{self.path.name}]", f"[{n}:v]trim=start_frame=1,{CLOCK},hwupload[{result}]"]
+        return [f"[{picture}]hwdownload,format={self.form}[{self.path.name}]", f"[{n}:v]trim=start_frame=1,{CLOCK},hwupload[{result}]"]
 
     def input(self):
         return ["-f", "rawvideo", "-pix_fmt", "grayf32le", "-s", f"{self.size[0]}x{self.size[1]}", "-r", "25", "-i", f"{self.path}.in"]
@@ -37,14 +38,15 @@ class Tap(threading.Thread):
         self.start()
 
     def run(self):
-        w, h = self.seen
-        kind = np.dtype("<u2" if self.ten else "u1")
+        shape = (*self.seen[::-1], 1 if self.form.startswith("gray") else 4)
+        kind = np.dtype("<u2" if "16" in self.form or "64" in self.form else "u1")
+        size = math.prod(shape) * kind.itemsize
         try:
             with open(f"{self.path}.out", "rb") as f:
                 for _ in range(self.count):
-                    if len(data := f.read(w * h * 4 * kind.itemsize)) < w * h * 4 * kind.itemsize:
+                    if len(data := f.read(size)) < size:
                         break
-                    self.pipe.put(np.asarray(self.function(np.frombuffer(data, kind).reshape(h, w, 4)), "<f4").tobytes())
+                    self.pipe.put(np.asarray(self.function(np.frombuffer(data, kind).reshape(shape) // self.unit), "<f4").tobytes())
         except Exception as e:
             self.error = e
             self.process.kill()

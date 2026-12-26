@@ -21,7 +21,7 @@ import urllib.parse
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, export, render, view
+from . import accessory, adjust, export, render, sdknet, view
 
 PAGE = Path(__file__).with_name("web.html")
 LOCAL = "127.0.0.1", "localhost"
@@ -76,12 +76,15 @@ def _choice(o, key, values, default):
     return v
 
 
-FILTERS = "denoise", "deflicker", "cooling-shell"
+FILTERS = "denoise", "deflicker", "cooling-shell", "sdk-colorplus", "sdk-defringe"
 
 
 def _filters(o):
     """Those that are on, as options of the command line"""
-    return [f"--{k}" for k in FILTERS if _choice(o, k, (True, False), False)]
+    on = [f"--{k}" for k in FILTERS if _choice(o, k, (True, False), False)]
+    if any(k.startswith("--sdk") for k in on):
+        sdknet.folder()
+    return on
 
 
 def _sliders(o):
@@ -119,6 +122,13 @@ def _fits(name, camera):
         return False
 
 
+def _has_sdk():
+    try:
+        return bool(sdknet.folder())
+    except ValueError:
+        return False
+
+
 class App:
     def __init__(self, target, out):
         self.clips, self.out = find(target), Path(out).expanduser().resolve()
@@ -142,7 +152,7 @@ class App:
 
     def listing(self):
         return {"clips": [{"id": i, "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6)} for i, p in enumerate(self.clips)],
-                "out": str(self.out), "sizes": SIZES, "presets": PRESETS, "views": VIEWS, "modes": {k: dataclasses.asdict(v) for k, v in view.MODES.items()}, "farthest": view.FARTHEST, "sliders": adjust.SLIDERS}
+                "out": str(self.out), "sizes": SIZES, "presets": PRESETS, "views": VIEWS, "modes": {k: dataclasses.asdict(v) for k, v in view.MODES.items()}, "farthest": view.FARTHEST, "sliders": adjust.SLIDERS, "sdk": _has_sdk()}
 
     # --- preview ----------------------------------------------------------------------------------------------------
     def picture(self, n, frame, width, stitch, steady, look=()):

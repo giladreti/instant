@@ -38,15 +38,30 @@ The refinement is OpenCV's (Brox et al.): 5 fixed point iterations of 5 red-blac
 zeta 0.1, epsilon 0.001. It warps with positions rounded to 1/32 pixel, as OpenCV 4.5 did. The `cv2` of today does not
 round, and differs in nearly every value (up to 0.56 pixel), so `refine.py` has a copy of the older arithmetic.
 
-## Denoise and cooling shell in photos
+## Denoise, colour plus and cooling shell in photos
 
-**Denoise is not rebuilt.** For a photo `-enable_denoise` means neither of the filters for [clips](denoise.md): before the stitch, the whole JPEG
-goes through a neural network (`ins::DenoiseProcessor::ProcessImageNoise` 0x4fa7590, `fcp::ImageDenoiser::Denoise` 0x52dfbc0,
-`bva::denoiser::JpgDenoiserContext`) and then `bcv::isp::JpgDenoisePostProcess` (0x5d410b0), which also raises local contrast. The network is
-`models/alo9zXMdqW2MzZXCCNmNm.ins` (the SDK's log names it), 2,165,326 bytes, 7.39 bits of entropy per byte, encrypted like the SDK's other `.ins` files.
-We did not decrypt it, nor take the network from memory; `insv` refuses the option for photos. On photo 005 it changes 383,092 of 524,288 pixels at 1024x512.
+**Denoise** means neither of the filters for [clips](denoise.md). `ins::DenoiseProcessor::ProcessImageNoise` (0x4fa7590) gets the finished
+picture, after colour plus and the sliders, at the size of the output (`photodenoise`):
 
-The [cooling shell](cooling-shell.md) works as for clips, but the detector looks at the photo itself.
+1. The lens type tells the sensor; only IMX577, IMX283 and IMX586 go on, of our cameras X4 (IMX586). Photos of the others stay as they are: read in
+   the code (`Is586` 0x4ffc270), and checked by making that test fail in the running SDK, where the file was the same as without the option.
+2. The ISO comes from Exif (`Exif.Photo.ISOSpeedRatings`). **Below 400 the network is not run**, the picture is copied (0x57aa5e6). All 38 whole photos
+   we have are from 112 to 358.
+3. From 400 on `bva::denoiser::JpgDenoiserContext` runs `models/alo9zXMdqW2MzZXCCNmNm.ins`, which is encrypted.
+4. `bcv::isp::JpgDenoisePostProcess` (0x5d410b0), always: to YUV and back in whole numbers, as in step 1 and 5 of [defringe](defringe-colour-plus.md); between them
+   from ISO 800 the colours are denoised (DCT), from 400 the brightness sharpened (0.4), and always `LocalContrastDarkLightEqual`
+   (0x5cee5d0) on the brightness, strength 0.1:
+   - half the size; a guided filter on it (`GuidedFilterMonoSelf` 0x5cb7c90), worked out on every 15th pixel, 9x9 boxes, eps 0.05 x 255², as in [denoise](denoise.md);
+   - `d = y - smooth`, `y += (t(y) e(|d|) d 192) >> 19`, with `e` = 0 up to 4, then 1, 2, 3 and from 8 on 4; `t` = `y - 47` (0 below 48) where the pixel is darker
+     than its surroundings, else `min(112 - |y - 111|, 64)` (0 from 223).
+
+So for the photos at hand "denoise" is a little more contrast. That part is rebuilt and needs no SDK. From ISO 400 on steps 3 and 4 run together in the user's
+own SDK (`sdknet.Photo`, see [there](defringe-colour-plus.md); the model stays closed to us), and without `--sdk` such a photo is refused.
+On several cores the network gives another picture in each run, in the SDK too (3251 of 524288 pixels between two of its runs, by up to 19); on one core it repeats
+itself, so `sdknet` keeps it to one.
+
+**Colour plus** works as for clips. **Defringe** is not among the options for photos: the file is the same. The [cooling shell](cooling-shell.md) works as for clips, but the
+detector looks at the photo itself.
 
 ## Dynamic stitch and image fusion in photos
 
@@ -67,7 +82,8 @@ rebuilt: `insv` takes one photo at a time.
 
 With the SDK's output, 0 differing pixels (`tests/test_photo.py`): ten photos at 1024x512, template and optical flow, FlowState on;
 two photos without it; one at 2048x1024 (template) and 5888x2944 (template and optical flow); two with [colour sliders](colour-sliders.md), four sliders with optical flow and three with the template. The dynamic stitch and image fusion: photo 005 with each stitch and fusion, without FlowState, and with a lens guard, and photo 012 with both. The cooling shell: photo 005 with `-enable_coolingshell` (the SDK finds one), and a copy that says so in its metadata with each stitch, and with
-fusion and a lens guard. A JPEG from `insv` is the SDK's, byte for byte. The decoded JPEG (17.3 million
+fusion and a lens guard. Denoise: photo 005 (template), 041 at 2048x1024, 050 with sliders, 012 with colour plus and sliders, 005 with dynamic stitch, fusion, lens guard and
+cooling shell, and copies of 005 with ISO 600 and 1600 written into them (the SDK on one core). Colour plus alone, and with sliders. A JPEG from `insv` is the SDK's, byte for byte. The decoded JPEG (17.3 million
 pixels), the lens maps, the seam weights and the view matrix of photo 003 are equal bit for bit, and so are 12 calls of the refinement.
 
 Of the 63 `.insp` files, 38 in `DCIM/Camera01` are photos. The 25 in `MISC` are 459360 byte thumbnails that are not JPEG files;

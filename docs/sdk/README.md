@@ -37,8 +37,8 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 12c | AI stitch (`-stitch_type aistitch`) | `bva::flow::MNNAIFlowV2` | – | not rebuilt: the network is in a protected file |
 | 12d | [Photos](photos.md) (.insp): JPEG decoding, one RGB texture, refined optical flow | `ImageStitcherImp`, `VariationalRefinement::calcUV` | `photo`, `jpeg`, `refine`, `kernels/photo.cl` | exact; HDR sets open |
 | 13a | Colour sliders: exposure ... definition | `bcv::ColorAdjustmentCpu` | `adjust`, `kernels/adjust.cl` | exact |
-| 13b | Defringe, colour plus | neural networks in MNN | – | read, not rebuilt: the model files are encrypted |
-| 13c | Denoise: pictures by themselves, videos over seven frames ([photos](photos.md): a network in an encrypted file, not rebuilt) | `SingleImageDenoiseCpu`, `BlockDenoise` | `denoise`, `blockdenoise`, `blockflow`, `kernels/denoise.cl`, `kernels/average.cl` | exact; for videos equal to the SDK on one core, as on several it differs from run to run |
+| 13b | Defringe, colour plus | neural networks in MNN | `sdkdefringe`, `colorplus`, `sdknet` | exact, with the networks run in the user's own SDK |
+| 13c | Denoise: pictures by themselves, videos over seven frames ([photos](photos.md) have one of their own) | `SingleImageDenoiseCpu`, `BlockDenoise` | `denoise`, `blockdenoise`, `blockflow`, `photodenoise`, `kernels/denoise.cl`, `kernels/average.cl` | exact; for videos equal to the SDK on one core, as on several it differs from run to run |
 | 13d | Deflicker | `DeflickerAlgoFilterWin`, a neural network | `deflicker` | when it acts: exact; the filter: read, not rebuilt, the model file is encrypted |
 | 14 | Video export: the picture through YUV, RGB and YUV again, 4:2:0 to the encoder; 8 bits, or 10 with `-enable_10bit` | GL programs 36, 39, 33, 42, 45 in our captures | `kernels/export.cl`, `color.to_yuv`, `color.back` | exact |
 | 14a | The encoders: libx264, libx265 (`-enable_h265_encoder`), `-bitrate` | `VideoExportImp::InitExporterInfo`, `FFmpegEncoder::ParseSetting` | `export.encoder` | exact: same NAL units, but for the SEI with the release's name |

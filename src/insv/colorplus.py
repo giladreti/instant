@@ -4,6 +4,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import resize
+
 KERNELS = Path(__file__).parent / "kernels"
 SIDE, TABLE = 256, 33
 EVERY = 5                                      # frames between two looks of the network
@@ -42,7 +44,8 @@ def source(size, ten=False):
     radius = h // 12
     less = min(radius // 2, 15)
     text = f"#define TEN {int(ten)}\n#define PAD {pad}\n#define BOX {2 * (radius // 2) // less + 1}\n#define STRENGTH {STRENGTH}\n"
-    return text + "".join((KERNELS / n).read_text() for n in ("mesa.cl", "colorplus.cl")), half, (half[0] // less, half[1] // less)
+    tiny = half[0] // less, half[1] // less
+    return text + (KERNELS / "mesa.cl").read_text() + resize.source(tiny, half) + (KERNELS / "colorplus.cl").read_text(), half, tiny
 
 
 def passes(network, rate):
