@@ -23,7 +23,7 @@ def ask(monkeypatch, *options, c=None, count=0, noted=(), size=(1024, 512)):
     c = c or clip(); got = {}
     monkeypatch.setattr(render.Clip, "open", classmethod(lambda cls, path: c))
     monkeypatch.setattr(cli.deflicker, "frames", lambda c, start, n: [i in noted for i in range(start, start + n)])
-    monkeypatch.setattr(cli.blockdenoise, "knows", lambda c: True)
+    monkeypatch.setattr(cli.blockdenoise, "lacks", lambda c: None)
     monkeypatch.setattr(cli, "frames", lambda a: got.update(a=a, c=cli.opened(a.clip, a)) or setattr(a, "size", size) or cli.settle(a, c, 0, count))
     cli.main(["frames", "a.insv", "out", *options])
     return got["a"], c

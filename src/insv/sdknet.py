@@ -25,7 +25,8 @@ DEFRINGE = "defringe_hr_dynamic_7b56e80f.ins"
 DEFRINGE_AIR = "defringe_air_hr_dynamic_6fbc2886.ins"      # X4 Air
 PHOTO = "alo9zXMdqW2MzZXCCNmNm.ins"
 DEFLICKER = "deflicker_86ccba0d.ins"
-FLOW = "model_clean_video_v2_5_1_20260616.ins"
+FLOW, FLOW_PHOTO = "model_clean_video_v2_5_1_20260616.ins", "model_clean_v2_6_c7d8e5f9.ins"
+STRIP = {FLOW: (544, 64, 1), FLOW_PHOTO: (1088, 128, 214)}          # rows and columns of the seam strips, and the version the SDK asks for
 
 
 def folder(path=None):
@@ -127,16 +128,18 @@ class Motion(Network):
 
 
 class Flow(Network):
-    """The AI stitch's flow. uint8 (4, 544, 64): the left and right strip along the seam and where each has a picture, 0 to 255
-    -> float32 (2, 136, 16, 2): left to right and right to left, x and y"""
+    """The AI stitch's flow. uint8 (4, 544, 64), for photos (4, 1088, 128): the left and right strip along the seam and where each has a
+    picture, 0 to 255 -> float32 (2, 136, 16, 2), for photos (2, 272, 32, 2): left to right and right to left, x and y"""
 
-    def __init__(self, sdk):
-        if not (Path(sdk) / "bin/models" / FLOW).exists():
-            raise ValueError(f"{sdk} has no bin/models/{FLOW}, which the AI stitch needs")
-        super().__init__(sdk, FLOW)
+    def __init__(self, sdk, photo=False):
+        model = FLOW_PHOTO if photo else FLOW
+        if not (Path(sdk) / "bin/models" / model).exists():
+            raise ValueError(f"{sdk} has no bin/models/{model}, which the AI stitch needs")
+        super().__init__(sdk, model)
 
     def __call__(self, strips):
-        return np.frombuffer(self.run(strips.tobytes()), "<f4").reshape(2, 136, 16, 2)
+        _, h, w = strips.shape
+        return np.frombuffer(self.run(strips.tobytes()), "<f4").reshape(2, h // 4, w // 4, 2)
 
 
 def seen(size):
@@ -152,8 +155,9 @@ def sizes(model, size):
         return (size[0] * size[1] * 3,) * 2
     if model == DEFLICKER:
         return 2 * 544 * 960, 136 * 240 * 2 * 4
-    if model == FLOW:
-        return 4 * 544 * 64, 2 * 136 * 16 * 2 * 4
+    if model in STRIP:
+        h, w, _ = STRIP[model]
+        return 4 * h * w, h * w                                          # two flows of two float32 for every 4x4 pixels
     w, h = seen(size)
     return 3 * w * h * 4, 2 * w * h * 4
 
@@ -205,14 +209,14 @@ def _serve(sdk, model, w, h, iso):
                 out.write(ctypes.string_at(at, size))
             out.flush()
 
-    if model == FLOW:                                                    # as StitcherImpl::SureInitFlowEstimator opens it
-        owner, version = (pointer * 2)(), integer(0)
-        function(f"_ZN9arvrender19CreateFlowEstimatorERK{STRING}ibRi", *[pointer] * 2, integer, ctypes.c_bool, pointer)(owner, ctypes.byref(text), 1, True, ctypes.byref(version))
+    if model in STRIP:                                                   # as StitcherImpl::SureInitFlowEstimator opens it
+        (rows, columns, asked), owner, version = STRIP[model], (pointer * 2)(), integer(0)
+        function(f"_ZN9arvrender19CreateFlowEstimatorERK{STRING}ibRi", *[pointer] * 2, integer, ctypes.c_bool, pointer)(owner, ctypes.byref(text), asked, True, ctypes.byref(version))
         if not owner[0]:
             raise SystemExit("it could not be opened")
         taken, given = [new(256) for _ in range(4)], [new(256) for _ in range(2)]
         for i, m in enumerate(taken):
-            matrix(m, 544, 64, U8, ctypes.addressof(data) + i * 544 * 64, 0)
+            matrix(m, rows, columns, U8, ctypes.addressof(data) + i * rows * columns, 0)
         for m in given:
             empty(m)
         run = function("_ZN3bva4flow15AIFlowV2Context16EstimateWithMaskERKN2cv3MatES5_S5_S5_RS3_S6_", *[pointer] * 7, result=integer)

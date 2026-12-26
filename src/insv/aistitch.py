@@ -19,12 +19,12 @@ WIDE = {**optflow._WIDE, **dict.fromkeys((106, 108), 15), **dict.fromkeys((115, 
 
 def limits(left, right, kind=None):
     """calcMaxFlowForAIflow: the farthest flow of each row at both ends of the strip, from where the lenses' pictures begin and stop"""
-    rows = H // CELL
-    out = np.full(rows, W // CELL, F)
+    rows, w = left.shape[0] // CELL, left.shape[1]
+    out = np.full(rows, w // CELL, F)
     ends = *range(int(F(.17) * F(rows))), *range(int(np.rint(F(.83) * F(rows))), rows)
     for i in range(rows) if kind in (198, 199) else ends:
         a, b = np.flatnonzero(right[CELL * i]), np.flatnonzero(left[CELL * i])
-        n = (b[-1] if len(b) else W - 1) - (a[0] if len(a) else 0)
+        n = (b[-1] if len(b) else w - 1) - (a[0] if len(a) else 0)
         out[i] = max(F(n) + F(1), F(0)) * F(.29 if kind == 147 else .45 if i in ends else .7) * (F(1) / F(CELL))
     return out
 
@@ -66,11 +66,11 @@ class Seam(optflow.Seam):
     blend, margin, most = 32, 30, None
 
     def __init__(self, lenses, *args, network=None, photo=False, **options):
-        """network: a function like sdknet.Flow; default: the SDK's"""
+        """network: a function like sdknet.Flow; default: the SDK's. The one for photos looks at strips twice as fine"""
         if photo:
-            raise ValueError("the AI stitch is not there yet for photos; take another --stitch")
-        super().__init__(lenses, *args, **options)
-        self.network = network or sdknet.Flow(sdknet.folder())
+            self.blend, self.margin = optflow.Seam.blend, optflow.Seam.margin                # and the flow is not extended
+        super().__init__(lenses, *args, photo=photo, **options)
+        self.network, self.fine = network or sdknet.Flow(sdknet.folder(), photo), 1 + photo
         self.side = optflow.margin(lenses[0].type, WIDE)
         self.attitude, self.rest = np.zeros(4), False
 
@@ -90,19 +90,20 @@ class Seam(optflow.Seam):
         return flow[:, np.clip(np.arange(-self.margin, COLS + self.margin), n, COLS - n - 1)]
 
     def _strips(self, lines, lumas, own):
-        return [cv2.resize(optflow.picture_strip(a, l, True), (W, H), interpolation=cv2.INTER_AREA) for a, l in zip(lumas, lines)]
+        return [cv2.resize(optflow.picture_strip(a, l, True), (W * self.fine, H * self.fine), interpolation=cv2.INTER_AREA) for a, l in zip(lumas, lines)]
 
     def _flows(self, lines, strips):
         if self.mask is None:
             self.mask = [optflow.valid(l) for l in lines]
             self.mask[0][:, COLS - self.side:] = self.mask[1][:, :self.side] = 0            # each lens's outer edge
         optflow.trim(self.mask, lines, self.lenses, self.tables, self.side)
-        masks = [cv2.resize(m, (W, H)) for m in self.mask]
+        k = self.fine
+        masks = [cv2.resize(m, (W * k, H * k)) for m in self.mask]
         if self.most is None:
             self.most = limits(*masks, self.lenses[0].type)
         a, b = self.network(np.stack([*strips, *masks])).copy()
-        agree(a, b, *masks, self.most, FAR, BACK, ONE)
-        scale = np.array([F(CELL) * F(COLS / W), F(CELL) * (F(ROWS) / F(H))], F)
+        agree(a, b, *masks, self.most, FAR * k, BACK * k, ONE * k)
+        scale = np.array([F(CELL) * F(COLS / (W * k)), F(CELL) * (F(ROWS) / F(H * k))], F)
         self.last = dict(strips=strips)
         flows = [cv2.resize(f * scale, (COLS, ROWS)) for f in (a, b)]
         if self.rest:

@@ -60,6 +60,17 @@ The [accessory](accessories.md) changes the lens offset before all this. Three s
 
 Everything else, the network with it, is the same.
 
+## Photos
+
+The steps are those of a clip's first frame, with these differences:
+
+- The network is `model_clean_v2_6_c7d8e5f9.ins`, encrypted like the other and opened by the library in the same way, with version 214 in place of 1.
+  It looks at strips twice as fine, (4, 1088, 128), and gives (2, 272, 32, 2).
+- The limits of step 6 are in the network's pixels and grow with it: 24, 2 and 2 in place of 12, 1 and 1.
+- The strip has 60 columns, the flow is not extended (step 9), and the maps are moved across 16 degrees, as with optical flow.
+
+A lens guard and image fusion work as for clips.
+
 ## At rest and on a bicycle
 
 After each frame `SeamlessBlenderBase::setQuaternionOfFlowstate` (0x59e9be0) gets the camera's quaternion in the middle of that frame.
@@ -93,6 +104,10 @@ X5 with fusion.
 Behind glass, 14 whole frames in a row each with FlowState, also without a differing pixel: X4 types 9 to 13, X5 and X6 9 to 11, X4 Air 9, 10, 11 and 21;
 without FlowState X4 type 11 and X6 type 10; with fusion X4 type 11 and X4 Air type 9. For X4 type 11 the network's input, the limits and the flows were
 compared too, three frames. Encoder input, 14 frames each: X4 type 11, X6 type 10, X5 type 9 with fusion.
+
+Photos (X4, `tests/test_photo.py`), without a differing pixel: 003, 005, 012 and 050 at 1024x512; 005 without FlowState, with lens guard A and with fusion;
+012 with both; 018 with both at 5888x2944, where the JPEG file is the same byte for byte. Photos of other cameras were not compared, there are none here.
+
 Not compared: the X5 dive case on a clip whose `offset_state` is not 10 or 11 (lens types 117 and 118, no such clip), X5, X6 and X4 Air type 12 and X5's ND filters. The last two
 give the same lens types as type 11.
 

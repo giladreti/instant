@@ -34,6 +34,15 @@ def test_pictures(d, tmp_path):
     assert (cv2.imread(str(out)) != b).any(-1).sum() == 0
     if f.suffix == ".jpg": assert out.read_bytes() == f.read_bytes()
 
+# stitches_photo_NUMBER[_off][_acc][_fus][_full]
+@pytest.mark.parametrize("d", sorted(p.name for p in O.parent.glob("stitches_photo_*") if list(p.glob("out.*"))))
+def test_ai_stitch(d, tmp_path, monkeypatch):
+    monkeypatch.setenv("INSV_SDK", str(SDK)); f = next((O.parent / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
+    c = render.Clip.open(photo(d.split("_")[2])); c.accessory = 11 if "_acc" in d else 0
+    c.save(b.shape[1::-1], out, "_off" not in d, "sdk-ai", (), None, "_fus" in d)
+    assert (cv2.imread(str(out)) != b).any(-1).sum() == 0
+    if f.suffix == ".jpg": assert out.read_bytes() == f.read_bytes()
+
 def test_not_a_photo(tmp_path):
     (tmp_path / "a.insp").write_bytes(b"\0" * 99)
     with pytest.raises(ValueError, match="not a photo"): render.Clip.open(tmp_path / "a.insp")

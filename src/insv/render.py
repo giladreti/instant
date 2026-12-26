@@ -7,6 +7,7 @@ import multiprocessing
 import os
 import queue
 import subprocess
+import sys
 import tempfile
 import threading
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor

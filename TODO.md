@@ -17,7 +17,7 @@ Rules that hold for every item:
 - [x] **New defaults, our defringe, `enhance` and AI stitch behind standard lens guards merged.**
 - [x] **Exports that could hang.** The report about `--sdk-defringe` was a false alarm: a time limit for a whole group of slow tests had ended them. Looking into it showed that an export did wait for ever if one of its processes died or froze; it now ends with an error (`watch.py`).
 - [x] **AI stitch behind lens guards, dive cases and filters**: exact over 14 frames for the 15 pairs of camera and type our clips allow; what is left is listed there. See [AI stitch](docs/sdk/ai-stitch.md).
-- [ ] **AI stitch for photos.** Refused so far: a photo has both lenses in one picture and other flow settings, and how the SDK runs the network on it was not worked out.
+- [x] **AI stitch for photos**: exact. See [AI stitch](docs/sdk/ai-stitch.md).
 - [ ] **Compare more at full size, 5760x2880.** Most comparisons were made at 1024x512. At full size these are still to do: dynamic stitch, image fusion, AI stitch, defringe and colour plus on video. Sizes can pick other code paths, such as a finer mesh.
 - [ ] **Direction lock pointing exactly up or down** stops with an error, because the SDK nudges its "up" direction there and that step was not rebuilt. Rare, but a long export should not die of it.
 

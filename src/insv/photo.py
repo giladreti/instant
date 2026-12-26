@@ -47,7 +47,8 @@ class Photo:
             field = parallax.of(t).frame(uv, [gray[:, :self.size[0]], gray[:, self.size[0]:]])
         elif render.STITCH[stitch]:
             half = [np.dstack([np.where(m[..., 2] > 0, m[..., 0] * F(.5) + F(.5 * i), F(-1)), m[..., 1]]) for i, m in enumerate(uv)]
-            moved = render.STITCH[stitch](t.lenses, self.camera, t.uv, photo=True, shell=shell).frame(half, [gray, gray])
+            with contextlib.closing(render.STITCH[stitch](t.lenses, self.camera, t.uv, photo=True, shell=shell)) as seam:
+                moved = seam.frame(half, [gray, gray])
             uv = [np.dstack([a[..., 0] * F(2) - F(i), a[..., 1], m[..., 2]]) for i, (a, m) in enumerate(zip(moved, uv))]
         gains = None
         if fuse:

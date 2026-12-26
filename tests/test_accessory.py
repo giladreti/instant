@@ -34,8 +34,3 @@ def test_names():
     assert accessory.number("nd-filter", "X4 Air") == 21 and accessory.number("auto", "X4", 4) == 11
     for a in (("lens-guard-as", "X5"), ("nd-filter", "X6"), ("auto", "X5", 10), ("auto", "X4", 0)):
         with pytest.raises(ValueError): accessory.number(*a)
-
-def test_ai_stitch_refuses_photos():
-    from types import SimpleNamespace as N
-    from insv import aistitch
-    with pytest.raises(ValueError, match="photos"): aistitch.Seam([N(type=71)] * 2, "X4", None, network=lambda a: a, photo=True)
