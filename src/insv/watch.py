@@ -52,8 +52,12 @@ def answering(process):
 
 def end(pool):
     """Ends the workers of a ProcessPoolExecutor, which would wait for each of them when it closes"""
+    answers = getattr(pool, "_result_queue", None)
     for p in list((getattr(pool, "_processes", None) or {}).values()):
         p.kill()
+        p.join()
+    if answers:                                # one may have been in the middle of an answer; the pool reads on until nobody can write, and we could
+        answers._writer.close()
 
 
 class Watch(threading.Thread):

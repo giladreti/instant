@@ -15,7 +15,7 @@ Rules that hold for every item:
 
 - [x] **`geometry` merged**: photos, flat views, direction lock, lens guards and dive cases, colour spaces.
 - [x] **New defaults, our defringe, `enhance` and AI stitch behind standard lens guards merged.**
-- [x] **Exports that could hang** (seen with `--sdk-defringe`): an export that stands still, or loses one of its processes, now ends with an error (`watch.py`). What made it hang in that one test was not found.
+- [x] **Exports that could hang.** The report about `--sdk-defringe` was a false alarm: a time limit for a whole group of slow tests had ended them. Looking into it showed that an export did wait for ever if one of its processes died or froze; it now ends with an error (`watch.py`).
 - [x] **AI stitch behind lens guards, dive cases and filters**: exact over 14 frames for the 15 pairs of camera and type our clips allow; what is left is listed there. See [AI stitch](docs/sdk/ai-stitch.md).
 - [ ] **AI stitch for photos.** Refused so far: a photo has both lenses in one picture and other flow settings, and how the SDK runs the network on it was not worked out.
 - [ ] **Compare more at full size, 5760x2880.** Most comparisons were made at 1024x512. At full size these are still to do: dynamic stitch, image fusion, AI stitch, defringe and colour plus on video. Sizes can pick other code paths, such as a finer mesh.
@@ -58,9 +58,9 @@ An export at 5760x2880 with optical flow made about 2 frames per second. Measure
 
 Exact comparisons protect the SDK's look. These protect everything else, so that colours can be improved later.
 
-- [ ] **Synthetic clip with a known answer** (`tests/synthetic.py`, not in git yet): a painted sphere filmed by two invented lenses. Marks must land in place, stay still with stabilisation, lines must cross the seam, flash and beep must coincide. First results: marks within 0.05° with a still camera, 0.13° with a shaking one.
-- [ ] **Rules for each step**, on any clip: less motion with stabilisation; seam weights from 0 to 1 that add up to 1; sliders at 0 change nothing; more exposure is never darker; denoise lowers noise and keeps edges; exports have the right length, frame count, tags and sound sync.
-- [ ] **Runs that must agree:** twice the same command, one worker or several, GPU or CPU decoding, one frame alone or within a longer run (template stitch).
+- [x] **Made-up clip with a known answer** (`tests/synthetic.py`, `tests/test_known_answer.py`): marks land in place and stay there while the camera shakes, lines cross the seam, a flat view looks where it is told, flash and beep coincide, the video is whole. A frame too late, a lens slightly out of place and late sound were tried on purpose, and each made tests fail.
+- [x] **Rules for each step** (`tests/test_rules.py`): sliders, `enhance`, seam weights, denoise, fusion.
+- [x] **Runs that must agree** (`tests/test_agree.py`): twice the same command, one worker or five, GPU or CPU decoding, one frame alone or within a longer run.
 - [ ] **Colour report**, no pass or fail: chosen frames before and after, side by side, with numbers.
 - [ ] **Click through the web page in a real browser.** Its server is tested with real exports, but nobody has used the new controls yet.
 

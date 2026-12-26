@@ -85,3 +85,13 @@ def test_frozen_worker():
             assert list(pool.map(abs, range(9))) == list(range(9)); os.kill(next(iter(pool._processes)), signal.SIGSTOP); watch.end(pool)
         return True
     assert within(5, work)
+
+def big(n): return bytes(30_000_000)
+
+def test_workers_ended_in_the_middle_of_an_answer():
+    def work():
+        for i in range(8):
+            with ProcessPoolExecutor(3, mp_context=multiprocessing.get_context("fork")) as pool:
+                jobs = [pool.submit(big, n) for n in range(30)]; jobs[0].result(); time.sleep(.003 * i); watch.end(pool)
+        return True
+    assert within(20, work)

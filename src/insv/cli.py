@@ -94,9 +94,9 @@ def settle(a, c, start=0, count=0):
         if on and c.photo and c.camera == "X4" and photodenoise.iso(c.path.read_bytes()) >= photodenoise.NETWORK_FROM and not has_sdk(a):
             a.denoise = False
             note("no denoise: from ISO 400 on it needs the MediaSDK, see --sdk")
-        elif on and count and not blockdenoise.knows(c):
+        elif on and count and (why := blockdenoise.lacks(c)):
             a.denoise = False
-            note(f"no denoise: the SDK has none for videos of the {c.camera}")
+            note(f"no denoise: {why}")
     if a.sdk_deflicker is None:
         a.sdk_deflicker = False
         if on and count and any(flicker := deflicker.frames(c, start, count)):

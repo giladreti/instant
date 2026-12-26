@@ -7,7 +7,6 @@ import multiprocessing
 import os
 import queue
 import subprocess
-import sys
 import tempfile
 import threading
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -552,7 +551,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                     shown.put(None)
                 code = p.wait()
             except BrokenProcessPool:                              # the watch ends the workers, too
-                raise guard.close() or sys.exception()
+                raise guard.close() or ValueError("a process that prepares the frames was ended from outside; perhaps the memory ran out") from None
             finally:
                 if p.poll() is None:                               # interrupted
                     p.kill()

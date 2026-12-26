@@ -21,6 +21,7 @@ BLOCK = 16                                     # luma pixels a weight and a vect
 NEAR = F(1.25)                                 # how much worse a neighbouring frame may match than a far one
 OWN = 256
 AAA = 9                                        # record of the metadata: time and exposure by frame
+EXPOSURE = np.dtype([("ms", "<u4"), ("", "V14"), ("iso", "<u2"), ("", "V28")])
 EXTRA_RADIUS = 10
 _pool = ThreadPoolExecutor(6)
 
@@ -80,11 +81,14 @@ def table(clip):
     raise NotImplementedError(f"video denoising for {clip.camera}")
 
 
-def knows(clip):
+def lacks(clip):
+    """Why this clip cannot be denoised, or None"""
     try:
-        return bool(table(clip))
+        table(clip)
     except NotImplementedError:
-        return False
+        return f"the SDK has none for videos of the {clip.camera}"
+    if meta.records(clip.path).get(AAA, (0, 0))[1] <= 40 * EXPOSURE.itemsize:
+        return "the clip does not say how sensitive the camera was set"
 
 
 def settings(table, iso):
@@ -235,7 +239,7 @@ def denoise(frames, i, table):
 
 def isos(clip):
     """(ms, ISO) of the exposure record. Its first 40 entries are from before the clip"""
-    a = np.frombuffer(meta.record(clip.path, AAA), np.dtype([("ms", "<u4"), ("", "V14"), ("iso", "<u2"), ("", "V28")]))[40:]
+    a = np.frombuffer(meta.record(clip.path, AAA), EXPOSURE)[40:]
     ms = a["ms"].astype(float) - float(a["ms"][0])
     keep = ms <= clip.frames / Fraction(clip.rate) * 1000
     return ms[keep], (a["iso"][keep] >> 3) * 1.5625
@@ -269,6 +273,8 @@ def _windowed(frames, use):
 
 def step(clip, size, start):
     """The denoiser as a step of a video export, see detour"""
+    if why := lacks(clip):
+        raise ValueError(f"no denoise: {why}")
     name, pairs, rate = table(clip), isos(clip), Fraction(clip.rate)
     when = lambda n: iso(pairs, float((start + n) / rate * 1000))
     shot = pairs[1][pairs[0] >= float(start / rate * 1000) - 1000]
