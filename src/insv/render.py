@@ -18,12 +18,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, aistitch, alpha, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, tap, view, watch
+from . import accessory, aistitch, alpha, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, tap, view, watch
 
 F = np.float32
 MAP = 200, 100
 KERNELS = Path(__file__).parent / "kernels"
-STITCH = {"template": None, "optflow": optflow.Seam, "dynamic": dynamic.Seam, "sdk-ai": aistitch.Seam}        # what moves the seam
+STITCH = {"template": None, "optflow": optflow.Seam, "dynamic": dynamic.Seam, "sdk-ai": aistitch.Seam, "parallax": parallax.Seam}        # what moves the seam
 BOTTOM = {"X5": 15., "X6": 15.}                # wider seam at the nadir, degrees
 
 
@@ -52,8 +52,8 @@ def params(size, cells, rotation, colour, box, map_size, src):
 
 
 def maps(uv, weight, gains=None):
-    """The kernel's `maps` image: the four planes of the lens map and the left lens's weight, stacked. gains: from Fusion, six more"""
-    more = [g[..., i] for g in gains for i in (2, 1, 0)] if gains else []
+    """The kernel's `maps` image: the four planes of the lens map and the left lens's weight, stacked. gains: from Fusion, six more, narrower than a finer lens map"""
+    more = [np.pad(g[..., i], ((0, 0), (0, weight.shape[1] - g.shape[1]))) for g in gains for i in (2, 1, 0)] if gains else []
     return np.concatenate([*np.moveaxis(uv, -1, 0), weight, *more]).astype(F)
 
 
@@ -124,16 +124,19 @@ class Template:
     def merge(self, uv, moved=False):
         return flowstate.merge(*uv, moved) if self.stabiliser else lens.merge(*uv, self.src[0], moved)
 
-    def tables(self, uv, rotation, n=0, moved=False, gains=None):
-        """(params, maps), and the gains with a lamp. n: the frame, for a moving view and the lamp. moved: whether a stitch has moved the seam in uv"""
+    def tables(self, uv, rotation, n=0, moved=False, gains=None, field=None):
+        """(params, maps), and the gains with a lamp. n: the frame, for a moving view and the lamp. moved: whether a stitch has moved the seam in uv. field: from parallax.Seam"""
         table = self.merge(uv, moved)
         weight = alpha.weights(self.lenses, uv, self.masks, MAP, bottom=self.bottom)
+        if field is not None:
+            table, weight = parallax.refine(table, weight, field)
         more = [self.lamp.texture(n)] if self.lamp else []
+        points = weight.shape[::-1]
         if not self.look:
-            return params(self.size, self.cells, rotation, self.colour, self.box, MAP, self.src), maps(table, weight, gains), *more
+            return params(self.size, self.cells, rotation, self.colour, self.box, points, self.src), maps(table, weight, gains), *more
         look = self.look.at(float(n / self.rate))
         p = np.zeros((9, 72), F)
-        p[8, :39] = np.concatenate([np.ravel(rotation), self.colour, [view.box(look, self.size, self.src[1], self.lenses[0].fov)] * 2, MAP, self.src])
+        p[8, :39] = np.concatenate([np.ravel(rotation), self.colour, [view.box(look, self.size, self.src[1], self.lenses[0].fov)] * 2, points, self.src])
         p[8, 59:] = view.numbers(look, self.size)
         return p, maps(table, weight, gains), *more
 
@@ -281,8 +284,9 @@ def _follow(kind, fuse, pool, clip, start, count, workers, ends, seen):
     """Tables of a stitch that looks at the pictures: `kind` moves the seam, `fuse` evens out the colours.
     Maps and weights are made in parallel, what depends on earlier frames in order in between.
     seen: gets the planes of each picture, for the stitch"""
-    seam = kind and kind(_worker.lenses, clip.camera, _worker.uv, shell=_worker.shell)
-    if seam:
+    ours = kind is parallax.Seam
+    seam = parallax.of(_worker) if ours else kind and kind(_worker.lenses, clip.camera, _worker.uv, shell=_worker.shell)
+    if seam and not ours:
         seam.fixed = not _worker.stabiliser
         seam.cycling = bool(_worker.stabiliser) and gyro.cycling(clip.path)
         ends.callback(seam.close)
@@ -293,15 +297,18 @@ def _follow(kind, fuse, pool, clip, start, count, workers, ends, seen):
         for n, (uv, rotation), planes in zip(itertools.count(start), geometry, _decoded(clip, start, count)):
             for plane in planes:
                 seen(plane)
-            gains = None
+            gains = field = None
             if _worker.lamp:
                 planes = _worker.lamp.correct(planes, n)
-            if seam:
+            if ours:
+                field = seam.frame(uv, planes[0])
+            elif seam:
                 moved = seam.frame([m[..., :2] for m in uv], planes[0], _worker.attitude(n))
                 uv = [np.dstack([a, m[..., 2]]) for a, m in zip(moved, uv)]
             if fuser:
-                gains = fuser.frame(fusion.lenses(_worker.merge(uv, bool(seam))), list(zip(*planes)))
-            yield pool.submit(_finish, uv, rotation, n, bool(seam), gains)
+                table = _worker.merge(uv, bool(seam) and not ours)
+                gains = fuser.frame(fusion.lenses(parallax.coarse(table, field) if ours else table), list(zip(*planes)))
+            yield pool.submit(_finish, uv, rotation, n, bool(seam) and not ours, gains, field)
     return _ahead(jobs(), min(workers, 4))              # as many decoded pictures wait for the stitch
 
 
@@ -324,7 +331,7 @@ def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, wor
     shell: look for a cooling shell on the camera (coolingshell.on)
     lamp: our own deflicker, a lampflicker.Lamp; works on the decoded pictures"""
     if clip.photo:
-        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch, passes, look, fusion, shell=shell)     # the SDK has no direction lock for photos
+        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch, passes, look, fusion, False, shell)     # the SDK has no direction lock for photos
     _run(clip, size, out, start, count, options, stabilise, workers, stitch, fusion, False, passes, lock=lock, look=look, shell=shell, lamp=lamp)
 
 
@@ -409,7 +416,8 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         raise ValueError(f"the clip has {clip.frames} frames")
     _start(clip, size, stabilise, lock, look, coolingshell.on(clip, shell), lamp)      # workers are forked from here and share it
     first = _worker.frame(start)                                  # for the shapes, and all there is when nothing moves
-    map_rows = first[1].shape[0] + 6 * MAP[1] * fuse
+    points = parallax.fine(MAP) if seam is parallax.Seam else MAP
+    map_shape = 5 * points[1] + 6 * MAP[1] * fuse, points[0]
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
     with tempfile.TemporaryDirectory(prefix="insv-") as d, contextlib.ExitStack() as ends:
         d = Path(d)
@@ -469,7 +477,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         for t in taps:
             ends.callback(t.close)
         ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path)]
-        raws = [*_raw(pipes[0], first[0].shape), *_raw(pipes[1], (map_rows, first[1].shape[1])), *itertools.chain(*(t.input() for t in taps)),
+        raws = [*_raw(pipes[0], first[0].shape), *_raw(pipes[1], map_shape), *itertools.chain(*(t.input() for t in taps)),
                 "-thread_queue_size", "1", "-f", "rawvideo", "-pix_fmt", clip.pix_fmt, "-s", f"{lw}x{2 * lh}", "-r", str(clip.rate), "-i", str(pictures)]          # the encoder goes by this rate
         g[0] = g[0].replace("PICTURES", str(3 + len(taps)))
         if lamp:                                                      # one input more, the last
@@ -486,7 +494,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             p = launch()
             for t in taps:
                 t.follow(p, _Pipe, count)
-            feeds = [_Pipe(f) for f in pipes if moving]
+            feeds = [_Pipe(f, 4 if points != MAP else 64) for f in pipes if moving]           # a fine map has 25 MB
             return p, feeds, watch.Watch(p, [*feeds, shown, *(t.pipe for t in taps)], pool)
 
         def finish(code, guard):

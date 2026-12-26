@@ -21,7 +21,7 @@ import urllib.parse
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, enhance, export, lampflicker, render, sdknet, view
+from . import accessory, adjust, enhance, export, lampflicker, parallax, render, sdknet, view
 
 PAGE = Path(__file__).with_name("web.html")
 LOCAL = "127.0.0.1", "localhost"
@@ -103,6 +103,8 @@ def _stitch(o, default):
     kind = _choice(o, "stitch", render.STITCH, default)
     if kind.startswith("sdk"):
         sdknet.folder()
+    if kind == "parallax":
+        parallax.model()
     return kind
 
 
@@ -141,9 +143,9 @@ def _fits(name, camera):
         return False
 
 
-def _has_sdk():
+def _has(find):
     try:
-        return bool(sdknet.folder())
+        return bool(find())
     except ValueError:
         return False
 
@@ -171,7 +173,7 @@ class App:
 
     def listing(self):
         return {"clips": [{"id": i, "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6)} for i, p in enumerate(self.clips)],
-                "out": str(self.out), "sizes": SIZES, "presets": PRESETS, "views": VIEWS, "modes": {k: dataclasses.asdict(v) for k, v in view.MODES.items()}, "farthest": view.FARTHEST, "sliders": adjust.SLIDERS, "sdk": _has_sdk()}
+                "out": str(self.out), "sizes": SIZES, "presets": PRESETS, "views": VIEWS, "modes": {k: dataclasses.asdict(v) for k, v in view.MODES.items()}, "farthest": view.FARTHEST, "sliders": adjust.SLIDERS, "sdk": _has(sdknet.folder), "parallax": _has(parallax.model)}
 
     # --- preview ----------------------------------------------------------------------------------------------------
     def picture(self, n, frame, width, stitch, steady, look=()):

@@ -76,6 +76,9 @@ The SDK's colour plus, defringe and deflicker are neural networks that we do not
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.
 `--stitch dynamic` does that with block matching. `--fusion`, with any of them, evens out the lenses' colours at the seam.
+
+`--stitch parallax` is our own and experimental: a stereo network finds the distance at the seam, and near things are drawn once instead of twice. Known limits: what is nearer than about 9 cm is cut, edges can be jagged, and a wrong distance tears the picture. It is slow and needs a model file ([how](docs/own/aiflow.md)).
+
 Optical flow builds on the frames before, so a picture depends a little on the frame the run started at; the SDK has this too.
 The web preview starts at the frame it shows.
 

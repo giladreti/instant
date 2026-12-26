@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import coolingshell, fusion as fuser, jpeg, meta, photodenoise, render
+from . import coolingshell, fusion as fuser, jpeg, meta, parallax, photodenoise, render
 
 F = np.float32
 
@@ -42,16 +42,18 @@ class Photo:
         """(params, maps) of the kernel"""
         t = render.Template(self, size, stabilise, look=look, shell=shell)
         uv, rotation = t.geometry(0)
-        if render.STITCH[stitch]:
-            gray = cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY)
+        gray, field = cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY), None
+        if stitch == "parallax":
+            field = parallax.of(t).frame(uv, [gray[:, :self.size[0]], gray[:, self.size[0]:]])
+        elif render.STITCH[stitch]:
             half = [np.dstack([np.where(m[..., 2] > 0, m[..., 0] * F(.5) + F(.5 * i), F(-1)), m[..., 1]]) for i, m in enumerate(uv)]
             moved = render.STITCH[stitch](t.lenses, self.camera, t.uv, photo=True, shell=shell).frame(half, [gray, gray])
             uv = [np.dstack([a[..., 0] * F(2) - F(i), a[..., 1], m[..., 2]]) for i, (a, m) in enumerate(zip(moved, uv))]
         gains = None
         if fuse:
-            table = t.merge(uv)
+            table = t.merge(uv) if field is None else parallax.coarse(t.merge(uv), field)
             gains = fuser.Fusion(self.camera, False, True).frame([table[..., :2], table[..., 2:]], [picture, picture])
-        p, maps = t.tables(uv, rotation, gains=gains)
+        p, maps = t.tables(uv, rotation, gains=gains, field=field)
         p[8, 16:33], p[8, 37] = 0, 2 * self.size[0]                        # no colour matrix; the size is that of the whole picture
         return p, maps
 

@@ -54,6 +54,14 @@ def test_stitch_options(site):
     assert "_dynamic_no-fusion_0-1" in str(wait(site, "done"))
     assert site("POST", "/api/jobs", {"clip": 0, "fusion": "yes"}, **{"X-Insv": "1"})[0] == 400
 
+def test_parallax_needs_its_network(site, monkeypatch):
+    monkeypatch.delenv("INSV_PARALLAX", raising=False)
+    assert site("POST", "/api/jobs", {"clip": 0, "stitch": "parallax"}, **{"X-Insv": "1"})[0] == 400
+    assert json.loads(site("GET", "/api/clips")[1])["parallax"] is False
+    monkeypatch.setattr(web.parallax, "model", lambda: "x")
+    assert site("POST", "/api/jobs", {"clip": 0, "stitch": "parallax"}, **{"X-Insv": "1"})[0] == 200
+    assert json.loads(site("GET", "/api/clips")[1])["parallax"] is True
+
 def test_encoder_options(site, monkeypatch):
     seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
     site("POST", "/api/jobs", {"clip": 0}, **{"X-Insv": "1"}); wait(site, "done")

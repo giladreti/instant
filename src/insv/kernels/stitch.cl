@@ -56,12 +56,12 @@ float lerp1(read_only image2d_t m, Tap t, int2 at) {
 float3 gains(read_only image2d_t m, Tap t, int first, int h) {
   return (float3)(lerp1(m, t, (int2)(0, first)), lerp1(m, t, (int2)(0, first + h)), lerp1(m, t, (int2)(0, first + 2 * h)));
 }
-/* Image fusion's gains for the two lenses, 1 without it; the SDK looks its maps up half a texel off */
+/* Image fusion's gains for the two lenses, 1 without it; the SDK looks its maps up half a texel off. They have 200x100 points, whatever the lens map has */
 void fusion_gains(read_only image2d_t maps, float2 uv, int2 msz, float3 *a, float3 *b) {
   *a = *b = (float3)(1.0f);
   if (get_image_height(maps) <= 5 * msz.y) return;
-  Tap g = tap(uv, msz);
-  *a = gains(maps, g, 5 * msz.y, msz.y); *b = gains(maps, g, 8 * msz.y, msz.y);
+  Tap g = tap(uv, (int2)(200, 100));
+  *a = gains(maps, g, 5 * msz.y, 100); *b = gains(maps, g, 5 * msz.y + 300, 100);
 }
 
 /* boxSampling: the mean over a box of source pixels, taken two pixels at a time with the

@@ -8,7 +8,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, lampflicker, meta, photodenoise, render, sdkdefringe, sdkdeflicker, sdknet, view, web
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, lampflicker, meta, parallax, photodenoise, render, sdkdefringe, sdkdeflicker, sdknet, view, web
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -190,6 +190,8 @@ def video(a):
 def serve(a):
     if a.sdk:
         os.environ["INSV_SDK"] = str(sdknet.folder(a.sdk))          # the exports are programs of their own and get it from there
+    if a.parallax_model:
+        os.environ["INSV_PARALLAX"] = str(parallax.model(a.parallax_model))
     web.serve(a.path, a.out, a.port)
 
 
@@ -199,6 +201,8 @@ def passes(a, clip, ten=False, video=False):
     out, last, rate = [], [], float(Fraction(clip.rate))
     if a.stitch.startswith("sdk"):
         os.environ["INSV_SDK"] = str(sdknet.folder(a.sdk))           # where the stitch looks for it
+    if a.stitch == "parallax":
+        os.environ["INSV_PARALLAX"] = str(parallax.model(a.parallax_model))
     if a.sdk_colorplus or a.sdk_defringe or a.sdk_deflicker and video:
         sdk = sdknet.folder(a.sdk)
         if a.sdk_colorplus:
@@ -224,7 +228,8 @@ def clip_options(q):
 def stitch_options(q):
     q.add_argument("--plain", action="store_true", help="the SDK's own defaults: without the lens guard the clip notes, fusion, denoise, defringe and deflicker, unless asked for by name")
     q.add_argument("--size", type=size, help="default 5760x2880")
-    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; dynamic does it with block matching. Both build on the frames since --start. template is faster. sdk-ai asks the network of the MediaSDK, which has to be there, see --sdk; not for photos")
+    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; dynamic does it with block matching. Both build on the frames since --start. template is faster. sdk-ai asks the network of the MediaSDK, which has to be there, see --sdk; not for photos. parallax is our own and experimental: it draws near things once, from a view between the lenses, but cuts what is nearer than about 9 cm, leaves jagged edges and can tear; see docs/own/aiflow.md")
+    q.add_argument("--parallax-model", metavar="FILE", help="the network of --stitch parallax; default: the environment's INSV_PARALLAX")
     q.add_argument("--fusion", action=argparse.BooleanOptionalAction, help="even out the colours of the two lenses at the seam (the SDK's image fusion); on by default")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
     q.add_argument("--accessory", choices=("auto", "none", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. By default as the clip says, which only X4 does; auto insists on that")
@@ -282,6 +287,7 @@ def main(argv=None):
     q.add_argument("--out", type=Path, default=Path("exports"), help="folder for exports, default ./exports")
     q.add_argument("--port", type=int, default=8360)
     q.add_argument("--sdk", metavar="FOLDER", help="the MediaSDK's folder, for the filters that need it; default: the environment's INSV_SDK")
+    q.add_argument("--parallax-model", metavar="FILE", help="the network of the parallax stitch; default: the environment's INSV_PARALLAX")
     q.set_defaults(run=serve)
     a = p.parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))          # so that temporary files go, as after Ctrl-C
