@@ -1,5 +1,6 @@
 """insv: stitch Insta360 clips with the MediaSDK's own arithmetic."""
 import argparse
+import itertools
 import os
 import signal
 import subprocess
@@ -7,7 +8,16 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, colorplus, denoise, export, meta, render, sdkdefringe, sdkdeflicker, sdknet, view, web
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, export, meta, photodenoise, render, sdkdefringe, sdkdeflicker, sdknet, view, web
+
+
+DEFRINGE = 50                                  # strength of our own defringe when none is given
+
+
+def percent(text):
+    if not text.isdigit() or int(text) > 100:
+        raise argparse.ArgumentTypeError(f"a whole number from 0 to 100, not {text!r}")
+    return int(text)
 
 
 def size(text):
@@ -37,14 +47,63 @@ def info(a):
         print(f"{c.path.name}: Insta360 {c.camera}, 2 x {c.size[0]}x{c.size[1]}, {c.rate} fps, {c.frames} frames, {10 if c.ten_bit else 8} bit")
     print(f"firmware {c.meta.get('fw_version', '?')}, rolling shutter {c.meta.get('rolling_shutter_time', 0):.3f} ms")
     print(f"lens offset {meta.offset(c.meta)}")
+    if name := accessory.noted(c):
+        print(f"on the lenses: {name}")
 
 
 def opened(path, a):
     """The clip or photo with what was in front of its lenses"""
     c = render.Clip.open(path)
-    if a.accessory:
+    if a.accessory is None and not a.plain:
+        name = accessory.noted(c)
+        if name and a.stitch.startswith("sdk"):
+            note(f"the clip notes {name}, which the AI stitch cannot take into account yet")
+        elif name:
+            note(f"{name}, as the clip notes; --accessory none leaves it out")
+            c.accessory = accessory.TYPES[name]
+    elif a.accessory not in (None, "none"):
         c.accessory = accessory.number(a.accessory, c.camera, c.meta.get("offset_state", 0))
     return c
+
+
+def note(text):
+    print(f"insv: {text}", file=sys.stderr)
+
+
+def settle(a, c, start=0, count=0):
+    """Fill in the options that were not given. What is on by default is left out where it cannot work; what was asked for by name is
+    not, and gives an error there. count: of a video's frames, 0 for pictures"""
+    on = not a.plain
+    if a.fusion is None:
+        a.fusion = on
+    if a.defringe is None:
+        w, h = a.size
+        a.defringe = DEFRINGE if on and not a.sdk_defringe and w % 4 == h % 4 == 0 else 0
+    if a.denoise is None:
+        a.denoise = on
+        if on and c.photo and c.camera == "X4" and photodenoise.iso(c.path.read_bytes()) >= photodenoise.NETWORK_FROM and not has_sdk(a):
+            a.denoise = False
+            note("no denoise: from ISO 400 on it needs the MediaSDK, see --sdk")
+        elif on and count and not blockdenoise.knows(c):
+            a.denoise = False
+            note(f"no denoise: the SDK has none for videos of the {c.camera}")
+    if a.sdk_deflicker is None:
+        a.sdk_deflicker = False
+        if on and count and any(flicker := deflicker.frames(c, start, count)):
+            short = any(k and len(list(g)) <= sdkdeflicker.APART for k, g in itertools.groupby(flicker))
+            if short:
+                note("no deflicker: the stretch with flicker is too short")
+            elif not has_sdk(a):
+                note("the camera noted lamps that flicker, but removing that needs the MediaSDK, see --sdk")
+            else:
+                a.sdk_deflicker = True
+
+
+def has_sdk(a):
+    try:
+        return bool(sdknet.folder(a.sdk))
+    except (ValueError, OSError):
+        return False
 
 
 def frames(a):
@@ -53,6 +112,7 @@ def frames(a):
         raise ValueError(f"the clip has {c.frames} frames")
     a.size, look = picture(a)
     a.out.mkdir(parents=True, exist_ok=True)
+    settle(a, c)
     if c.photo:
         return save(c, a, look, a.out / "0.png")
     render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a, c)[0], look=look, shell=a.cooling_shell)
@@ -64,6 +124,7 @@ def photo(a):
         raise ValueError("not a photo; use insv frames")
     a.size, look = picture(a)
     a.out.parent.mkdir(parents=True, exist_ok=True)
+    settle(a, c)
     save(c, a, look, a.out)
 
 
@@ -84,13 +145,17 @@ def video(a):
             print("frame", n + 1, file=sys.stderr, flush=True)
         elif sys.stderr.isatty():
             print(f"\r{n + 1}/{count}", end="", file=sys.stderr, flush=True)
-    ten = (a.ten_bit or a.denoise or a.sdk_deflicker or a.sdk_defringe) and c.ten_bit     # as the SDK does
     a.size, look = picture(a)
+    settle(a, c, a.start, count)
+    ten = (a.ten_bit or a.denoise or a.sdk_deflicker or a.sdk_defringe) and c.ten_bit     # as the SDK does
+    if ten and not a.ten_bit:
+        note("10 bit H.265, as the clip has 10 bits and denoise or the like is on")
     before, last = passes(a, c, ten, True)
     steady = sdkdeflicker.step(c, a.start, count, lambda: sdknet.Motion(sdknet.folder(a.sdk))) if a.sdk_deflicker else None
     if a.crf is None and a.preset is None:
         options = export.encoder(c, a.codec, a.bitrate, ten)
     else:
+        a.codec = "libx265" if ten else a.codec                         # hardly anything plays 10 bit H.264
         options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(18 if a.crf is None else a.crf)]), "-preset", a.preset or "fast"]
         if a.codec == "libx265":
             options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
@@ -125,7 +190,7 @@ def passes(a, clip, ten=False, video=False):
                 last = sdkdefringe.last(network, rate)
     if a.denoise and not video and not clip.photo:
         out += denoise.passes(a.size)
-    return out + adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS}), last
+    return out + defringe.passes(a.defringe) + adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS}), last
 
 
 def clip_options(q):
@@ -135,21 +200,25 @@ def clip_options(q):
 
 
 def stitch_options(q):
+    q.add_argument("--plain", action="store_true", help="the SDK's own defaults: without the lens guard the clip notes, fusion, denoise, defringe and deflicker, unless asked for by name")
     q.add_argument("--size", type=size, help="default 5760x2880")
     q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; dynamic does it with block matching. Both build on the frames since --start. template is faster. sdk-ai asks the network of the MediaSDK, which has to be there, see --sdk; not for photos or behind lens guards and cases")
-    q.add_argument("--fusion", action="store_true", help="even out the colours of the two lenses at the seam (the SDK's image fusion)")
+    q.add_argument("--fusion", action=argparse.BooleanOptionalAction, help="even out the colours of the two lenses at the seam (the SDK's image fusion); on by default")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
-    q.add_argument("--accessory", choices=("auto", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. auto: as the clip says, X4 only")
-    q.add_argument("--denoise", action="store_true", help="the SDK's denoisers: one for single pictures, another over 7 frames for video. A 10 bit clip gives a 10 bit video. For photos it is a local contrast, and from ISO 400 on a network, which needs --sdk")
+    q.add_argument("--accessory", choices=("auto", "none", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. By default as the clip says, which only X4 does; auto insists on that")
+    q.add_argument("--denoise", action=argparse.BooleanOptionalAction, help="on by default. The SDK's denoisers: one for single pictures, another over 7 frames for video. A 10 bit clip gives a 10 bit video. For photos it is a local contrast, and from ISO 400 on a network, which needs --sdk")
     q.add_argument("--cooling-shell", action="store_true", help="look for a cooling shell around an X4 or X5 and keep it out of the seam. Reads the SDK's models, from the folder INSV_SDK. A clip whose camera was told so needs no option")
     g = q.add_argument_group("colour", "0, the default, changes nothing")
     for k in adjust.SLIDERS:
         g.add_argument(f"--{k}", type=int, default=0, metavar="N", help="0 to 100, local contrast" if k == "definition" else "-100 to 100")
+    g = q.add_argument_group("our own, not the SDK's", "see docs/own")
+    g.add_argument("--defringe", type=percent, metavar="N", help=f"take away blue and violet rims next to blown out light, 0 to 100; {DEFRINGE} by default, 0 with --sdk-defringe")
+    g.add_argument("--no-defringe", dest="defringe", action="store_const", const=0)
     g = q.add_argument_group("what needs the MediaSDK", "these and --stitch sdk-ai use networks that run in your own copy of it, see docs/sdk/defringe-colour-plus.md, deflicker.md and ai-stitch.md")
     g.add_argument("--sdk", metavar="FOLDER", help="the SDK's folder, the one with lib and bin/models; default: the environment's INSV_SDK")
     g.add_argument("--sdk-colorplus", action="store_true", help="the SDK's colour plus: colours set by what is in the picture, and local contrast")
     g.add_argument("--sdk-defringe", action="store_true", help="the SDK's defringe: takes away violet rims at bright places")
-    g.add_argument("--sdk-deflicker", action="store_true", help="the SDK's deflicker: evens out lamps that flicker, over neighbouring frames. For video only, and only where the camera noted flicker; elsewhere it changes nothing")
+    g.add_argument("--sdk-deflicker", action=argparse.BooleanOptionalAction, help="on by default if the SDK is there. The SDK's deflicker: evens out lamps that flicker, over neighbouring frames. For video only, and only where the camera noted flicker; elsewhere it changes nothing")
     view.options(q)
 
 

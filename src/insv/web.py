@@ -65,10 +65,6 @@ def _number(o, key, low, high, default=None):
     return v
 
 
-def _fusion(on):
-    return ["--fusion"] if on else []
-
-
 def _choice(o, key, values, default):
     v = o.get(key, default)
     if v not in values:
@@ -76,13 +72,14 @@ def _choice(o, key, values, default):
     return v
 
 
-FILTERS = "denoise", "cooling-shell", "sdk-colorplus", "sdk-defringe", "sdk-deflicker"
+USUAL = "fusion", "denoise", "defringe", "sdk-deflicker"          # on by default; the command line leaves out what a clip cannot have
+EXTRA = "cooling-shell", "sdk-colorplus", "sdk-defringe"
 
 
 def _filters(o):
-    """Those that are on, as options of the command line"""
-    on = [f"--{k}" for k in FILTERS if _choice(o, k, (True, False), False)]
-    if any(k.startswith("--sdk") for k in on):
+    """What differs from the defaults, as options of the command line"""
+    on = [f"--no-{k}" for k in USUAL if not _choice(o, k, (True, False), True)] + [f"--{k}" for k in EXTRA if _choice(o, k, (True, False), False)]
+    if any(k.startswith("--sdk") for k in on):                   # not for --no-sdk-
         sdknet.folder()
     return on
 
@@ -102,11 +99,11 @@ def _sliders(o):
 
 
 def _accessory(o, clip):
-    """What was in front of the lenses, as an option of the command line"""
-    name = _choice(o, "accessory", ("", *accessory.TYPES), "")
-    if name:
+    """What was in front of the lenses, as an option of the command line. auto, the default: what the clip says, if it does"""
+    name = _choice(o, "accessory", ("auto", "none", *accessory.TYPES), "auto")
+    if name in accessory.TYPES:
         accessory.number(name, clip.camera)
-    return ["--accessory", name] if name else []
+    return ["--accessory", name] if name != "auto" else []
 
 
 def _view(o, clip):
@@ -155,7 +152,7 @@ class App:
     def about(self, n):
         c = self.clip(n)
         return {"name": c.path.name, "camera": c.camera, "lens": list(c.size), "rate": c.rate, "frames": c.frames, "bits": 10 if c.ten_bit else 8, "photo": c.photo,
-                "firmware": c.meta.get("fw_version", ""), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
+                "firmware": c.meta.get("fw_version", ""), "noted": accessory.noted(c), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
 
     def listing(self):
         return {"clips": [{"id": i, "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6)} for i, p in enumerate(self.clips)],
@@ -203,8 +200,7 @@ class App:
         stitch = _stitch(o, "optflow")
         steady = _choice(o, "steady", tuple(STEADY), "flowstate")
         look = _sliders(o.get("adjust", {}))
-        fusion = _choice(o, "fusion", (True, False), False)
-        adjusted, front = bool(look), [*_accessory(o, c), *_fusion(fusion), *_filters(o)]
+        adjusted, front = bool(look), [*_accessory(o, c), *_filters(o)]
         size, flat = _view(o["view"], c) if o.get("view") else (f"{width}x{width // 2}", [])
         look += flat
         args = ["--size", size, "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady], *front, *look]
@@ -363,7 +359,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             o = {"width": int(q.get("width", 1920)), "stitch": q.get("stitch", "template")}
             n = self.index(parts[2])
             f = app.picture(n, int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _stitch(o, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
-                            [*_accessory(q, app.clip(n)), *_fusion(q.get("fusion") == "1"), *_sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}), *_filters({k: q.get(k) == "1" for k in FILTERS})])
+                            [*_accessory(q, app.clip(n)), *_sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}), *_filters({k: q[k] == "1" for k in USUAL + EXTRA if k in q})])
             return self.reply(f.read_bytes(), "image/png")
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])

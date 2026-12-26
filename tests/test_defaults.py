@@ -1,0 +1,70 @@
+"""What the command line does when nothing is asked for: on where it can work, off with --plain, and an error only for what was asked for by name"""
+from pathlib import Path
+from types import SimpleNamespace as N
+
+import pytest
+
+from insv import cli, render, sdknet
+
+
+class Clip(render.Clip):
+    pass
+
+
+def clip(camera="X4", state=0, photo=False, tmp=None, ten=False):
+    path = (tmp or Path(".")) / "a.insv"
+    if tmp: path.write_bytes(b"")
+    c = Clip(path, {"offset_state": state}, camera, (2880, 2880), "30/1", True, "yuv420p10le" if ten else "yuvj420p", 100, 0, 0, 0); c.photo = photo
+    return c
+
+
+def ask(monkeypatch, *options, c=None, count=0, noted=(), size=(1024, 512)):
+    """The options after the defaults are filled in, and the clip"""
+    c = c or clip(); got = {}
+    monkeypatch.setattr(render.Clip, "open", classmethod(lambda cls, path: c))
+    monkeypatch.setattr(cli.deflicker, "frames", lambda c, start, n: [i in noted for i in range(start, start + n)])
+    monkeypatch.setattr(cli.blockdenoise, "knows", lambda c: True)
+    monkeypatch.setattr(cli, "frames", lambda a: got.update(a=a, c=cli.opened(a.clip, a)) or setattr(a, "size", size) or cli.settle(a, c, 0, count))
+    cli.main(["frames", "a.insv", "out", *options])
+    return got["a"], c
+
+
+def test_on_by_default(monkeypatch):
+    a, c = ask(monkeypatch); assert (a.fusion, a.denoise, a.defringe, a.sdk_deflicker, c.accessory) == (True, True, 50, False, 0)
+
+
+def test_plain(monkeypatch):
+    a, c = ask(monkeypatch, "--plain", c=clip(state=4), count=30, noted=range(30)); assert (a.fusion, a.denoise, a.defringe, a.sdk_deflicker, c.accessory) == (False, False, 0, False, 0)
+    a, c = ask(monkeypatch, "--plain", "--denoise", "--accessory", "auto", c=clip(state=4)); assert a.denoise and not a.fusion and c.accessory == 11
+
+
+def test_each_can_be_turned_off(monkeypatch):
+    a, c = ask(monkeypatch, "--no-fusion", "--no-denoise", "--no-defringe", "--no-sdk-deflicker", "--accessory", "none", c=clip(state=4), count=30, noted=range(30))
+    assert (a.fusion, a.denoise, a.defringe, a.sdk_deflicker, c.accessory) == (False, False, 0, False, 0)
+
+
+@pytest.mark.parametrize("camera, state, kind", [("X4", 4, 11), ("X4", 3, 10), ("X4", 0, 0), ("X5", 10, 0), ("X6", 0, 0), ("X4 Air", 0, 0)])
+def test_accessory(monkeypatch, camera, state, kind): assert ask(monkeypatch, c=clip(camera, state))[1].accessory == kind
+
+
+def test_accessory_asked_for_must_be_known(monkeypatch):
+    with pytest.raises(SystemExit, match="does not say"): ask(monkeypatch, "--accessory", "auto", c=clip("X5", 10))
+
+
+def test_deflicker_needs_flicker_and_the_sdk(monkeypatch, capsys):
+    monkeypatch.setattr(sdknet, "folder", lambda path=None: Path("sdk")); assert ask(monkeypatch, count=30, noted=range(30))[0].sdk_deflicker
+    assert not ask(monkeypatch, count=30)[0].sdk_deflicker and not ask(monkeypatch, count=30, noted=[3])[0].sdk_deflicker and "too short" in capsys.readouterr().err
+    def none(path=None): raise ValueError("no SDK")
+    monkeypatch.setattr(sdknet, "folder", none); assert not ask(monkeypatch, count=30, noted=range(30))[0].sdk_deflicker and "needs the MediaSDK" in capsys.readouterr().err
+
+
+def test_defringe(monkeypatch):
+    assert ask(monkeypatch, "--sdk-defringe")[0].defringe == 0 and ask(monkeypatch, "--defringe", "80")[0].defringe == 80
+    assert ask(monkeypatch, size=(1022, 510))[0].defringe == 0                  # it needs sizes that divide by 4
+
+
+def test_photo_denoise_without_the_sdk(monkeypatch, tmp_path):
+    def none(path=None): raise ValueError("no SDK")
+    monkeypatch.setattr(sdknet, "folder", none)
+    for iso, on in ((100, True), (800, False)):
+        monkeypatch.setattr(cli.photodenoise, "iso", lambda jpeg: iso); assert ask(monkeypatch, c=clip(photo=True, tmp=tmp_path))[0].denoise == on

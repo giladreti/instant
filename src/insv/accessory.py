@@ -84,6 +84,15 @@ def number(name, camera, state=0):
     return n
 
 
+def noted(clip):
+    """One of TYPES, what the clip itself says was in front of the lenses, or None where it says nothing or leaves it open"""
+    try:
+        n = number("auto", clip.camera, clip.meta.get("offset_state", 0))
+    except ValueError:
+        return None
+    return next(k for k, v in TYPES.items() if v == n)
+
+
 def target(camera, lens, kind, state=0):
     """The lens type that `lens` becomes behind accessory `kind`, or None when the SDK changes nothing"""
     if kind in STATE and state in (10, 11) and camera != "X6":

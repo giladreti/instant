@@ -50,8 +50,8 @@ def test_export(site):
     assert site("GET", "/api/file/1", Range="bytes=2-4") == (206, b"234")
 
 def test_stitch_options(site):
-    assert site("POST", "/api/jobs", {"clip": 0, "count": 2, "stitch": "dynamic", "fusion": True}, **{"X-Insv": "1"})[0] == 200
-    assert "_dynamic_fusion_0-1" in str(wait(site, "done"))
+    assert site("POST", "/api/jobs", {"clip": 0, "count": 2, "stitch": "dynamic", "fusion": False}, **{"X-Insv": "1"})[0] == 200
+    assert "_dynamic_no-fusion_0-1" in str(wait(site, "done"))
     assert site("POST", "/api/jobs", {"clip": 0, "fusion": "yes"}, **{"X-Insv": "1"})[0] == 400
 
 def test_encoder_options(site, monkeypatch):
@@ -107,9 +107,9 @@ def test_sdk_filters(site, monkeypatch, tmp_path):
 
 def test_filters(site, monkeypatch):
     seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
-    site("POST", "/api/jobs", {"clip": 0, "denoise": True, "cooling-shell": True}, **{"X-Insv": "1"})
-    assert "_denoise_cooling-shell_" in wait(site, "done")["name"]
-    assert "--denoise" in seen[0] and "--cooling-shell" in seen[0] and "--sdk-deflicker" not in seen[0]
+    site("POST", "/api/jobs", {"clip": 0, "denoise": False, "defringe": True, "cooling-shell": True}, **{"X-Insv": "1"})
+    assert "_no-denoise_cooling-shell_" in wait(site, "done")["name"]
+    assert "--no-denoise" in seen[0] and "--cooling-shell" in seen[0] and not any("deflicker" in x or "defringe" in x or "fusion" in x or "accessory" in x for x in seen[0])
     assert site("POST", "/api/jobs", {"clip": 0, "denoise": "yes"}, **{"X-Insv": "1"})[0] == 400
 
 

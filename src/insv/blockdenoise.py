@@ -80,6 +80,13 @@ def table(clip):
     raise NotImplementedError(f"video denoising for {clip.camera}")
 
 
+def knows(clip):
+    try:
+        return bool(table(clip))
+    except NotImplementedError:
+        return False
+
+
 def settings(table, iso):
     """(weight, frames, change), curves, chroma filter or None"""
     rows = [[int(x) for x in r.split()] for r in TABLES[table].split(",")]

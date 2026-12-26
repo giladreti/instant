@@ -54,17 +54,18 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
  <h2>Stitch</h2>
  <label class="f"><span>Method</span><select id="stitch"><option value="optflow">Optical flow</option><option value="dynamic">Dynamic</option><option value="template">Template</option><option value="sdk-ai" disabled>AI, in the MediaSDK</option></select></label>
  <label class="f"><span>FlowState</span><select id="steady"><option value="flowstate">Level, fixed heading</option><option value="lock" class="video">Level, follow the camera</option><option value="unstabilised">Off</option></select></label>
- <label class="f"><span>On the lenses</span><select id="accessory"><option value="">Nothing</option></select></label>
- <label class="ck"><input type="checkbox" id="fusion"> Image fusion: even out the lenses' colours</label>
+ <label class="f"><span>On the lenses</span><select id="accessory"><option value="auto">As the clip says</option></select></label>
+ <label class="ck"><input type="checkbox" id="fusion" checked> Image fusion: even out the lenses' colours</label>
  <label class="ck"><input type="checkbox" id="cooling-shell"> Look for a cooling shell (X4, X5)</label>
  <h2>Filters</h2>
- <label class="ck"><input type="checkbox" id="denoise"> Denoise <span class="dim">(the preview shows the one for pictures)</span></label>
+ <label class="ck"><input type="checkbox" id="denoise" checked> Denoise <span class="dim">(the preview shows the one for pictures)</span></label>
+ <label class="ck"><input type="checkbox" id="defringe" checked> Remove blue and violet fringes</label>
  <div id="cam"><h2>View</h2><div id="angles"></div></div>
  <h2>Colour</h2><div id="sliders"></div><button id="zero" disabled>Reset colour</button>
  <label class="ck"><input type="checkbox" id="sdk-colorplus" disabled> Colour plus</label>
- <label class="ck video"><input type="checkbox" id="sdk-defringe" disabled> Remove violet fringes</label>
- <label class="ck video"><input type="checkbox" id="sdk-deflicker" disabled> Remove the flicker of lamps <span class="dim">(video only, where the camera noted it)</span></label>
- <p id="nosdk" hidden>The AI stitch, colour plus, violet fringes and flicker need the MediaSDK. Start insv web with --sdk and its folder.</p>
+ <label class="ck video"><input type="checkbox" id="sdk-defringe" disabled> Remove violet fringes the MediaSDK's way</label>
+ <label class="ck video"><input type="checkbox" id="sdk-deflicker" checked disabled> Remove the flicker of lamps <span class="dim">(video only, where the camera noted it)</span></label>
+ <p id="nosdk" hidden>The AI stitch, colour plus, the MediaSDK's way with fringes, and flicker need the MediaSDK. Start insv web with --sdk and its folder.</p>
  <h2>Export</h2>
  <label class="f video"><span>Make</span><select id="kind"><option value="video">Video (MP4)</option><option value="frames">Frames (PNG)</option></select></label>
  <label class="f"><span>Picture</span><select id="what"><option value="sphere">The whole sphere</option><option value="view" id="wv">The view on the screen</option></select></label>
@@ -156,7 +157,8 @@ function marks(){
 $("key").onclick=()=>{if(!info)return;if(flat()){$("view").value="perspective";$("view").onchange()}keys.set(frame,{...cam});if($("what").value!=="view"){$("what").value="view";picked()}marks()};
 $("unkey").onclick=()=>{keys.delete(frame);marks()};
 
-const filters=on=>Object.fromEntries(["denoise","cooling-shell","sdk-colorplus","sdk-defringe","sdk-deflicker"].filter(i=>$(i).checked&&$(i).offsetParent).map(i=>[i,on]));
+const filters=(on,off)=>Object.fromEntries(["fusion","denoise","defringe","cooling-shell","sdk-colorplus","sdk-defringe","sdk-deflicker"].filter(i=>!$(i).disabled&&$(i).offsetParent).map(i=>[i,$(i).checked?on:off]));
+$("sdk-defringe").addEventListener("change",()=>{if($("sdk-defringe").checked)$("defringe").checked=false});
 // colour
 const sliders=()=>[...$("sliders").querySelectorAll("input")],colour=()=>Object.fromEntries(sliders().filter(i=>+i.value).map(i=>[i.name,+i.value]));
 function numbers(){for(const i of sliders())i.nextElementSibling.value=i.value;$("zero").disabled=!sliders().some(i=>+i.value)}
@@ -167,7 +169,7 @@ $("zero").onclick=()=>{for(const i of sliders())i.value=0;numbers();go(frame,0)}
 let want=0,timer;
 async function load(){
  if(clip===null||!gl)return;const me=++want;say("Stitching frame "+frame+" …");
- const q=new URLSearchParams({n:frame,width:$("pw").value,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,fusion:$("fusion").checked?1:0,...filters(1),...colour()});
+ const q=new URLSearchParams({n:frame,width:$("pw").value,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,...filters(1,0),...colour()});
  try{
   const r=await fetch(`/api/frame/${clip}?${q}`);
   if(!r.ok){const j=await r.json();if(me===want&&r.status!==409)say(j.error,true);return}
@@ -177,7 +179,7 @@ async function load(){
 function clock(n){const[a,b]=info.rate.split("/").map(Number),t=n*(b||1)/a;return Math.floor(t/60)+":"+(t%60).toFixed(2).padStart(5,"0")}
 function go(n,wait=250){if(!info)return;frame=Math.max(0,Math.min(info.frames-1,n));$("seek").value=frame;$("time").textContent=`${clock(frame)}, frame ${frame} of ${info.frames}`;if(keys.size){cam={...at(frame)};show()}marks();clearTimeout(timer);timer=setTimeout(load,wait)}
 $("seek").oninput=e=>go(+e.target.value);$("prev").onclick=()=>go(frame-1);$("next").onclick=()=>go(frame+1);
-for(const i of["pw","stitch","steady","accessory","fusion","cooling-shell","denoise","sdk-colorplus","sdk-defringe"])$(i).addEventListener("change",()=>go(frame,0));
+for(const i of["pw","stitch","steady","accessory","fusion","cooling-shell","denoise","defringe","sdk-colorplus","sdk-defringe"])$(i).addEventListener("change",()=>go(frame,0));
 addEventListener("keydown",e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;const s=e.shiftKey?30:1;if(e.key==="ArrowLeft")go(frame-s);if(e.key==="ArrowRight")go(frame+s)});
 
 async function pick(id){
@@ -187,7 +189,7 @@ async function pick(id){
  let i;try{i=await api("/api/clip/"+id)}catch(e){if(clip===id)say(e.message,true);return}
  if(clip!==id)return;info=i;$("app").classList.toggle("photo",i.photo);
  const had=$("accessory").value,names={"dive-case-air":"Dive case, in air","dive-case-water":"Dive case, in water","lens-guard-a":"Lens guard A","lens-guard-s":"Lens guard S","lens-guard-as":"Lens guard AS","nd-filter":"ND filter"};
- $("accessory").replaceChildren(new Option("Nothing",""),...i.accessories.map(a=>new Option(names[a],a,a===had,a===had)));
+ $("accessory").replaceChildren(new Option("As the clip says: "+(i.noted?names[i.noted]:"nothing noted"),"auto"),new Option("Nothing","none",had==="none",had==="none"),...i.accessories.map(a=>new Option(names[a],a,a===had,a===had)));
  const row=(a,b)=>[el("dt",{textContent:a}),el("dd",{textContent:b})],[n,d]=i.rate.split("/").map(Number);
  $("tenbox").hidden=i.photo||i.bits!==10;
  $("about").replaceChildren(...row("Camera","Insta360 "+i.camera),...row("Lenses",`2 × ${i.lens[0]}×${i.lens[1]}`),...(i.photo?row("Kind","photo"):[...row("Rate",+(n/(d||1)).toFixed(2)+" fps"),...row("Length",clock(i.frames)),...row("Depth",i.bits+" bit")]),...row("Firmware",i.firmware||"unknown"));
@@ -200,7 +202,7 @@ $("kind").onchange=()=>{$("enc").hidden=$("kind").value!=="video"};
 $("go").onclick=async()=>{
  const start=+$("start").value,count=+$("end").value-start+1;
  if(count<1)return say("The last frame comes before the first.",true);
- try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,fusion:$("fusion").checked,adjust:colour(),...filters(true),view:$("what").value==="view"?{size:$("vsize").value,panini:cam.panini,keys:(keys.size?[...keys].sort((a,b)=>a[0]-b[0]):[[frame,cam]]).map(([n,{panini,...c}])=>({frame:n,...c}))}:null,codec:$("codec").value,encoder:$("encoder").value,crf:+$("crf").value,preset:$("preset").value,sound:$("sound").value,ten:!$("tenbox").hidden&&$("ten").checked});say("");jobs()}
+ try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,adjust:colour(),...filters(true,false),view:$("what").value==="view"?{size:$("vsize").value,panini:cam.panini,keys:(keys.size?[...keys].sort((a,b)=>a[0]-b[0]):[[frame,cam]]).map(([n,{panini,...c}])=>({frame:n,...c}))}:null,codec:$("codec").value,encoder:$("encoder").value,crf:+$("crf").value,preset:$("preset").value,sound:$("sound").value,ten:!$("tenbox").hidden&&$("ten").checked});say("");jobs()}
  catch(e){say(e.message,true)}};
 let poll;
 async function jobs(){
