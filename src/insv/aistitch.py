@@ -13,15 +13,19 @@ REST = float(F(.001))                                # the camera's quaternion m
 AT = np.ix_((np.arange(ROWS).astype(F) / (F(ROWS) / F(H))).astype(int), (np.arange(COLS).astype(F) / F(COLS / W)).astype(int))
 FAR, BACK, ONE = F(12), F(.25) * F(3.9997801780700684), F(1)          # how far a lens's flow may go outwards and inwards
 
+# Behind glass, by lens type (see accessory.py): the degrees of the strip that count, where they are not optflow's
+WIDE = {**optflow._WIDE, **dict.fromkeys((106, 108), 15), **dict.fromkeys((115, 140, 141, 156, 196, 197), 10)}
 
-def limits(left, right):
+
+def limits(left, right, kind=None):
     """calcMaxFlowForAIflow: the farthest flow of each row at both ends of the strip, from where the lenses' pictures begin and stop"""
     rows = H // CELL
     out = np.full(rows, W // CELL, F)
-    for i in (*range(int(F(.17) * F(rows))), *range(int(np.rint(F(.83) * F(rows))), rows)):
+    ends = *range(int(F(.17) * F(rows))), *range(int(np.rint(F(.83) * F(rows))), rows)
+    for i in range(rows) if kind in (198, 199) else ends:
         a, b = np.flatnonzero(right[CELL * i]), np.flatnonzero(left[CELL * i])
         n = (b[-1] if len(b) else W - 1) - (a[0] if len(a) else 0)
-        out[i] = max(F(n) + F(1), F(0)) * F(.45) * (F(1) / F(CELL))
+        out[i] = max(F(n) + F(1), F(0)) * F(.29 if kind == 147 else .45 if i in ends else .7) * (F(1) / F(CELL))
     return out
 
 
@@ -63,10 +67,11 @@ class Seam(optflow.Seam):
 
     def __init__(self, lenses, *args, network=None, photo=False, **options):
         """network: a function like sdknet.Flow; default: the SDK's"""
-        if photo or optflow.margin(lenses[0].type):
-            raise ValueError("the AI stitch is not there yet for " + ("photos" if photo else "clips behind a lens guard, case or filter") + "; take another --stitch")
+        if photo:
+            raise ValueError("the AI stitch is not there yet for photos; take another --stitch")
         super().__init__(lenses, *args, **options)
         self.network = network or sdknet.Flow(sdknet.folder())
+        self.side = optflow.margin(lenses[0].type, WIDE)
         self.attitude, self.rest = np.zeros(4), False
 
     def frame(self, maps, lumas, attitude=None):
@@ -89,12 +94,12 @@ class Seam(optflow.Seam):
 
     def _flows(self, lines, strips):
         if self.mask is None:
-            self.mask = optflow.strip_masks(lines, self.lenses, self.tables)
-        else:
-            optflow.trim(self.mask, lines, self.lenses, self.tables)
+            self.mask = [optflow.valid(l) for l in lines]
+            self.mask[0][:, COLS - self.side:] = self.mask[1][:, :self.side] = 0            # each lens's outer edge
+        optflow.trim(self.mask, lines, self.lenses, self.tables, self.side)
         masks = [cv2.resize(m, (W, H)) for m in self.mask]
         if self.most is None:
-            self.most = limits(*masks)
+            self.most = limits(*masks, self.lenses[0].type)
         a, b = self.network(np.stack([*strips, *masks])).copy()
         agree(a, b, *masks, self.most, FAR, BACK, ONE)
         scale = np.array([F(CELL) * F(COLS / W), F(CELL) * (F(ROWS) / F(H))], F)

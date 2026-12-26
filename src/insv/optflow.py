@@ -29,9 +29,9 @@ _WIDE = {**dict.fromkeys((106, 108, 147, 148), 10), 107: 15, **dict.fromkeys((11
 WHOLE = 106, 107, 108, 115, 140, 141, 156, 196      # here the edge of the valid part is not eroded, and parts of the seam are searched more often (fdsflow.BANDS)
 
 
-def margin(kind):
+def margin(kind, wide=_WIDE):
     """Columns left out at either side of the strip"""
-    return (COLS - int(F(ROWS) * (F(_WIDE[kind]) / F(400)))) // 2 if kind in _WIDE else 0
+    return (COLS - int(F(ROWS) * (F(wide[kind]) / F(400)))) // 2 if kind in wide else 0
 SHELL = (0, 91.5), (14, 92), (19, 92.5), (24, 93.5), (30, 94.5), (60, 100)      # the right lens of X4 and X5 in a cooling shell
 
 

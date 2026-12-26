@@ -56,9 +56,7 @@ def opened(path, a):
     c = render.Clip.open(path)
     if a.accessory is None and not a.plain:
         name = accessory.noted(c)
-        if name and a.stitch.startswith("sdk"):
-            note(f"the clip notes {name}, which the AI stitch cannot take into account yet")
-        elif name:
+        if name:
             note(f"{name}, as the clip notes; --accessory none leaves it out")
             c.accessory = accessory.TYPES[name]
     elif a.accessory not in (None, "none"):
