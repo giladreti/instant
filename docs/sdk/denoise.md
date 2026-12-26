@@ -64,7 +64,9 @@ taken as invalid and replaced by the nearest valid one (`correctInvalidISO` 0x50
    from the coarsest level down, guesses from the level before (`InterpolatePrediction` 0x6994930), the neighbours, their median, zero and the commonest vector
    (`EstimateGlobalMVDoubled` 0x6990c20); `PseudoEPZSearch` (0x69a8140) takes the best and refines it with squares of radius 1 and 2, on the finest level
    a square of radius 1. A new vector costs 50/256 more. A block with a sum of absolute differences above 40000 gets
-   an uneven multi-hexagon search around zero (0x69a6bf0). Of its vertical line it tries only the points below, not those above. TBB splits a level into tiles of 4 x 8 blocks.
+   an uneven multi-hexagon search around zero (0x69a6bf0). Of its vertical line it tries only the points below, not those above. TBB halves a level into tiles of at most 4 x 8 blocks, but on one
+   core only seven times (`auto_partitioner`; read from the running SDK: 128 tiles each for 45 x 90 and 90 x 180 blocks), so the tiles of the two finest levels of a 5760x2880 picture are larger. That shows only
+   in a level's last row, whose blocks take a guess from above right instead of below right: it is new inside a tile, old across its edge.
 4. `UpdateFlowWeight` (0x67bcf90): vectors and differences are interpolated to 16x16 blocks of the full picture; with difference `s` and limit
    `t` (by the block's brightness) the block weighs `256 (t² - s²) / (t² + s²)`, or 0 from `t` on. For the next frame each way the limit is 1.25 times larger, falling to 1
    for the farthest along a raised cosine (`UpdateRefData` 0x67bd360).
@@ -113,6 +115,9 @@ Of a video frame now: motion search and weights for six pairs of frames 221 on s
 pyramid 56, averaging 21 (on the CPU, with the search, 791). The rest is copying between the ffmpegs.
 
 ## Checked
+
+At 5760x2880, template stitch, the SDK on one core: 0 differing values on X4, X5 (second clip) and X6 (10 bit), encoder input, 6 frames in a row (`tests/test_full_size.py`).
+The vectors of three pairs of frames of the X4 clip were also compared at that size, on all seven levels, and the order of the tiles.
 
 At 1024x512, template stitch, 0 differing values in all of these:
 

@@ -121,5 +121,9 @@ Our whole chain with the networks from the SDK, against the SDK, 1024x512. "All"
 | Defringe after `-tint 100 -warmth -100 -contrast 100 -saturation 100`, which makes fringes in the X6 clip; without and with denoise | – | X6 (10 bit) |
 
 Apart from that, on pictures of our own given to the SDK's functions: the defringe filter with both models and the local contrast at 1024x512, 1440x720,
-1280x720, 1080x1080 and 1000x700, without a difference (`tests/test_sdk_filters.py`). Not compared:
-pictures of 5760x2880, and clips with 200 ms or more between frames.
+1280x720, 1080x1080 and 1000x700, without a difference (`tests/test_sdk_filters.py`).
+
+At 5760x2880, template stitch, encoder input, 6 frames in a row (`tests/test_full_size.py`), no value differs either: defringe on X4, X5 (second clip)
+and, after the sliders of the last row above, X6 (10 bit); on the X4 Air both leave the clip alone, so its filtering is not checked at that size; colour plus on X4, X5 (second clip) and X6 (10 bit).
+
+Not compared: clips with 200 ms or more between frames.

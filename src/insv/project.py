@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import adjust, export, render as stitcher, view
+from . import adjust, export, render as stitcher, sdknet, view
 
 VERSION = 1
 SPEEDS = .5, 20
@@ -318,6 +318,11 @@ def _shot(faults, i, d, clip, q, common, size, preview):
     except ValueError as e:
         faults.append(f"{where}.options: {e}")
         return None
+    if not preview and (needs := ["stitch"] * a.stitch.startswith("sdk") + [k for k in ("sdk-colorplus", "sdk-defringe", "sdk-deflicker") if getattr(a, k.replace("-", "_"))]):
+        place = f"{where}.options" if needs[0] in d.get("options", {}) else "options"
+        if not any(f.startswith(f"{place}.{needs[0]}:") for f in faults):           # the project's own options come by once per shot
+            with faults.at(f"{place}.{needs[0]}"):
+                sdknet.folder(a.sdk)
     if preview:
         a.plain, a.stitch, a.sdk_colorplus, a.sdk_defringe = True, "template", False, False
         a.fusion = a.denoise = a.sdk_deflicker = a.deflicker = None                              # as --plain settles them

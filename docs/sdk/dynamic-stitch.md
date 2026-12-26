@@ -61,4 +61,5 @@ Whole frames at 1024x512 differ in 0 pixels (`tests/test_end_to_end.py`, `test_o
 each of six clips (X4, X4 Air twice, X5 twice, X6), 14 from a later start on the X4 and X5, and 14 without FlowState on the X6 and X4 Air.
 Behind lens guards and dive cases 0 pixels differ either (`tests/test_accessory.py`): three consecutive frames for types 9 and 11 on X5 and X6
 and X4 Air, and types 10 and 11 on X4. Photos: `tests/test_photo.py`.
+At 5760x2880, without a difference: X4, X5 and X6 (10 bit), encoder input, 6 frames in a row (`tests/test_full_size.py`).
 Exports together with [image fusion](image-fusion.md): see there.

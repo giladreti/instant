@@ -105,6 +105,9 @@ Behind glass, 14 whole frames in a row each with FlowState, also without a diffe
 without FlowState X4 type 11 and X6 type 10; with fusion X4 type 11 and X4 Air type 9. For X4 type 11 the network's input, the limits and the flows were
 compared too, three frames. Encoder input, 14 frames each: X4 type 11, X6 type 10, X5 type 9 with fusion.
 
+At 5760x2880, encoder input, 6 frames in a row (`tests/test_full_size.py`), also without a difference: X4 without and with lens guard A,
+X5 and X6 (10 bit). Not compared at that size: the X4 Air, and the stitch with fusion.
+
 Photos (X4, `tests/test_photo.py`), without a differing pixel: 003, 005, 012 and 050 at 1024x512; 005 without FlowState, with lens guard A and with fusion;
 012 with both; 018 with both at 5888x2944, where the JPEG file is the same byte for byte. Photos of other cameras were not compared, there are none here.
 

@@ -1,6 +1,5 @@
 """insv: stitch Insta360 clips with the MediaSDK's own arithmetic."""
 import argparse
-import itertools
 import os
 import signal
 import subprocess
@@ -106,15 +105,9 @@ def settle(a, c, start=0, count=0):
             a.denoise = False
             say(a, f"no denoise: {why}")
     if a.sdk_deflicker is None:
-        a.sdk_deflicker = False
-        if on and count and any(flicker := deflicker.frames(c, start, count)):
-            short = any(k and len(list(g)) <= sdkdeflicker.APART for k, g in itertools.groupby(flicker))
-            if short:
-                say(a, "no deflicker: the stretch with flicker is too short")
-            elif not has_sdk(a):
-                say(a, "the camera noted lamps that flicker, but removing that needs the MediaSDK, see --sdk")
-            else:
-                a.sdk_deflicker = True
+        a.sdk_deflicker = False                                   # it smears what moves: a fan's five blades became ten pale ones
+        if on and count and any(deflicker.frames(c, start, count)):
+            say(a, "the camera noted lamps that flicker; if you see it, try --deflicker auto, or --sdk-deflicker, which smears moving things")
 
 
 def lamp(a, c, start, count):
@@ -292,7 +285,7 @@ def stitch_options(q):
     g.add_argument("--sdk", metavar="FOLDER", help="the SDK's folder, the one with lib and bin/models; default: the environment's INSV_SDK")
     g.add_argument("--sdk-colorplus", action="store_true", help="the SDK's colour plus: colours set by what is in the picture, and local contrast")
     g.add_argument("--sdk-defringe", action="store_true", help="the SDK's defringe: takes away violet rims at bright places")
-    g.add_argument("--sdk-deflicker", action=argparse.BooleanOptionalAction, help="on by default if the SDK is there. The SDK's deflicker: evens out lamps that flicker, over neighbouring frames. For video only, and only where the camera noted flicker; elsewhere it changes nothing")
+    g.add_argument("--sdk-deflicker", action=argparse.BooleanOptionalAction, help="the SDK's deflicker, which smears moving things: evens out lamps that flicker, over neighbouring frames. For video only, and only where the camera noted flicker; elsewhere it changes nothing")
     view.options(q)
 
 

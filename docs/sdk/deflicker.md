@@ -5,6 +5,9 @@ network, run by the user's own copy of the SDK). **Exact.** Option `--sdk-deflic
 
 Takes out the flicker of lamps. Only in video exports, and only where the camera itself noted flicker.
 
+Off by default in `insv` (the user, 2026-12-27): it averages over neighbouring frames and smears what moves. On the X6 clip, which shows no lamp
+flicker, the movement at a ceiling fan falls from 21 to 3 levels a frame and its five blades become about ten pale ones.
+
 ## When it acts
 
 `VideoExportImp::ConfigDeflickerParam` (0x4ff2cf0) asks `GetDeflickerIntervalsInRange` (0x5000630, `GeteDeflickerRanges` 0x4fffa60). These come from record 29 of the

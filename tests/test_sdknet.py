@@ -1,4 +1,8 @@
 """Without the SDK, or with something else in its place, there is a clear error"""
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 import numpy as np, pytest
 from insv import adjust, cli, sdknet
@@ -32,10 +36,21 @@ def test_deflicker_needs_the_sdk_for_video_only(monkeypatch):
     assert cli.passes(a, clip) == ([], [])
     with pytest.raises(ValueError, match="--sdk or INSV_SDK"): cli.passes(a, clip, video=True)
 
-def test_stitch_without_sdk(monkeypatch, tmp_path):
+def test_stitch_without_sdk(monkeypatch):
     monkeypatch.delenv("INSV_SDK", raising=False)
-    from insv import web
-    with pytest.raises(ValueError, match="--sdk or INSV_SDK"): web._stitch({"stitch": "sdk-ai"}, "optflow")
+    a = type("A", (), dict(dict.fromkeys(adjust.SLIDERS, 0), sdk=None, stitch="sdk-ai", sdk_colorplus=False, sdk_defringe=False, sdk_deflicker=False, denoise=False, defringe=0, enhance=None))
+    with pytest.raises(ValueError, match="--sdk or INSV_SDK"): cli.passes(a, type("C", (), {"rate": "30"}))
+
+def test_helper_ends_with_its_parent():
+    """also when the library never comes back"""
+    child = "import os, threading, time; from insv import sdknet; threading.Thread(target=sdknet._with_parent, args=[os.getppid()], daemon=True).start(); time.sleep(60)"
+    parent = subprocess.Popen([sys.executable, "-c", f"import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', {child!r}]); print(p.pid, flush=True); time.sleep(60)"], stdout=subprocess.PIPE, text=True)
+    pid = int(parent.stdout.readline()); time.sleep(1); os.kill(pid, 0)
+    parent.kill(); parent.wait()
+    for _ in range(50):
+        if not Path(f"/proc/{pid}").exists() or Path(f"/proc/{pid}/stat").read_text().split(") ")[1][0] == "Z": return
+        time.sleep(.1)
+    os.kill(pid, 9); pytest.fail("it lives on")
 
 NET = sorted((O := Path(__file__).resolve().parent.parent / ".oracle").glob("stitches_net_*.npz"))
 

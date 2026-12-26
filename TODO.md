@@ -4,7 +4,7 @@ What is left to do in `insv`, why, and when an item is done. Written 2026-12-26.
 
 Rules that hold for every item:
 
-- **The SDK's look is the default.** What gives exactly the same pixels may become the default. Everything else is opt-in and leaves the exact output untouched. The user's exceptions, on by default: `--accessory auto`, image fusion, denoise, defringe and deflicker. One option turns all of them off, so that an export equals the SDK's plain one again.
+- **The SDK's look is the default.** What gives exactly the same pixels may become the default. Everything else is opt-in and leaves the exact output untouched. The user's exceptions, on by default: `--accessory auto`, image fusion, denoise and defringe. One option turns all of them off, so that an export equals the SDK's plain one again.
 - **SDK features are compared with the SDK**, over consecutive frames, on every camera they apply to. Some mistakes only show from the fourth frame on.
 - **How the SDK behaves goes into `docs/sdk/`**, one file per feature; our own methods go into `docs/own/`.
 - **Everything works in the command line and in the web UI**, for photos too where it makes sense.
@@ -18,7 +18,7 @@ Rules that hold for every item:
 - [x] **Exports that could hang.** The report about `--sdk-defringe` was a false alarm: a time limit for a whole group of slow tests had ended them. Looking into it showed that an export did wait for ever if one of its processes died or froze; it now ends with an error (`watch.py`).
 - [x] **AI stitch behind lens guards, dive cases and filters**: exact over 14 frames for the 15 pairs of camera and type our clips allow; what is left is listed there. See [AI stitch](docs/sdk/ai-stitch.md).
 - [x] **AI stitch for photos**: exact. See [AI stitch](docs/sdk/ai-stitch.md).
-- [ ] **Compare more at full size, 5760x2880.** Most comparisons were made at 1024x512. At full size these are still to do: dynamic stitch, image fusion, AI stitch, defringe and colour plus on video. Sizes can pick other code paths, such as a finer mesh.
+- [x] **Compared at full size, 5760x2880** (`tests/test_full_size.py`, 6 frames each): dynamic stitch, image fusion, AI stitch without and with lens guard A, defringe, colour plus and denoise are exact on the cameras listed in their pages. It found and fixed a mistake in the denoiser: wrong vectors in the last rows of large pictures.
 - [x] **Direction lock pointing exactly up or down.** The error could only come from a lens calibrated to look straight up or down, never from holding the camera that way. Both cases now follow the SDK exactly ([direction lock](docs/sdk/direction-lock.md)).
 
 ## 2. Connect our own replacements
@@ -31,7 +31,7 @@ They stand in for the SDK's four locked networks, so that those features work wi
 - [x] **`--defringe`**, on by default.
 - [ ] **Its correction of each lens's colour shift** needs a small hook before the stitch, and is not connected. It mattered on one of six clips (an X5).
 - [x] **Own deflicker**, `--deflicker auto|50|60`, off by default and in place of the SDK's: works out the lamp's bands from the clip's exposure times ([deflicker](docs/own/deflicker.md)). Labelled "tested on simulated light only" until there is a real clip (section 8). Not in the web preview.
-- [ ] **Is the SDK's deflicker a good default?** With the SDK's folder set it runs by itself on clips whose camera noted flicker. On the X6 clip no lamp flicker is visible, yet it changes parts of the picture by about 2%, mostly where a ceiling fan turns, so it may smear moving things. *Done when* normal pictures with and without it are compared, and the user has seen them if it matters.
+- [x] **The SDK's deflicker is no longer on by default** (the user, 2026-12-27): on the X6 clip, the only one that set it off, it turned a ceiling fan's blades into ten ghosts, while no lamp flicker shows without it. `insv` now says when the camera noted flicker and names both deflickers.
 - [x] **`--stitch parallax`** (`own-aiflow`), instead of the AI stitch, marked experimental: things nearer than about 9 cm are cut, and edges of near things can be jagged. Its network is trained partly on research-only data. That is fine for personal use, and has to be looked at again if `insv` is ever distributed.
 
 - [ ] **`--stitch auto`** (idea, opt-in, not tried yet): optical flow, but the template stitch at places where the flow fails. Seen on an X4 clip: optical flow and the SDK's AI stitch draw a dark line through a hand right at the seam, the template stitch does not.
@@ -42,6 +42,7 @@ They stand in for the SDK's four locked networks, so that those features work wi
   - *Risks:* a visible bend where a thing is half trusted; a dark line may come from the lens's edge and not from the flow, so look at the cause first.
   - *Order:* (1) find what makes the line on the bridge clip, X4 frame 300; (2) draw the signs over the seam on that clip, the phone, the post, the motorbike and two harmless clips, and see whether one of them tells good from bad; (3) only then build it. If none does, drop the idea and say so.
   - *Done when* it is better than optical flow on the hand, the same on the phone and the post, does not flicker over 36 frames, leaves clips without near things untouched, and the user has seen normal pictures side by side. If it is good in all of that, ask whether it becomes the default; `--plain` and `--stitch optflow` stay the SDK's.
+- [ ] **Exports while the computer goes to sleep.** Closing the lid in the middle of a test left a frame with the wrong brightness: waking resets the graphics chip. Eight repeats without sleep were all the same. *Done when* an export keeps the computer awake (systemd-inhibit, also with the lid closed if that is allowed), or notices the sleep and says that the file has to be made again.
 
 ## 3. Speed
 

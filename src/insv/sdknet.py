@@ -13,6 +13,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -270,7 +272,15 @@ def _serve(sdk, model, w, h, iso):
     serve(both, [given])
 
 
+def _with_parent(parent):
+    """Ends this process soon after the one that started it, also when the library stands still in the middle of a picture"""
+    while os.getppid() == parent:
+        time.sleep(1)
+    os._exit(1)
+
+
 if __name__ == "__main__":
+    threading.Thread(target=_with_parent, args=[os.getppid()], daemon=True).start()
     try:
         _serve(sys.argv[1], sys.argv[2], *map(int, sys.argv[3:6]))
     except OSError as e:

@@ -148,6 +148,13 @@ def test_what_is_left_out(clip):
 def test_messages(clip, shot, said): assert faults(clip, shot) == [said]
 
 
+def test_says_early_that_the_sdk_is_missing(clip, monkeypatch):
+    monkeypatch.delenv("INSV_SDK", raising=False)
+    got = faults(clip, shots=[{"name": "a"}, {"name": "b"}], options={"stitch": "sdk-ai"})
+    assert len(got) == 1 and got[0].startswith("options.stitch: this needs the MediaSDK")
+    assert faults(clip, shots=[{"name": "a"}, {"name": "b", "options": {"sdk-defringe": True}}])[0].startswith("shots[1].options.sdk-defringe: this needs")
+
+
 def test_all_faults_at_once(clip):
     got = faults(clip, {"start": -1, "view": "x"}, insv=2, size="10x10", options={"stitch": "glue"}, shoots=[])
     assert [g.split(":")[0] for g in got] == ["project", "insv", "size", "options.stitch", "shots[0].view", "shots[0].start"] and "invalid choice" in got[3]

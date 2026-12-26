@@ -54,5 +54,7 @@ A jump of more than 300 ms in the time stamps resets all of it; that does not ha
   In such a run the gains are calculated up to 13 times.
 - Exports with dynamic stitch and fusion: 12 frames as given to the encoder, 0 different bytes, on the X4, X4 Air, X5 and X6, and on the
   X6 with `-enable_10bit`.
+- 5760x2880, encoder input, 6 frames in a row (`tests/test_full_size.py`), 0 different bytes:
+  with optical flow on the X4, X5 and X6 (10 bit), with dynamic stitch on the X4 and X4 Air. The template stitch with fusion was not compared at that size.
 - Copies of an X4 and an X6 clip with BT.601, BT.2020 and Display P3 tags: 0 differing pixels on their first frame (`tests/test_colour_space.py`).
 - Not checked: 10 bit full range and 8 bit video range clips (we have none; those colour factors were only read).
