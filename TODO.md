@@ -19,7 +19,7 @@ Rules that hold for every item:
 - [x] **AI stitch behind lens guards, dive cases and filters**: exact over 14 frames for the 15 pairs of camera and type our clips allow; what is left is listed there. See [AI stitch](docs/sdk/ai-stitch.md).
 - [x] **AI stitch for photos**: exact. See [AI stitch](docs/sdk/ai-stitch.md).
 - [ ] **Compare more at full size, 5760x2880.** Most comparisons were made at 1024x512. At full size these are still to do: dynamic stitch, image fusion, AI stitch, defringe and colour plus on video. Sizes can pick other code paths, such as a finer mesh.
-- [ ] **Direction lock pointing exactly up or down** stops with an error, because the SDK nudges its "up" direction there and that step was not rebuilt. Rare, but a long export should not die of it.
+- [x] **Direction lock pointing exactly up or down.** The error could only come from a lens calibrated to look straight up or down, never from holding the camera that way. Both cases now follow the SDK exactly ([direction lock](docs/sdk/direction-lock.md)).
 
 ## 2. Connect our own replacements
 

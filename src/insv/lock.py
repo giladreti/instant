@@ -8,6 +8,7 @@ from .flowstate import conj, mount, mul, quat
 
 STEEP = .8660254037844387         # an axis within 30 degrees of the vertical has no heading of its own
 ROUNDS = 300
+NUDGE = 1e-6
 _acos = np.frompyfunc(acos, 1, 1)        # numpy's own is not libm's
 AXES = np.array([1., 0, 0]), np.array([0, 0, 1.])
 
@@ -63,14 +64,13 @@ def _unit(x, y, z):
 
 
 def look(x, y, z):
-    """`ins::lookAt` from (x, y, z) to the origin with z up, as a quaternion"""
+    """`ins::lookAt` from (x, y, z) to the origin with z up: the columns ahead, side and top"""
     f = _unit(-x, -y, -z)
     s = f[2] * 0. - f[1] * 1., f[0] * 1. - f[2] * 0., 0. * f[1] - 0. * f[0]
-    if sqrt((s[0] * s[0] + s[1] * s[1]) + s[2] * s[2]) <= 2.220446049250313e-16:
-        raise NotImplementedError("direction lock on a vertical direction")
+    if sqrt((s[0] * s[0] + s[1] * s[1]) + s[2] * s[2]) <= 2.220446049250313e-16:      # vertical: up leans a little towards x
+        s = -(f[1] * 1. - f[2] * 0.), -(f[2] * NUDGE - f[0] * 1.), -(0. * f[0] - NUDGE * f[1])
     s = _unit(*s)
-    t = _unit(f[1] * s[2] - f[2] * s[1], s[0] * f[2] - s[2] * f[0], s[1] * f[0] - f[1] * s[0])
-    return quat([[f[i], s[i], t[i]] for i in range(3)])
+    return f, s, _unit(f[1] * s[2] - f[2] * s[1], s[0] * f[2] - s[2] * f[0], s[1] * f[0] - f[1] * s[0])
 
 
 def axes(lens):
@@ -80,7 +80,7 @@ def axes(lens):
     r = x * x + y * y
     z = 1. - (r + 1.) * xi * (1. / (sqrt(1. - (xi * xi - 1.) * r) + xi))
     k = 1. / sqrt(z * z + r)
-    q = look(*turn(conj(mount(lens, False)), (k * x, k * y, z * k)).tolist())
+    q = quat(list(zip(*look(*turn(conj(mount(lens, False)), (k * x, k * y, z * k)).tolist()))))
     return np.array([q[1], -q[0], q[3], -q[2]])
 
 
