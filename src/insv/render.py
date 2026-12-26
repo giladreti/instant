@@ -1,5 +1,6 @@
 """Stitching a clip through ffmpeg: the maps are computed here, the pixels in program_opencl kernels."""
 import collections
+import contextlib
 import itertools
 import json
 import multiprocessing
@@ -16,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from . import accessory, alpha, blockdenoise, color, coolingshell, denoise as denoiser, detour, dynamic, export, flowstate, fusion, lens, mask, mesh, meta, optflow, view
+from . import alpha, color, flowstate, lens, mask, mesh, meta, optflow, tap
 
 F = np.float32
 MAP = 200, 100
@@ -300,20 +302,39 @@ def _chain(d, passes, picture="rgb", end="passed"):
     g, first = [], picture
     for i, (source, steps) in enumerate(passes):
         n = f"{first}{i}"
+    return [f"[formats]split=3[f0][f1][f2];[f0]format={'gray16le' if ten else 'gray'},hwupload[g0];[f1]format=rgba,hwupload[g1];[f2]format=gray,hwupload[g2]",
+            f"[g0][passed]{cl('pack1', h * 3 // 2)}[y0];[g1][y0]{cl('unpack', h)}[r1];[g2][r1]{cl('pack2', h * 3 // 2)},hwdownload,format=gray,split=3[p0][p1][p2]",
+            f"[p0]crop={w}:{h}:0:0[py];[p1]crop={w // 2}:{h // 2}:0:{h}[pu];[p2]crop={w // 2}:{h // 2}:{w // 2}:{h}[pv];[py][pu][pv]mergeplanes=0x001020:yuv420p[yuv]"]
+
+
+def _chain(d, passes, size, ten):
+    """The passes after the stitch, from [rgb] to [passed], all on the GPU. A pass is (source, steps): an OpenCL program and its
+    kernels in order, each as (kernel, inputs, output, size). Inputs and outputs are names of pictures: `in` is what the pass
+    gets, `out` what it must give, any other is its own. Every picture has the format of the stitched one (rgba, 8 or 16 bit).
+    In place of a kernel's name there can be a Python function of a small picture; see tap.Tap. Gives (the graph, the taps)."""
+    g, taps, picture = [], [], "rgb"
+    for n, (source, steps) in enumerate(passes):
         (d / f"pass{n}.cl").write_text(source)
         label = {"in": picture, "out": f"p{n}out"}
         uses = collections.Counter(i for _, inputs, _, _ in steps for i in inputs)
         for i, many in uses.items():
             label.setdefault(i, f"p{n}{i}")
             g.append(f"[{label[i]}]split={many}" + "".join(f"[p{n}{i}_{k}]" for k in range(many)))
+        sizes = {"in": size}
         for kernel, inputs, output, (w, h) in steps:
+            sizes[output] = w, h
             taken = ""
             for i in inputs:
                 uses[i] -= 1
                 taken += f"[p{n}{i}_{uses[i]}]"
+            if callable(kernel):
+                taps.append(tap.Tap(d / f"tap{len(taps)}", kernel, sizes[inputs[0]], (w, h), ten))
+                g += taps[-1].graph(2 + len(taps), taken[1:-1], label[output])
+                continue
             g.append(f"{taken}program_opencl=source={d}/pass{n}.cl:kernel={kernel}:inputs={len(inputs)}:size={w}x{h}[{label[output]}]")
         picture = label["out"]
     return [*g, f"[{picture}]null[{end}]"]
+    return [*g, f"[{picture}]null[passed]"], taps
 
 
 def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fuse, video, passes=(), progress=None, sound="none", ten=False, lock=False, look=None, step=None, shell=False):
@@ -332,7 +353,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
     first = _worker.frame(start)                                  # for the shapes, and all there is when nothing moves
     map_rows = first[1].shape[0] + 6 * MAP[1] * fuse
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
-    with tempfile.TemporaryDirectory(prefix="insv-") as d:
+    with tempfile.TemporaryDirectory(prefix="insv-") as d, contextlib.ExitStack() as ends:
         d = Path(d)
         ten_bit = video and clip.ten_bit
         stitched = ten_bit and (ten or not passes and not convert)      # with a pass after it the stitch has 10 bits only in a 10 bit export
@@ -391,6 +412,33 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             if code := go().wait():
                 raise subprocess.CalledProcessError(code, "ffmpeg")
             return
+        chain, taps = _chain(d, [p(size, ten) for p in passes], size, ten)
+        g += chain
+        for t in taps:
+            ends.callback(t.close)
+        if not export:
+            g.append("[passed]hwdownload,format=rgba[out]")
+        else:
+            g += _export_graph(d, size, clip.ten_bit)
+            rate = Fraction(clip.rate)
+            g.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace=bt709[out]")
+            options = [*options, "-t", f"{float(count / rate):.6f}"]
+        cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path),
+               *_raw(pipes[0], first[0].shape), *_raw(pipes[1], first[1].shape), *itertools.chain(*(t.input() for t in taps)),
+               "-filter_complex", ";".join(g), *itertools.chain(*(t.output() for t in taps)), "-map", "[out]", "-fps_mode", "passthrough", *options, str(out)]
+        def ffmpeg():
+            p = subprocess.Popen(cmd)
+            for t in taps:
+                t.follow(p, _Pipe, count)
+            return p
+
+        def finish(code):
+            if error := next((t.error for t in taps if t.error), None):
+                raise error
+            if code:
+                raise subprocess.CalledProcessError(code, "ffmpeg")
+        if not moving:
+            return finish(ffmpeg().wait())
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
             if looks:
                 jobs = _follow(seam, fuse, pool, clip, start, count, workers)
@@ -398,6 +446,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
             head = next(jobs)                                      # forks the workers before there is a thread
             p = go()
+            p = ffmpeg()
             try:
                 feeds = [_Pipe(f) for f in pipes]
                 for i, tables in enumerate(itertools.chain([head], jobs)):
@@ -419,5 +468,4 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 if p.poll() is None:                               # interrupted
                     p.kill()
                     p.wait()
-            if code:
-                raise subprocess.CalledProcessError(code, "ffmpeg")
+            finish(code)

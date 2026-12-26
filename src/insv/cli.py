@@ -3,9 +3,11 @@ import argparse
 import signal
 import subprocess
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 from . import accessory, adjust, deflicker, export, meta, render, view, web
+from . import adjust, colorplus, meta, render, sdknet, web
 
 
 def size(text):
@@ -61,6 +63,7 @@ def photo(a):
     size, look = picture(a)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     c.save(size, a.out, a.flowstate, a.stitch, passes(a), look, a.fusion, a.denoise, a.cooling_shell)
+    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, passes=passes(a, c))
 
 
 def video(a):
@@ -87,13 +90,19 @@ def video(a):
         print("insv: the clip has 8 bits, and so will the video", file=sys.stderr)
     size, look = picture(a)
     render.video(c, size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=passes(a), lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell)
+    options = ["-c:v", a.codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(a.crf)]), "-preset", a.preset]
+    if a.codec == "libx265":
+        options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
+    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, progress=progress, passes=passes(a, c))
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
 
-def passes(a):
+def passes(a, clip):
     """What the pictures go through after the stitch, in the SDK's order"""
-    return adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS})
+    sdk = sdknet.folder(a.sdk) if a.sdk_colorplus else None
+    return [*(colorplus.passes(lambda: sdknet.Colorplus(sdk), float(Fraction(clip.rate))) if a.sdk_colorplus else []),
+            *adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS})]
 
 
 def clip_options(q):
@@ -115,6 +124,11 @@ def stitch_options(q):
     for k in adjust.SLIDERS:
         g.add_argument(f"--{k}", type=int, default=0, metavar="N", help="0 to 100, local contrast" if k == "definition" else "-100 to 100")
     view.options(q)
+
+
+    g = q.add_argument_group("filters that need the MediaSDK", "their networks run in your own copy of it, see docs/sdk/defringe-colour-plus.md")
+    g.add_argument("--sdk", metavar="FOLDER", help="the SDK's folder, the one with lib and bin/models; default: the environment's INSV_SDK")
+    g.add_argument("--sdk-colorplus", action="store_true", help="the SDK's colour plus: colours set by what is in the picture, and local contrast")
 
 
 def main(argv=None):
