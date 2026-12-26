@@ -52,9 +52,10 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
 <aside>
  <h2>Clip</h2><dl id="about"></dl>
  <h2>Stitch</h2>
- <label class="f"><span>Method</span><select id="stitch"><option value="optflow">Optical flow</option><option value="template">Template</option></select></label>
+ <label class="f"><span>Method</span><select id="stitch"><option value="optflow">Optical flow</option><option value="dynamic">Dynamic</option><option value="template">Template</option></select></label>
  <label class="f"><span>FlowState</span><select id="steady"><option value="flowstate">Level, fixed heading</option><option value="lock" class="video">Level, follow the camera</option><option value="unstabilised">Off</option></select></label>
  <label class="f"><span>On the lenses</span><select id="accessory"><option value="">Nothing</option></select></label>
+ <label class="ck"><input type="checkbox" id="fusion"> Image fusion: even out the lenses' colours</label>
  <div id="cam"><h2>View</h2><div id="angles"></div></div>
  <h2>Colour</h2><div id="sliders"></div><button id="zero" disabled>Reset colour</button>
  <h2>Export</h2>
@@ -158,7 +159,7 @@ $("zero").onclick=()=>{for(const i of sliders())i.value=0;numbers();go(frame,0)}
 let want=0,timer;
 async function load(){
  if(clip===null||!gl)return;const me=++want;say("Stitching frame "+frame+" …");
- const q=new URLSearchParams({n:frame,width:$("pw").value,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,...colour()});
+ const q=new URLSearchParams({n:frame,width:$("pw").value,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,fusion:$("fusion").checked?1:0,...colour()});
  try{
   const r=await fetch(`/api/frame/${clip}?${q}`);
   if(!r.ok){const j=await r.json();if(me===want&&r.status!==409)say(j.error,true);return}
@@ -168,7 +169,7 @@ async function load(){
 function clock(n){const[a,b]=info.rate.split("/").map(Number),t=n*(b||1)/a;return Math.floor(t/60)+":"+(t%60).toFixed(2).padStart(5,"0")}
 function go(n,wait=250){if(!info)return;frame=Math.max(0,Math.min(info.frames-1,n));$("seek").value=frame;$("time").textContent=`${clock(frame)}, frame ${frame} of ${info.frames}`;if(keys.size){cam={...at(frame)};show()}marks();clearTimeout(timer);timer=setTimeout(load,wait)}
 $("seek").oninput=e=>go(+e.target.value);$("prev").onclick=()=>go(frame-1);$("next").onclick=()=>go(frame+1);
-for(const i of["pw","stitch","steady","accessory"])$(i).addEventListener("change",()=>go(frame,0));
+for(const i of["pw","stitch","steady","accessory","fusion"])$(i).addEventListener("change",()=>go(frame,0));
 addEventListener("keydown",e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;const s=e.shiftKey?30:1;if(e.key==="ArrowLeft")go(frame-s);if(e.key==="ArrowRight")go(frame+s)});
 
 async function pick(id){
@@ -191,7 +192,7 @@ $("kind").onchange=()=>{$("enc").hidden=$("kind").value!=="video"};
 $("go").onclick=async()=>{
  const start=+$("start").value,count=+$("end").value-start+1;
  if(count<1)return say("The last frame comes before the first.",true);
- try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,adjust:colour(),view:$("what").value==="view"?{size:$("vsize").value,panini:cam.panini,keys:(keys.size?[...keys].sort((a,b)=>a[0]-b[0]):[[frame,cam]]).map(([n,{panini,...c}])=>({frame:n,...c}))}:null,codec:$("codec").value,encoder:$("encoder").value,crf:+$("crf").value,preset:$("preset").value,sound:$("sound").value,ten:!$("tenbox").hidden&&$("ten").checked});say("");jobs()}
+ try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,fusion:$("fusion").checked,adjust:colour(),view:$("what").value==="view"?{size:$("vsize").value,panini:cam.panini,keys:(keys.size?[...keys].sort((a,b)=>a[0]-b[0]):[[frame,cam]]).map(([n,{panini,...c}])=>({frame:n,...c}))}:null,codec:$("codec").value,encoder:$("encoder").value,crf:+$("crf").value,preset:$("preset").value,sound:$("sound").value,ten:!$("tenbox").hidden&&$("ten").checked});say("");jobs()}
  catch(e){say(e.message,true)}};
 let poll;
 async function jobs(){

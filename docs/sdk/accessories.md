@@ -51,6 +51,7 @@ The older strings (version 3) are converted too, but nothing reads them when the
   (field 0x1b0c). The angle is 8 degrees for 86, 87, 118, 120, 149, 150 and 199, 10 for 106, 108, 147 and 148, 12 for 117, 119 and 198, 13 for 115, 140, 141, 156, 196 and 197,
   and 15 for 107. They are cleared in the left lens's mask only. The limit per angle then starts at that column too, and on the left lens it can fill cleared columns
   again; the two masks are combined afterwards, so a few of those pixels come back. The usable strip has them, and so does ours.
+- With the [dynamic stitch](dynamic-stitch.md) the margins are cleared in the same way, but the field is then set to that stitch's 8 columns, so the limit per angle starts there. That stitch also looks at a narrower strip and uses other limits: see its page.
 - The same strip is not eroded 9x9 for 106, 107, 108, 115, 140, 141, 156 and 196.
 
 FlowState, the draw call and the colour matrix know nothing of accessories.
@@ -79,7 +80,9 @@ the pictures equal ours with these types.
 
 - pictures with FlowState, frames 0 and 1, template and optical flow: X4 types 9 to 13, X5 9 to 11, X6 9 to 11, X4 Air 9, 10, 11 and 21 (four consecutive frames for X4 type 9 with optical flow);
 - X5 type 9 with optical flow and without FlowState, and what the encoder gets for it, three frames;
-- photo 005 with lens guard A, both stitches;
+- the dynamic stitch, three frames each: X4 types 10 and 11, X5, X6 and X4 Air types 9 and 11;
+- [image fusion](image-fusion.md), three frames each: template X5 and X4 Air type 9, optical flow X4 type 11, dynamic stitch X5 type 11 and X6 type 9;
+- photo 005 with lens guard A, template and optical flow, and dynamic stitch with fusion;
 - 144 offset strings of version 6 from the SDK's own `convertOffset`.
 
 Not compared, for want of a clip: the lens types an X5 gets when its `offset_state` is not 10 or 11 (117, 118), guard S and the ND filters on X5, X6 guard S and X4 Air guard S.

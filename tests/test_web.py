@@ -49,6 +49,11 @@ def test_export(site):
     assert site("GET", "/api/file/1") == (200, b"0123456789")
     assert site("GET", "/api/file/1", Range="bytes=2-4") == (206, b"234")
 
+def test_stitch_options(site):
+    assert site("POST", "/api/jobs", {"clip": 0, "count": 2, "stitch": "dynamic", "fusion": True}, **{"X-Insv": "1"})[0] == 200
+    assert "_dynamic_fusion_0-1" in str(wait(site, "done"))
+    assert site("POST", "/api/jobs", {"clip": 0, "fusion": "yes"}, **{"X-Insv": "1"})[0] == 400
+
 def test_encoder_options(site, monkeypatch):
     seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
     site("POST", "/api/jobs", {"clip": 0}, **{"X-Insv": "1"}); wait(site, "done")

@@ -223,8 +223,9 @@ class Stabiliser:
                 for i, l in enumerate(self.lenses)], rotation(mean, self.heading and self.heading.at(t[0]))
 
 
-def merge(left, right):
-    """The lookup texture. Unlike the unstabilised one, u and v are -1 outside a lens."""
+def merge(left, right, moved=False):
+    """The lookup texture. Unlike the unstabilised one, u and v are -1 outside a lens. moved: see lens.merge"""
     h = np.float32(.5)
-    return np.stack([np.where(left[..., 2] > 0, left[..., 0] * h, -1), left[..., 1],
-                     np.where(right[..., 2] > 0, right[..., 0] * h + h, -1), right[..., 1]], -1).astype(np.float32)
+    a, b = (-h, 0) if moved else (-1, -1)
+    return np.stack([np.where(left[..., 2] > 0, left[..., 0] * h, a), left[..., 1],
+                     np.where(right[..., 2] > 0, right[..., 0] * h + h, b), right[..., 1]], -1).astype(np.float32)

@@ -132,9 +132,11 @@ def lens_map(lens, first_of_two, size, src):
     return uv.astype(np.float32)
 
 
-def merge(left, right, src_width):
+def merge(left, right, src_width, moved=False):
     """The lookup texture: the left lens in the first half of a side by side frame, the right in the second.
-    Outside a lens u is -1 normalised by the width of both halves together."""
+    Outside a lens u is -1 normalised by the width of both halves together; once a stitch has moved the seam it is halved and
+    offset like any other."""
     h, none = np.float32(.5), np.float32(-1 / (2 * src_width - 1))
-    return np.stack([np.where(left[..., 2] > 0, left[..., 0] * h, none), left[..., 1],
-                     np.where(right[..., 2] > 0, right[..., 0] * h + h, none), right[..., 1]], -1).astype(np.float32)
+    outside = (none * h, none * h + h) if moved else (none, none)
+    return np.stack([np.where(left[..., 2] > 0, left[..., 0] * h, outside[0]), left[..., 1],
+                     np.where(right[..., 2] > 0, right[..., 0] * h + h, outside[1]), right[..., 1]], -1).astype(np.float32)

@@ -38,6 +38,15 @@ The refinement is OpenCV's (Brox et al.): 5 fixed point iterations of 5 red-blac
 zeta 0.1, epsilon 0.001. It warps with positions rounded to 1/32 pixel, as OpenCV 4.5 did. The `cv2` of today does not
 round, and differs in nearly every value (up to 0.56 pixel), so `refine.py` has a copy of the older arithmetic.
 
+## Dynamic stitch and image fusion in photos
+
+Both work as for a clip's first frame. For [image fusion](image-fusion.md) the photo is one RGBA picture:
+
+- `StitchMapFromImageCPUData` (0x5fea040) leaves the merged lens map as it is, so positions count over the whole picture;
+- `InterpRemapToBGR<1>` (0x64f7c70) reads red, green and blue directly, with a different sampler (0x6514680): each of the six products
+  of the bilinear mean is rounded to 8 bits, half to even. For a clip's y, u and v only the result is cut off to a whole number.
+- The gains are applied after the 1e-7 added to red.
+
 ## Several photos: HDR
 
 Two inputs are refused. Three or more go to `ins::HDRProcessor::ProcessHDRSequence` (0x4fab5c0), which reads them with OpenCV and
@@ -47,7 +56,7 @@ rebuilt: `insv` takes one photo at a time.
 ## What was compared
 
 With the SDK's output, 0 differing pixels (`tests/test_photo.py`): ten photos at 1024x512, template and optical flow, FlowState on;
-two photos without it; one at 2048x1024 (template) and 5888x2944 (template and optical flow); two with [colour sliders](colour-sliders.md), four sliders with optical flow and three with the template. A JPEG from `insv` is the SDK's, byte for byte. The decoded JPEG (17.3 million
+two photos without it; one at 2048x1024 (template) and 5888x2944 (template and optical flow); two with [colour sliders](colour-sliders.md), four sliders with optical flow and three with the template. The dynamic stitch and image fusion: photo 005 with each stitch and fusion, without FlowState, and with a lens guard, and photo 012 with both. A JPEG from `insv` is the SDK's, byte for byte. The decoded JPEG (17.3 million
 pixels), the lens maps, the seam weights and the view matrix of photo 003 are equal bit for bit, and so are 12 calls of the refinement.
 
 Of the 63 `.insp` files, 38 in `DCIM/Camera01` are photos. The 25 in `MISC` are 459360 byte thumbnails that are not JPEG files;

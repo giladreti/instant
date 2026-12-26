@@ -65,6 +65,10 @@ def _number(o, key, low, high, default=None):
     return v
 
 
+def _fusion(on):
+    return ["--fusion"] if on else []
+
+
 def _choice(o, key, values, default):
     v = o.get(key, default)
     if v not in values:
@@ -174,11 +178,12 @@ class App:
         stitch = _choice(o, "stitch", render.STITCH, "optflow")
         steady = _choice(o, "steady", tuple(STEADY), "flowstate")
         look = _sliders(o.get("adjust", {}))
-        adjusted, front = bool(look), _accessory(o, c)
+        fusion = _choice(o, "fusion", (True, False), False)
+        adjusted, front = bool(look), [*_accessory(o, c), *_fusion(fusion)]
         size, flat = _view(o["view"], c) if o.get("view") else (f"{width}x{width // 2}", [])
         look += flat
         args = ["--size", size, "--start", str(start), "--count", str(count), "--stitch", stitch, *STEADY[steady], *front, *look]
-        name = f"{c.path.stem}_{size if flat else width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}{'_' + front[1] if front else ''}{'_adjusted' if adjusted else ''}{'_view' if flat else ''}_{start}-{start + count - 1}"
+        name = f"{c.path.stem}_{size if flat else width}_{stitch}{'' if steady == 'flowstate' else '_' + steady}{''.join('_' + x.lstrip('-') for x in front if x != '--accessory')}{'_adjusted' if adjusted else ''}{'_view' if flat else ''}_{start}-{start + count - 1}"
         if kind == "photo":
             args = ["--size", size, "--stitch", stitch, *(["--no-flowstate"] if steady == "unstabilised" else []), *front, *look]
             name = name.rsplit("_", 1)[0]
@@ -333,7 +338,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             o = {"width": int(q.get("width", 1920)), "stitch": q.get("stitch", "template")}
             n = self.index(parts[2])
             f = app.picture(n, int(q.get("n", 0)), _choice(o, "width", SIZES, 1920), _choice(o, "stitch", render.STITCH, "template"), _choice(q, "steady", tuple(STEADY), "flowstate"),
-                            _accessory(q, app.clip(n)) + _sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q}))
+                            [*_accessory(q, app.clip(n)), *_fusion(q.get("fusion") == "1"), *_sliders({k: int(q[k]) for k in adjust.SLIDERS if k in q})])
             return self.reply(f.read_bytes(), "image/png")
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])

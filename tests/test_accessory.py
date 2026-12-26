@@ -12,11 +12,13 @@ def test_offsets():
         if v == "offset_v6": assert accessory.convert(given[k, v], camera, kind, state) == wanted, (k, kind, state); n += 1
     assert n == 144
 
-@pytest.mark.parametrize("d", sorted(d.name for d in O.glob("*_*_*") if d.name.split("_")[1] in ("tmpl", "opt") and "-1" not in d.name and list(d.glob("[0-9]*.png"))))
+KIND = {"tmpl": "template", "opt": "optflow", "dyn": "dynamic"}
+
+@pytest.mark.parametrize("d", sorted(d.name for d in O.glob("*_*_*") if d.name.split("_")[1] in KIND and "-1" not in d.name and list(d.glob("[0-9]*.png"))))
 def test_pictures(d, tmp_path):
-    clips = dict(l.split("\t")[:2] for l in (R / "clips.txt").read_text().splitlines() if "\t" in l); name, stitch, kind = d.split("_")[:3]
-    c = render.Clip.open(clips[name].strip()); c.accessory = int(kind); f = sorted((O / d).glob("[0-9]*.png"), key=lambda p: int(p.stem))
-    render.frames(c, (1024, 512), tmp_path / "%d.png", 0, len(f), ["-start_number", "0"], "_off" not in d, 2, "optflow" if stitch == "opt" else "template")
+    clips = dict(l.split("\t")[:2] for l in (R / "clips.txt").read_text().splitlines() if "\t" in l); name, stitch, *more = d.split("_")
+    c = render.Clip.open(clips[name].strip()); c.accessory = next(int(x) for x in more if x.isdigit()); f = sorted((O / d).glob("[0-9]*.png"), key=lambda p: int(p.stem))
+    render.frames(c, (1024, 512), tmp_path / "%d.png", 0, len(f), ["-start_number", "0"], "_off" not in d, 2, KIND[stitch], "_fus" in d)
     for p in f: assert (cv2.imread(str(p)) != cv2.imread(str(tmp_path / p.name))).any(-1).sum() == 0, p
 
 @pytest.mark.parametrize("d", sorted(d.name for d in O.glob("enc_*") if (d / "enc2_2.bin").exists()))

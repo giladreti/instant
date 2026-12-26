@@ -31,8 +31,10 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 11f | [Direction lock](direction-lock.md) | `OptOrientWithZDirectional` | `lock` | exact |
 | 11g | Other stabilisation modes and gyro types | – | – | open |
 | 12 | Optical flow stitch, the SDK's default (`-stitch_type optflow`) | `SeamlessBlenderImpl::getOpFisheye2SphereMap`, `bcv::flow::FDSFlow` | `optflow`, `fdsflow` | exact |
-| 12b | [Photos](photos.md) (.insp): JPEG decoding, one RGB texture, refined optical flow | `ImageStitcherImp`, `VariationalRefinement::calcUV` | `photo`, `jpeg`, `refine`, `kernels/photo.cl` | exact; HDR sets open |
-| 12a | Dynamic and AI stitch, stitch fusion | – | – | open |
+| 12a | Dynamic stitch (`-stitch_type dynamicstitch`) | `ins::DynamicSticher::Run` | `dynamic` | exact |
+| 12b | Image fusion (`-enable_stitchfusion`), with any stitch | `StitchFusionImpl::Process`, `bcv::FisheyeImageFusionCpu` | `fusion` | exact |
+| 12c | AI stitch (`-stitch_type aistitch`) | `bva::flow::MNNAIFlowV2` | – | not rebuilt: the network is in a protected file |
+| 12d | [Photos](photos.md) (.insp): JPEG decoding, one RGB texture, refined optical flow | `ImageStitcherImp`, `VariationalRefinement::calcUV` | `photo`, `jpeg`, `refine`, `kernels/photo.cl` | exact; HDR sets open |
 | 13 | Denoise, deflicker | – | – | open |
 | 13a | Colour sliders: exposure ... definition | `bcv::ColorAdjustmentCpu` | `adjust`, `kernels/adjust.cl` | exact |
 | 13b | Defringe, colour plus | neural networks in MNN | – | read, not rebuilt: the model files are encrypted |
@@ -53,6 +55,9 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 - [FlowState stabilisation](flowstate.md)
 - [Direction lock](direction-lock.md)
 - [Optical flow stitch](optical-flow.md)
+- [Dynamic stitch](dynamic-stitch.md)
+- [Image fusion](image-fusion.md)
+- [AI stitch](ai-stitch.md)
 - [Photos](photos.md)
 - [Colour sliders](colour-sliders.md)
 - [Defringe and colour plus](defringe-colour-plus.md)

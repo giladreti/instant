@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import jpeg, meta, optflow, render
+from . import fusion as fuser, jpeg, meta, render
 
 F = np.float32
 
@@ -36,23 +36,27 @@ class Photo:
             raise ValueError(f"{Path(path).name} is not a photo from an Insta360 camera: {e}") from None
         return cls(Path(path), m, meta.camera(m), (w // 2, h))
 
-    def tables(self, size, picture, stabilise=True, stitch="optflow", look=None):
+    def tables(self, size, picture, stabilise=True, stitch="optflow", look=None, fuse=False):
         """(params, maps) of the kernel"""
         t = render.Template(self, size, stabilise, look=look)
         uv, rotation = t.geometry(0)
-        if stitch == "optflow":
+        if render.STITCH[stitch]:
             gray = cv2.cvtColor(picture, cv2.COLOR_RGB2GRAY)
             half = [np.dstack([np.where(m[..., 2] > 0, m[..., 0] * F(.5) + F(.5 * i), F(-1)), m[..., 1]]) for i, m in enumerate(uv)]
-            moved = optflow.Seam(t.lenses, self.camera, t.uv, photo=True).frame(half, [gray, gray])
+            moved = render.STITCH[stitch](t.lenses, self.camera, t.uv, photo=True).frame(half, [gray, gray])
             uv = [np.dstack([a[..., 0] * F(2) - F(i), a[..., 1], m[..., 2]]) for i, (a, m) in enumerate(zip(moved, uv))]
-        p, maps = t.tables(uv, rotation)
+        gains = None
+        if fuse:
+            table = t.merge(uv)
+            gains = fuser.Fusion(self.camera, False, True).frame([table[..., :2], table[..., 2:]], [picture, picture])
+        p, maps = t.tables(uv, rotation, gains=gains)
         p[8, 16:33], p[8, 37] = 0, 2 * self.size[0]                        # no colour matrix; the size is that of the whole picture
         return p, maps
 
-    def stitch(self, size, stabilise=True, stitch="optflow", passes=(), look=None):
-        """The stitched picture, uint8 (h, w, 3), RGB. passes, look: as in render.frames"""
+    def stitch(self, size, stabilise=True, stitch="optflow", passes=(), look=None, fusion=False):
+        """The stitched picture, uint8 (h, w, 3), RGB. fusion, passes, look: as in render.frames"""
         picture = jpeg.decode(self.path.read_bytes())
-        tables = self.tables(size, picture, stabilise, stitch, look)
+        tables = self.tables(size, picture, stabilise, stitch, look, fusion)
         (w, h), (sh, sw) = size, picture.shape[:2]
         with tempfile.TemporaryDirectory(prefix="insv-") as d:
             d = Path(d)

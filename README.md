@@ -10,7 +10,7 @@ and checked against the SDK frame by frame. The SDK is not needed to run it.
 
 With the SDK run on the same computer (Intel GPU, software decoding), 1024x512 pictures, clips from X4, X4 Air, X5 and X6:
 
-- pictures with the template and the optical flow stitch, with and without FlowState: every pixel equal;
+- pictures with the template, optical flow and dynamic stitch, with and without FlowState: every pixel equal;
 - the colour sliders on top of that: every pixel equal;
 - video, whole clips: every decoded frame and every sound sample equal, also with H.265, a bitrate of your own, and 10 bits.
 
@@ -22,7 +22,7 @@ Another GPU may round differently, both here and in the SDK.
 Flat views use the projections of the SDK's viewer. That viewer cannot be run on its own, so there is no picture to compare with;
 [flat views](docs/sdk/flat-views.md) says what was checked.
 
-Not there yet: the dynamic and AI stitch, stitch fusion, denoise, deflicker, defringe and colour plus.
+Not there yet: the AI stitch (its network is in an encrypted file), denoise, deflicker, defringe and colour plus.
 
 ## Install
 
@@ -63,6 +63,7 @@ The times are seconds of the clip. All of this works for photos too, but for the
 
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.
+`--stitch dynamic` does that with block matching. `--fusion`, with any of them, evens out the lenses' colours at the seam.
 Optical flow builds on the frames before, so a picture depends a little on the frame the run started at; the SDK has this too.
 The web preview starts at the frame it shows.
 

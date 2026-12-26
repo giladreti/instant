@@ -78,6 +78,21 @@ def test_encoder_input(k, tmp_path):
     ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(n, -1)
     for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i
 
+# exports with other stitches: stitches_enc_CLIP_STITCH[_fus][_10b]
+OTHER = sorted(d.name for d in (ROOT / ".oracle").glob("stitches_enc_*") if (d / "frames.txt").exists())
+
+@pytest.mark.parametrize("k", OTHER)
+def test_other_stitch(k, tmp_path):
+    import re
+    from insv import render
+    d = ROOT / ".oracle" / k
+    clip = Path(re.search(r"file: (.*?\.insv) video stream", (d / "log").read_text(errors="replace"))[1])
+    if not clip.exists(): pytest.skip("clip not on this machine")
+    n = len((d / "frames.txt").read_text().splitlines())
+    render.video(render.Clip.open(clip), (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo"], True, 2, k.split("_")[3], "_fus" in k, "none", k.endswith("_10b"))
+    ours = np.fromfile(tmp_path / "o.yuv", np.uint8).reshape(n, -1)
+    for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(d / f"enc{i}_{p}.bin", np.uint8) for p in range(3)])).sum() == 0, i
+
 SLIDERS = dict(exposure=20, contrast=30, saturation=25, definition=40)
 
 @pytest.mark.parametrize("name,sliders", (("x6_10b", {}), ("x6_10b_sliders", SLIDERS)))

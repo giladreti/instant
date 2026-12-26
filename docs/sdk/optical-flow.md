@@ -27,7 +27,10 @@ Everything below runs once per frame on the CPU, for X4, X5, X4 Air and X6 (came
    - Rows with little displacement in either direction are remembered for the next frame.
 8. **Closing the ring** (`close_ring`). The rows within 1 degree of -180 and 180 are blended so both copies agree.
 9. **Shifting the maps** (`shift`). For grid points inside a 16 degree wide seam, the strip position moves by `(1 - weight) * flow`
-   and the lens map is read there again. The seam weights (steps 5 to 7) are then computed from the shifted maps.
+   and the lens map is read there again. Where that gives no valid position the point is left as it is. Without FlowState the SDK
+   writes every frame into the same maps, so such a point keeps the value of an earlier frame. The seam weights (steps 5 to 7) are then computed from the shifted maps.
+
+After the shift, `MergeUVMap` treats points outside a lens like all others: u is halved, and moved by a half for the right lens.
 
 State carries over from frame to frame, so a frame depends on where the run started. In image export the SDK runs only the frames
 that were asked for and starts from scratch at the first one. `insv frames --start` does the same.

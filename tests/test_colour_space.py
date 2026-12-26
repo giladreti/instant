@@ -12,7 +12,7 @@ def test_space():
 
 @pytest.mark.parametrize("d", sorted(d.name for d in O.glob("x*") if (d / "0.png").exists()))
 def test_pictures(d, tmp_path):
-    render.frames(render.Clip.open(O / f"{d}.insv"), (1024, 512), tmp_path / "0.png", 0, 1, ["-update", "1"], stitch="template")
+    render.frames(render.Clip.open(O / (d.removesuffix(".fus") + ".insv")), (1024, 512), tmp_path / "0.png", 0, 1, ["-update", "1"], stitch="template", fusion=d.endswith(".fus"))
     assert (cv2.imread(str(O / d / "0.png")) != cv2.imread(str(tmp_path / "0.png"))).any(-1).sum() == 0
 
 @pytest.mark.parametrize("d", sorted(d.name for d in O.glob("vid_*") if (d / "enc1_2.bin").exists()))

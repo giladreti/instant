@@ -15,12 +15,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, alpha, color, export, flowstate, lens, mask, mesh, meta, optflow, view
+from . import accessory, alpha, color, dynamic, export, flowstate, fusion, lens, mask, mesh, meta, optflow, view
 
 F = np.float32
 MAP = 200, 100
 KERNELS = Path(__file__).parent / "kernels"
-STITCH = "template", "optflow"
+STITCH = {"template": None, "optflow": optflow.Seam, "dynamic": dynamic.Seam}        # what moves the seam
 BOTTOM = {"X5": 15., "X6": 15.}                # wider seam at the nadir, degrees
 
 
@@ -48,9 +48,10 @@ def params(size, cells, rotation, colour, box, map_size, src):
     return p
 
 
-def maps(uv, weight):
-    """The kernel's `maps` image: the four planes of the lens map and the left lens's weight, stacked"""
-    return np.concatenate([*np.moveaxis(uv, -1, 0), weight]).astype(F)
+def maps(uv, weight, gains=None):
+    """The kernel's `maps` image: the four planes of the lens map and the left lens's weight, stacked. gains: from Fusion, six more"""
+    more = [g[..., i] for g in gains for i in (2, 1, 0)] if gains else []
+    return np.concatenate([*np.moveaxis(uv, -1, 0), weight, *more]).astype(F)
 
 
 @dataclass
@@ -113,17 +114,20 @@ class Template:
         """(lens maps, view matrix)"""
         return self.stabiliser.frame(n) if self.stabiliser else (self.uv, np.eye(4))
 
-    def tables(self, uv, rotation, n=0):
-        """(params, maps)"""
-        table = flowstate.merge(*uv) if self.stabiliser else lens.merge(*uv, self.src[0])
+    def merge(self, uv, moved=False):
+        return flowstate.merge(*uv, moved) if self.stabiliser else lens.merge(*uv, self.src[0], moved)
+
+    def tables(self, uv, rotation, n=0, moved=False, gains=None):
+        """(params, maps). n: the frame, for a moving view. moved: whether a stitch has moved the seam in uv"""
+        table = self.merge(uv, moved)
         weight = alpha.weights(self.lenses, uv, self.masks, MAP, bottom=self.bottom)
         if not self.look:
-            return params(self.size, self.cells, rotation, self.colour, self.box, MAP, self.src), maps(table, weight)
+            return params(self.size, self.cells, rotation, self.colour, self.box, MAP, self.src), maps(table, weight, gains)
         look = self.look.at(float(n / self.rate))
         p = np.zeros((9, 72), F)
         p[8, :39] = np.concatenate([np.ravel(rotation), self.colour, [view.box(look, self.size, self.src[1], self.lenses[0].fov)] * 2, MAP, self.src])
         p[8, 59:] = view.numbers(look, self.size)
-        return p, maps(table, weight)
+        return p, maps(table, weight, gains)
 
     def frame(self, n):
         return self.tables(*self.geometry(n), n)
@@ -149,8 +153,8 @@ def _geometry(n):
     return _worker.geometry(n)
 
 
-def _finish(uv, rotation, n):
-    return _bytes(_worker.tables(uv, rotation, n))
+def _finish(*a):
+    return _bytes(_worker.tables(*a))
 
 
 class _Pipe(threading.Thread):
@@ -188,34 +192,49 @@ def _ahead(jobs, n):
         yield waiting.popleft().result()
 
 
-def _lumas(clip, start, count):
-    """The decoded brightness of both lenses, left first"""
+def _decoded(clip, start, count, chroma):
+    """The decoded brightness of both lenses, left first; with `chroma` y, u and v"""
     w, h = clip.size
-    g = ";".join(f"[0:v:{t}]trim=end_frame={count},format={clip.pix_fmt},extractplanes=y[{n}]" for n, t in (("l", 1), ("r", 0)))
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", *_seek(clip, start), "-i", str(clip.path), "-filter_complex", g + ";[l][r]vstack=shortest=1[o]",
-           "-map", "[o]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray10le" if clip.ten_bit else "gray", "-"]
+    pick = "" if chroma else ",extractplanes=y"
+    g = ";".join(f"[0:v:{t}]trim=end_frame={count},format={clip.pix_fmt}{pick}[{n}]" for n, t in (("l", 1), ("r", 0)))
     kind = np.dtype("<u2" if clip.ten_bit else "u1")
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", *_seek(clip, start), "-i", str(clip.path), "-filter_complex", g + ";[l][r]vstack=shortest=1[o]",
+           "-map", "[o]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", clip.pix_fmt if chroma else "gray10le" if clip.ten_bit else "gray", "-"]
+    shapes = [(2, h, w)] + [(2, h // 2, w // 2)] * 2 * chroma
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     try:
         for i in range(count):
-            data = p.stdout.read(2 * w * h * kind.itemsize)
-            if len(data) < 2 * w * h * kind.itemsize:
-                raise ValueError(f"could not decode frame {start + i}")
-            yield np.frombuffer(data, kind).reshape(2, h, w)
+            planes = []
+            for shape in shapes:
+                size = int(np.prod(shape))
+                data = p.stdout.read(size * kind.itemsize)
+                if len(data) < size * kind.itemsize:
+                    raise ValueError(f"could not decode frame {start + i}")
+                planes.append(np.frombuffer(data, kind).reshape(shape))
+            yield planes
     finally:
         p.kill()
         p.wait()
 
 
-def _optflow(pool, clip, start, count, workers):
-    """Tables of an optical flow stitch. Maps and weights are made in parallel, the flow in order in between."""
-    seam = optflow.Seam(_worker.lenses, clip.camera, _worker.uv)
+def _follow(kind, fuse, pool, clip, start, count, workers):
+    """Tables of a stitch that looks at the pictures: `kind` moves the seam, `fuse` evens out the colours.
+    Maps and weights are made in parallel, what depends on earlier frames in order in between."""
+    seam = kind and kind(_worker.lenses, clip.camera, _worker.uv)
+    if seam:
+        seam.fixed = not _worker.stabiliser
+    fuser = fuse and fusion.Fusion(clip.camera, clip.ten_bit, clip.full_range, clip.space[0])
     geometry = _ahead((pool.submit(_geometry, n) for n in range(start, start + count)), 2 * workers)
 
     def jobs():
-        for n, (uv, rotation), luma in zip(itertools.count(start), geometry, _lumas(clip, start, count)):
-            moved = seam.frame([m[..., :2] for m in uv], luma)
-            yield pool.submit(_finish, [np.dstack([a, m[..., 2]]) for a, m in zip(moved, uv)], rotation, n)
+        for n, (uv, rotation), planes in zip(itertools.count(start), geometry, _decoded(clip, start, count, fuse)):
+            gains = None
+            if seam:
+                moved = seam.frame([m[..., :2] for m in uv], planes[0])
+                uv = [np.dstack([a, m[..., 2]]) for a, m in zip(moved, uv)]
+            if fuser:
+                gains = fuser.frame(fusion.lenses(_worker.merge(uv, bool(seam))), list(zip(*planes)))
+            yield pool.submit(_finish, uv, rotation, n, bool(seam), gains)
     return _ahead(jobs(), workers)
 
 
@@ -228,18 +247,19 @@ def _raw(path, shape):
     return ["-f", "rawvideo", "-pix_fmt", "grayf32le", "-s", f"{shape[1]}x{shape[0]}", "-r", "25", "-i", str(path)]
 
 
-def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", passes=(), lock=False, look=None):
+def frames(clip, size, out, start=0, count=None, options=(), stabilise=True, workers=None, stitch="optflow", fusion=False, passes=(), lock=False, look=None):
     """Render `count` frames from frame `start` to `out`, an ffmpeg output such as frames/%05d.png
     lock: direction lock, which includes FlowState
-    stitch: template or optflow. The flow carries over between frames and starts afresh at `start`, as in the SDK.
+    stitch: one of STITCH. The flow carries over between frames and starts afresh at `start`, as in the SDK.
+    fusion: even out the colours of the lenses at the seam (the SDK's image fusion)
     passes: what the picture goes through after the stitch, in order; see `_chain`
     look: a flat view in place of the panorama, a view.View or a view.Move; the size can then have any shape"""
     if clip.photo:
-        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch, passes, look)     # the SDK has no direction lock for photos
-    _run(clip, size, out, start, count, options, stabilise, workers, stitch, False, passes, lock=lock, look=look)
+        return clip.save(size, str(out).replace("%d", "0"), stabilise or lock, stitch, passes, look, fusion)     # the SDK has no direction lock for photos
+    _run(clip, size, out, start, count, options, stabilise, workers, stitch, fusion, False, passes, lock=lock, look=look)
 
 
-def video(clip, size, out, start=0, count=None, options=None, stabilise=True, workers=None, stitch="optflow", sound="sdk", ten=False, progress=None, passes=(), lock=False, look=None):
+def video(clip, size, out, start=0, count=None, options=None, stabilise=True, workers=None, stitch="optflow", fusion=False, sound="sdk", ten=False, progress=None, passes=(), lock=False, look=None):
     """Render `count` frames from frame `start` to a video. The pictures and the sound are those of the SDK's own export; its last
     picture comes twice, so ours does too when it runs to the end of the clip.
     options: ffmpeg's for the encoder, in place of the SDK's (export.encoder). sound: sdk (encoded as the SDK does), copy or none.
@@ -250,7 +270,7 @@ def video(clip, size, out, start=0, count=None, options=None, stabilise=True, wo
         raise ValueError(f"sound must be one of {', '.join(export.SOUND)}")
     ten = ten and clip.ten_bit
     tags = ["-color_range", "pc" if clip.full_range else "tv", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", color.tag(clip.space[0])]
-    _run(clip, size, out, start, count, [*tags, *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, True, passes, progress, sound, ten, lock, look)
+    _run(clip, size, out, start, count, [*tags, *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, fusion, True, passes, progress, sound, ten, lock, look)
 
 
 def _export_graph(d, size, ten, ten_out, passes=()):
@@ -290,11 +310,13 @@ def _chain(d, passes, picture="rgb", end="passed"):
     return [*g, f"[{picture}]null[{end}]"]
 
 
-def _run(clip, size, out, start, count, options, stabilise, workers, stitch, video, passes=(), progress=None, sound="none", ten=False, lock=False, look=None):
+def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fuse, video, passes=(), progress=None, sound="none", ten=False, lock=False, look=None):
     if stitch not in STITCH:
         raise ValueError(f"stitch must be one of {', '.join(STITCH)}")
     convert = color.passes(clip.space[1])
-    moving = stabilise or lock or stitch == "optflow" or isinstance(look, view.Move) and len(look.keys) > 1
+    seam = STITCH[stitch]
+    looks = seam is not None or fuse
+    moving = stabilise or lock or looks or isinstance(look, view.Move) and len(look.keys) > 1
     w, h = size
     left = clip.frames - start
     count = left if count is None else min(count, left)
@@ -302,6 +324,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, vid
         raise ValueError(f"the clip has {clip.frames} frames")
     _start(clip, size, stabilise, lock, look)                                  # workers are forked from here and share it
     first = _worker.frame(start)                                  # for the shapes, and all there is when nothing moves
+    map_rows = first[1].shape[0] + 6 * MAP[1] * fuse
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
     with tempfile.TemporaryDirectory(prefix="insv-") as d:
         d = Path(d)
@@ -348,14 +371,14 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, vid
                 options = ["-map", "0:a:0?", "-c:a", "copy", *options]
             options = [*options, "-t", f"{float(total / rate):.6f}"]
         cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path),
-               *_raw(pipes[0], first[0].shape), *_raw(pipes[1], first[1].shape), *inputs,
+               *_raw(pipes[0], first[0].shape), *_raw(pipes[1], (map_rows, first[1].shape[1])), *inputs,
                "-filter_complex", ";".join(g), "-map", "[out]", "-fps_mode", "passthrough", *options, str(out)]
         if not moving:
             subprocess.run(cmd, check=True)
             return
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
-            if stitch == "optflow":
-                jobs = _optflow(pool, clip, start, count, workers)
+            if looks:
+                jobs = _follow(seam, fuse, pool, clip, start, count, workers)
             else:
                 jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
             head = next(jobs)                                      # forks the workers before there is a thread

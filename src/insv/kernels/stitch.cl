@@ -53,6 +53,16 @@ float lerp1(read_only image2d_t m, Tap t, int2 at) {
   b = fma(t.w.x, read_imagef(m, PIX, t.d + at).x - b, b);
   return fma(t.w.y, b - a, a);
 }
+float3 gains(read_only image2d_t m, Tap t, int first, int h) {
+  return (float3)(lerp1(m, t, (int2)(0, first)), lerp1(m, t, (int2)(0, first + h)), lerp1(m, t, (int2)(0, first + 2 * h)));
+}
+/* Image fusion's gains for the two lenses, 1 without it; the SDK looks its maps up half a texel off */
+void fusion_gains(read_only image2d_t maps, float2 uv, int2 msz, float3 *a, float3 *b) {
+  *a = *b = (float3)(1.0f);
+  if (get_image_height(maps) <= 5 * msz.y) return;
+  Tap g = tap(uv, msz);
+  *a = gains(maps, g, 5 * msz.y, msz.y); *b = gains(maps, g, 8 * msz.y, msz.y);
+}
 
 /* boxSampling: the mean over a box of source pixels, taken two pixels at a time with the
  * hardware's bilinear filter. PLAIN: the largest box that is one sample. */
@@ -120,15 +130,16 @@ bool place(int2 p, read_only image2d_t params, float *n, float2 *uv) {
 float3 stitch_pixel(float2 uv, int2 msz, float2 src, float2 bs, const float *cm, read_only image2d_t maps,
                     read_only image2d_t ly, read_only image2d_t lu, read_only image2d_t lv,
                     read_only image2d_t ry, read_only image2d_t ru, read_only image2d_t rv) {
+  float3 fa, fb, one = (float3)(1.0f);
+  fusion_gains(maps, uv, msz, &fa, &fb);
   uv.y = fma(uv.y, (float)msz.y - 1.0f, 0.5f) * native_recip((float)msz.y);
   uv.x = fma(0.5f, native_recip((float)msz.x), uv.x);
   Tap t = tap(uv, msz);
   float4 f = lerp4(maps, t, msz.y);
   float alpha = lerp1(maps, t, (int2)(0, 4 * msz.y));
   float2 cl = (float2)(f.x * 2.0f, f.y), cr = (float2)((f.z - 0.5f) * 2.0f, f.w);
-  float3 one = (float3)(1.0f);
-  float3 a = yuv2rgb(cm, box(ly, cl, src, bs), box(lu, cl, src * 0.5f, bs), box(lv, cl, src * 0.5f, bs), one, one);
-  float3 b = yuv2rgb(cm, box(ry, cr, src, bs), box(ru, cr, src * 0.5f, bs), box(rv, cr, src * 0.5f, bs), one, one);
+  float3 a = yuv2rgb(cm, box(ly, cl, src, bs), box(lu, cl, src * 0.5f, bs), box(lv, cl, src * 0.5f, bs), one, fa);
+  float3 b = yuv2rgb(cm, box(ry, cr, src, bs), box(ru, cr, src * 0.5f, bs), box(rv, cr, src * 0.5f, bs), one, fb);
   float la = alpha, ra = 1.0f - alpha;
   if (fmax(la, ra) > 0.0f) alpha = la * native_recip(la + ra);
   return fma((float3)(alpha), a - b, b);
@@ -139,7 +150,8 @@ float3 stitch_pixel(float2 uv, int2 msz, float2 src, float2 bs, const float *cm,
  *   params  float: rows 0-3 the mesh table of x, 4-7 that of y, row 8 the numbers: rotation (16), colour matrix (16),
  *           chroma offset, box width and height, map width and height, source width and height, then mesh.slopes
  *           and for a view (VIEW) the numbers of view_ray
- *   maps    float: five planes one below the other: the lens map's left u, v and right u, v, the left lens's weight */
+ *   maps    float: five planes one below the other: the lens map's left u, v and right u, v, the left lens's weight;
+ *           with image fusion six more: the gains of red, green and blue, left lens and right */
 kernel void stitch(write_only image2d_t dst, unsigned int frame, read_only image2d_t main, read_only image2d_t params, read_only image2d_t maps,
                    read_only image2d_t ly, read_only image2d_t lu, read_only image2d_t lv,
                    read_only image2d_t ry, read_only image2d_t ru, read_only image2d_t rv) {

@@ -51,7 +51,7 @@ def frames(a):
         raise ValueError(f"the clip has {c.frames} frames")
     size, look = picture(a)
     a.out.mkdir(parents=True, exist_ok=True)
-    render.frames(c, size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, lock=a.lock, passes=passes(a), look=look)
+    render.frames(c, size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a), look=look)
 
 
 def photo(a):
@@ -60,7 +60,7 @@ def photo(a):
         raise ValueError("not a photo; use insv frames")
     size, look = picture(a)
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    c.save(size, a.out, a.flowstate, a.stitch, passes(a), look)
+    c.save(size, a.out, a.flowstate, a.stitch, passes(a), look, a.fusion)
 
 
 def video(a):
@@ -84,7 +84,7 @@ def video(a):
     if a.ten_bit and not ten:
         print("insv: the clip has 8 bits, and so will the video", file=sys.stderr)
     size, look = picture(a)
-    render.video(c, size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, sound=a.sound, ten=ten, progress=progress, passes=passes(a), lock=a.lock, look=look)
+    render.video(c, size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=passes(a), lock=a.lock, look=look)
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
@@ -102,7 +102,8 @@ def clip_options(q):
 
 def stitch_options(q):
     q.add_argument("--size", type=size, help="default 5760x2880")
-    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; it builds on the frames since --start. template is faster")
+    q.add_argument("--stitch", choices=render.STITCH, default="optflow", help="optflow (default) moves the seam to where the lenses agree; dynamic does it with block matching. Both build on the frames since --start. template is faster")
+    q.add_argument("--fusion", action="store_true", help="even out the colours of the two lenses at the seam (the SDK's image fusion)")
     q.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="leave out the stabilisation and rolling shutter correction")
     q.add_argument("--accessory", choices=("auto", *accessory.TYPES), help="what was in front of the lenses; not every camera has all of them. auto: as the clip says, X4 only")
     g = q.add_argument_group("colour", "0, the default, changes nothing")

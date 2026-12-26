@@ -22,8 +22,8 @@ float3 box3(read_only image2d_t im, float2 c, float2 size, float2 bs) {
   return sum * native_recip(area);
 }
 
-/* The shader adds a ten-millionth to red; then the (v + 1) * 1 - 1 of colour adjustment and image fusion, both off */
-float3 plain(float3 c) { return clamp((c + (float3)(1.0000000116860974e-07f, 0.0f, 0.0f) + 1.0f) - 1.0f, 0.0f, 1.0f); }
+/* The shader adds a ten-millionth to red; then the (v + 1) * 1 - 1 of colour adjustment, which is off, and (v + 1) * gain - 1 of image fusion */
+float3 fused(float3 c, float3 gain) { return clamp(fma(c + (float3)(1.0000000116860974e-07f, 0.0f, 0.0f) + 1.0f, gain, (float3)(-1.0f)), 0.0f, 1.0f); }
 
 kernel void photo(write_only image2d_t dst, unsigned int frame, read_only image2d_t src, read_only image2d_t params, read_only image2d_t maps) {
   int2 p = (int2)(get_global_id(0), get_global_id(1));
@@ -36,12 +36,14 @@ kernel void photo(write_only image2d_t dst, unsigned int frame, read_only image2
   }
   int2 msz = convert_int2(vload2(0, n + 35));
   float2 size = vload2(0, n + 37), bs = vload2(0, n + 33);
+  float3 ga, gb;
+  fusion_gains(maps, uv, msz, &ga, &gb);
   uv.y = fma(uv.y, (float)msz.y - 1.0f, 0.5f) * native_recip((float)msz.y);
   uv.x = fma(0.5f, native_recip((float)msz.x), uv.x);
   Tap t = tap(uv, msz);
   float4 f = lerp4(maps, t, msz.y);
   float la = lerp1(maps, t, (int2)(0, 4 * msz.y)), ra = 1.0f - la, alpha = la;
-  float3 a = plain(box3(src, f.xy, size, bs)), b = plain(box3(src, f.zw, size, bs));
+  float3 a = fused(box3(src, f.xy, size, bs), ga), b = fused(box3(src, f.zw, size, bs), gb);
   if (fmax(la, ra) > 0.0f) alpha = la * native_recip(la + ra);
   float3 v = fma((float3)(alpha), a - b, b);
   write_imagef(dst, at, (float4)(rt_unorm8(v) / 255.0f, 1.0f));

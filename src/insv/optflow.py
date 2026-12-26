@@ -168,11 +168,11 @@ def lens_strip(m, at, left):
 
 
 @numba.njit(cache=True)
-def _trim(m, u, v, ang, cx, cy, a, r, slope, y0, y1, left, side):
-    """Clear a row from the lens's outer edge inwards while it is past the radius for its angle, and fill holes up to the first valid pixel."""
+def _trim(m, u, v, ang, cx, cy, a, r, slope, y0, y1, left, skip):
+    """Clear a row from `skip` columns off the lens's outer edge inwards while it is past the radius for its angle, and fill holes up to the first valid pixel."""
     w = m.shape[1]
     for y in range(y0, y1):
-        for i in range(side, w):
+        for i in range(skip, w):
             x = w - 1 - i if left else i
             if v[y, x] <= 0 or u[y, x] > 1 or u[y, x] <= 0 or v[y, x] > 1:
                 continue
@@ -197,7 +197,7 @@ def valid(line):
     return np.where((v > 1) | (v <= 0) | (u > 1) | (u <= 0), 0, 255).astype(np.uint8)
 
 
-def trim(masks, lines, lenses, tables):
+def trim(masks, lines, lenses, tables, skip=0):
     """erodeBeltMasksUsingFovTable: apply the usable field of view to the first and last fifth of the strip, in place"""
     ends = (0, int(F(.2) * F(ROWS))), (int(F(ROWS) * F(.8)), ROWS)
     for i, (m, line, l, t) in enumerate(zip(masks, lines, lenses, tables)):
@@ -207,17 +207,18 @@ def trim(masks, lines, lenses, tables):
         for a, b in ends:
             with np.errstate(divide="ignore", invalid="ignore"):
                 ang[a:b] = ((_atanf(np.abs((u[a:b] - cx) / (v[a:b] - cy))) * F(180)).astype(float) / np.pi).astype(F)
-            _trim(m, u, v, ang, cx, cy, *t, a, b, i == 0, margin(l.type))
+            _trim(m, u, v, ang, cx, cy, *t, a, b, i == 0, skip or margin(l.type))
 
 
-def strip_mask(lines, lenses, tables, erode):
-    """calcLineImageMask: where both lenses have a usable picture on the strip"""
+def strip_mask(lines, lenses, tables, erode, skip=0):
+    """calcLineImageMask: where both lenses have a usable picture on the strip. skip: columns left out at the left lens's edge"""
     m = [valid(l) for l in lines]
     if erode and lenses[0].type not in WHOLE:
         m = [cv2.erode(a, np.ones((9, 9), np.uint8), borderType=cv2.BORDER_CONSTANT) for a in m]
-    side = margin(lenses[0].type)
-    m[0][:, :side] = m[0][:, COLS - side:] = 0
-    trim(m, lines, lenses, tables)
+    cols = m[0].shape[1]
+    side = margin(lenses[0].type) if cols == COLS else 0
+    m[0][:, :side] = m[0][:, cols - max(side, skip):] = 0
+    trim(m, lines, lenses, tables, skip)
     return m[0] & m[1]
 
 
@@ -273,13 +274,12 @@ def picture_strip(luma, line):
 
 
 def _half(a):
-    h, w = a.shape
-    return ((a.reshape(h // 2, 2, w // 2, 2).astype(int).sum((1, 3)) + 2) >> 2).astype(np.uint8)
+    return cv2.resize(a, (a.shape[1] // 2, a.shape[0] // 2), interpolation=cv2.INTER_LINEAR)
 
 
 def grids(m):
     """Rectangles whose brightness is compared, one or two (across the ends) per row of the half size strip"""
-    m = cv2.resize(m, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    m = _half(m)
     h, w = m.shape
     any_ = (m > 0).any(1)
     first = np.where(any_, (m > 0).argmax(1), w // 2)
@@ -427,6 +427,11 @@ def _follow(reference, now):
 class Seam:
     """The stitch of one clip. Frames must come in order: the flow, the masks and the motion reference carry over."""
 
+    cols = slice(None)                                             # columns of the strip that are looked at
+    skip = 0                                                       # columns left out of the mask at the left lens's edge
+    fixed = False                                                  # without FlowState the SDK writes every frame into the same maps, so a point
+    moved = None                                                   # that cannot be moved keeps what an earlier frame put there
+
     def __init__(self, lenses, camera, maps, size=(200, 100), photo=False):
         """maps: the unstabilised lens maps. photo: both lenses are in one picture, and so are the maps given to `frame`"""
         self.photo = photo
@@ -443,12 +448,19 @@ class Seam:
     def frame(self, maps, lumas):
         """The two (h, w, 2) lens maps, left first, with the seam moved to where the pictures agree"""
         lines = [lens_strip(m, at, i == 0) for i, (m, at) in enumerate(zip(maps, self.to_sphere))]
-        strips = [picture_strip(a, l) for a, l in zip(lumas, lines)]
+        strips = [picture_strip(a, l[:, self.cols]) for a, l in zip(lumas, lines)]
         own = [np.dstack([l[..., 0] * 2 - F(i), l[..., 1]]) for i, l in enumerate(lines)] if self.photo else lines
         if self.balanced and self.rects is None:
-            self.rects = grids(strip_mask(own, self.lenses, self.tables, False))
+            self.rects = grids(strip_mask([l[:, self.cols] for l in own], self.lenses, self.tables, False, self.skip))
         if self.balanced:
             strips = balance(*strips, *self.rects)
+        flows = [close_ring(f) for f in self._flows(own, strips)]
+        self.last = dict(self.last, lines=lines, flows=flows)      # for the tests
+        base = self.moved if self.fixed and self.moved else maps
+        self.moved = [shift(m, l, f, w, self.to_strip) for m, l, f, w in zip(base, lines, flows, (self.weight, F(1) - self.weight))]
+        return self.moved
+
+    def _flows(self, own, strips):
         strips = [smooth(a) for a in strips]
         if self.mask is None:
             self.mask = strip_mask(own, self.lenses, self.tables, True)
@@ -466,6 +478,6 @@ class Seam:
         a, b = self.flows
         if a.still is not None:
             a.still = b.still = a.still | b.still                    # mergeSmallDisparityRowsForFDS
-        self.held = flows = [close_ring(f) for f in flows]
-        self.last = dict(lines=lines, strips=strips, flows=flows, moved=moved)      # for the tests
-        return [shift(m, l, f, w, self.to_strip) for m, l, f, w in zip(maps, lines, flows, (self.weight, F(1) - self.weight))]
+        self.held = [close_ring(f) for f in flows]
+        self.last = dict(strips=strips, moved=moved)
+        return flows

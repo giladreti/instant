@@ -14,11 +14,16 @@ RUNS = [r for r in RUNS if (O / r[0] / f"{r[1]}.png").exists()]
 FLOW = [(d.name, sorted(int(f.stem) for f in d.glob("*.png"))) for d in sorted(O.glob("*_opt_*")) if d.name.endswith(("_seq", "_late", "_nofs"))]
 FLOW = [r for r in FLOW if r[1]]
 
-def check(name, start, count, tmp_path, stabilise, stitch):
+# stitches_CLIP_STITCH[_fus]_(seq|late|nofs)
+OTHER = [(d.name, sorted(int(f.stem) for f in d.glob("*.png"))) for d in sorted(O.glob("stitches_*")) if d.name.endswith(("_seq", "_late", "_nofs"))]
+OTHER = [r for r in OTHER if r[1]]
+KIND = {"template": "template", "optflow": "optflow", "dynamic": "dynamic", "dyn": "dynamic"}
+
+def check(name, start, count, tmp_path, stabilise, stitch, fusion=False):
     d = O / name
     clip = Path(re.search(r"file: (.*?\.insv) video stream", (d / "log").read_text()).group(1))
     if not clip.exists(): pytest.skip("clip not on this machine")
-    render.frames(render.Clip.open(clip), (1024, 512), tmp_path / "%d.png", start, count, ["-start_number", str(start)], stabilise, 2, stitch)
+    render.frames(render.Clip.open(clip), (1024, 512), tmp_path / "%d.png", start, count, ["-start_number", str(start)], stabilise, 2, stitch, fusion)
     for i in range(start, start + count):
         ours, sdk = (np.asarray(Image.open(p / f"{i}.png").convert("RGB")) for p in (tmp_path, d))
         assert (ours != sdk).any(-1).sum() == 0, f"frame {i}"
@@ -28,3 +33,7 @@ def test_frames(name, start, count, tmp_path): check(name, start, count, tmp_pat
 
 @pytest.mark.parametrize("name,frames", FLOW, ids=[r[0] for r in FLOW])
 def test_flow(name, frames, tmp_path): check(name, frames[0], len(frames), tmp_path, "_nofs" not in name, "optflow")
+
+@pytest.mark.parametrize("name,frames", OTHER, ids=[r[0] for r in OTHER])
+def test_other(name, frames, tmp_path):
+    check(name, frames[0], len(frames), tmp_path, "_nofs" not in name, KIND[name.split("_")[2]], "_fus_" in name)

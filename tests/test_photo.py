@@ -28,7 +28,7 @@ def test_refinement():
 @pytest.mark.parametrize("d", sorted(p.name for p in (O / "out").glob("*") if list(p.glob("out.*"))))
 def test_pictures(d, tmp_path):
     f = next((O / "out" / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
-    c = render.Clip.open(photo(d)); c.accessory = 11 if d.endswith("_acc") else 0; c.save(b.shape[1::-1], out, "_off" not in d, "optflow" if "_opt" in d else "template", adjust.passes(SLIDERS.get(d, {})))
+    c = render.Clip.open(photo(d)); c.accessory = 11 if "_acc" in d else 0; c.save(b.shape[1::-1], out, "_off" not in d, "dynamic" if "_dyn" in d else "optflow" if "_opt" in d else "template", adjust.passes(SLIDERS.get(d, {})), None, "_fus" in d)
     assert (cv2.imread(str(out)) != b).any(-1).sum() == 0
     if f.suffix == ".jpg": assert out.read_bytes() == f.read_bytes()
 
