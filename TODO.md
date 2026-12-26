@@ -23,14 +23,14 @@ Rules that hold for every item:
 
 ## 2. Connect our own replacements
 
-They stand in for the SDK's four locked networks, so that those features work without the SDK. `enhance` and `defringe` are connected; the other two are finished on their own branches and need their options in the command line and the web UI.
+They stand in for the SDK's four locked networks, so that those features work without the SDK. `enhance`, `defringe` and `deflicker` are connected; the last one is finished on its own branch and needs its option in the command line and the web UI.
 
 - [x] **`--enhance natural|vivid`**, instead of colour plus, off by default. The user approved the new `vivid` on normal pictures.
 - [x] **Open networks for colour**, judged on quality alone: AdaInt, LUTwithBGrid and SVDLUT were worse than `vivid`; AdaInt with our protection steps came close ([enhance](docs/own/enhance.md)). None is added.
 - [ ] **Open networks for the seam**, judged on quality alone: S2M2 and Fast-FoundationStereo against the present network of `parallax`. *Done when* there is a comparison sheet. *Now:* S2M2 and the larger Lite Any Stereo networks are out; the present network leads. Fast-FoundationStereo is open.
 - [x] **`--defringe`**, on by default.
 - [ ] **Its correction of each lens's colour shift** needs a small hook before the stitch, and is not connected. It mattered on one of six clips (an X5).
-- [ ] **Own deflicker** (`own-deflicker`): works out the lamp's bands from the clip's exposure times. Needs a third input to the stitch. To be labelled "tested on simulated light only" until there is a real clip (section 8). *Now:* `--deflicker auto|50|60` is written on its branch, still to be reviewed and merged.
+- [x] **Own deflicker**, `--deflicker auto|50|60`, off by default and in place of the SDK's: works out the lamp's bands from the clip's exposure times ([deflicker](docs/own/deflicker.md)). Labelled "tested on simulated light only" until there is a real clip (section 8). Not in the web preview.
 - [ ] **`--stitch parallax`** (`own-aiflow`), instead of the AI stitch, marked experimental: things nearer than about 9 cm are cut, and edges of near things can be jagged. Its network is trained partly on research-only data. That is fine for personal use, and has to be looked at again if `insv` is ever distributed. *Now:* connected on its branch, still to be reviewed and merged.
 
 ## 3. Speed

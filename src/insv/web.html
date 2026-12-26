@@ -60,6 +60,8 @@ dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:3px 8px;margin:0}d
  <h2>Filters</h2>
  <label class="ck"><input type="checkbox" id="denoise" checked> Denoise <span class="dim">(the preview shows the one for pictures)</span></label>
  <label class="ck"><input type="checkbox" id="defringe" checked> Remove blue and violet fringes</label>
+ <label class="f video"><span>Flickering lamps</span><select id="deflicker"><option value="">Leave them</option><option value="auto">Remove what is recognised</option><option value="50">Remove, 50 Hz mains</option><option value="60">Remove, 60 Hz mains</option></select></label>
+ <p class="dim video">Our own method, in place of the MediaSDK's. Tested on simulated light only. Shows in exports, not in the preview: it first has to read a few seconds of the clip. A mains frequency removes without asking, so choose one only where you see bands; at 30 or 60 frames a second only 50 Hz is recognised.</p>
  <div id="cam"><h2>View</h2><div id="angles"></div></div>
  <h2>Colour</h2><div id="sliders"></div><button id="zero" disabled>Reset colour</button>
  <label class="ck"><input type="checkbox" id="sdk-colorplus" disabled> Colour plus</label>
@@ -208,7 +210,7 @@ $("kind").onchange=()=>{$("enc").hidden=$("kind").value!=="video"};
 $("go").onclick=async()=>{
  const start=+$("start").value,count=+$("end").value-start+1;
  if(count<1)return say("The last frame comes before the first.",true);
- try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,adjust:colour(),...filters(true,false),...enhance(),view:$("what").value==="view"?{size:$("vsize").value,panini:cam.panini,keys:(keys.size?[...keys].sort((a,b)=>a[0]-b[0]):[[frame,cam]]).map(([n,{panini,...c}])=>({frame:n,...c}))}:null,codec:$("codec").value,encoder:$("encoder").value,crf:+$("crf").value,preset:$("preset").value,sound:$("sound").value,ten:!$("tenbox").hidden&&$("ten").checked});say("");jobs()}
+ try{await api("/api/jobs",{clip,kind:$("kind").value,width:+$("width").value,start,count,stitch:$("stitch").value,steady:$("steady").value,accessory:$("accessory").value,deflicker:info.photo?"":$("deflicker").value,adjust:colour(),...filters(true,false),...enhance(),view:$("what").value==="view"?{size:$("vsize").value,panini:cam.panini,keys:(keys.size?[...keys].sort((a,b)=>a[0]-b[0]):[[frame,cam]]).map(([n,{panini,...c}])=>({frame:n,...c}))}:null,codec:$("codec").value,encoder:$("encoder").value,crf:+$("crf").value,preset:$("preset").value,sound:$("sound").value,ten:!$("tenbox").hidden&&$("ten").checked});say("");jobs()}
  catch(e){say(e.message,true)}};
 let poll;
 async function jobs(){

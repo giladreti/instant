@@ -30,7 +30,7 @@ def ask(monkeypatch, *options, c=None, count=0, noted=(), size=(1024, 512)):
 
 
 def test_on_by_default(monkeypatch):
-    a, c = ask(monkeypatch); assert (a.fusion, a.denoise, a.defringe, a.sdk_deflicker, c.accessory) == (True, True, 50, False, 0)
+    a, c = ask(monkeypatch); assert (a.fusion, a.denoise, a.defringe, a.sdk_deflicker, c.accessory) == (True, True, 50, False, 0) and a.deflicker is None
 
 
 def test_plain(monkeypatch):
@@ -56,6 +56,14 @@ def test_deflicker_needs_flicker_and_the_sdk(monkeypatch, capsys):
     assert not ask(monkeypatch, count=30)[0].sdk_deflicker and not ask(monkeypatch, count=30, noted=[3])[0].sdk_deflicker and "too short" in capsys.readouterr().err
     def none(path=None): raise ValueError("no SDK")
     monkeypatch.setattr(sdknet, "folder", none); assert not ask(monkeypatch, count=30, noted=range(30))[0].sdk_deflicker and "needs the MediaSDK" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("how", ("auto", "50", "60"))
+def test_our_deflicker_replaces_the_sdks(monkeypatch, how):
+    monkeypatch.setattr(sdknet, "folder", lambda path=None: Path("sdk"))
+    a, _ = ask(monkeypatch, "--deflicker", how, count=30, noted=range(30)); assert a.deflicker == how and not a.sdk_deflicker
+    with pytest.raises(SystemExit, match="choose one"): ask(monkeypatch, "--deflicker", how, "--sdk-deflicker", count=30)
+    with pytest.raises(SystemExit, match="not for photos"): ask(monkeypatch, "--deflicker", how, c=clip(photo=True))
 
 
 def test_defringe(monkeypatch):

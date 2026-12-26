@@ -8,7 +8,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, meta, photodenoise, render, sdkdefringe, sdkdeflicker, sdknet, view, web
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, lampflicker, meta, photodenoise, render, sdkdefringe, sdkdeflicker, sdknet, view, web
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -78,6 +78,12 @@ def settle(a, c, start=0, count=0):
     """Fill in the options that were not given. What is on by default is left out where it cannot work; what was asked for by name is
     not, and gives an error there. count: of a video's frames, 0 for pictures"""
     on = not a.plain
+    if a.deflicker:
+        if a.sdk_deflicker:
+            raise ValueError("--deflicker and --sdk-deflicker do the same thing: choose one")
+        if c.photo:
+            raise ValueError("--deflicker is not for photos: in a single moment bands cannot be told from the scene")
+        a.sdk_deflicker = False
     if a.fusion is None:
         a.fusion = on
     if a.defringe is None:
@@ -103,6 +109,17 @@ def settle(a, c, start=0, count=0):
                 a.sdk_deflicker = True
 
 
+def lamp(a, c, start, count):
+    """Our own deflicker for these frames, or None"""
+    if not a.deflicker:
+        return None
+    found = lampflicker.find(c, start, count, None if a.deflicker == "auto" else int(a.deflicker))
+    if not found:
+        blind = [h // 2 for h in (100, 120) if h not in lampflicker.seen_by_itself(float(Fraction(c.rate)))]
+        note("deflicker: no flicker found, nothing is changed" + "".join(f"; at {float(Fraction(c.rate)):.4g} frames a second lamps on {m} Hz mains cannot be recognised: if you see bands, say --deflicker {m}" for m in blind))
+    return found
+
+
 def has_sdk(a):
     try:
         return bool(sdknet.folder(a.sdk))
@@ -119,7 +136,7 @@ def frames(a):
     settle(a, c)
     if c.photo:
         return save(c, a, look, a.out / "0.png")
-    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a, c)[0], look=look, shell=a.cooling_shell)
+    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a, c)[0], look=look, shell=a.cooling_shell, lamp=lamp(a, c, a.start, a.count))
 
 
 def photo(a):
@@ -165,7 +182,7 @@ def video(a):
             options += ["-tag:v", "hvc1", "-x265-params", "log-level=error"]
     if a.ten_bit and not ten:
         print("insv: the clip has 8 bits, and so will the video", file=sys.stderr)
-    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=before, last=last, lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell, deflicker=steady)
+    render.video(c, a.size, a.out, a.start, count, options, a.flowstate, stitch=a.stitch, fusion=a.fusion, sound=a.sound, ten=ten, progress=progress, passes=before, last=last, lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell, deflicker=steady, lamp=lamp(a, c, a.start, count))
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
@@ -219,6 +236,7 @@ def stitch_options(q):
     g = q.add_argument_group("our own, not the SDK's", "see docs/own")
     g.add_argument("--defringe", type=percent, metavar="N", help=f"take away blue and violet rims next to blown out light, 0 to 100; {DEFRINGE} by default, 0 with --sdk-defringe")
     g.add_argument("--no-defringe", dest="defringe", action="store_const", const=0)
+    g.add_argument("--deflicker", choices=lampflicker.CHOICES, help="off by default. Take away the bands of lamps that flicker, in place of the SDK's deflicker; not for photos. auto removes only what it recognises, 50 and 60 are the mains' Hz and remove without asking: 60 is needed at 30 or 60 frames a second, 50 at 25 or 50, and only where you see bands. Tested on simulated light only")
     g.add_argument("--enhance", choices=tuple(enhance.STYLES), help="off by default. Set brightness, contrast and colour by what is in the picture, before the sliders: natural is restrained, vivid has more punch")
     g.add_argument("--enhance-strength", type=percent, default=100, metavar="N", help="0 to 100, the default")
     g = q.add_argument_group("what needs the MediaSDK", "these and --stitch sdk-ai use networks that run in your own copy of it, see docs/sdk/defringe-colour-plus.md, deflicker.md and ai-stitch.md")

@@ -75,6 +75,12 @@ def test_colour(site):
 def test_colour_options():
     assert web._sliders({"exposure": -20, "tint": 0, "definition": 5}) == ["--exposure=-20", "--definition=5"]
 
+def test_deflicker(site, monkeypatch):
+    seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
+    assert site("POST", "/api/jobs", {"clip": 0, "count": 2, "deflicker": "50"}, **{"X-Insv": "1"})[0] == 200
+    assert "_deflicker_50_0-1" in wait(site, "done")["name"] and seen[0][seen[0].index("--deflicker"):][:2] == ["--deflicker", "50"]
+    assert site("POST", "/api/jobs", {"clip": 0, "deflicker": "55"}, **{"X-Insv": "1"})[0] == 400 and web._deflicker({}, None) == []
+
 def test_enhance(site, monkeypatch):
     seen = []; spawn = web._spawn; monkeypatch.setattr(web, "_spawn", lambda args: seen.append(args) or spawn(args))
     assert site("POST", "/api/jobs", {"clip": 0, "count": 2, "enhance": "vivid", "enhance-strength": 60}, **{"X-Insv": "1"})[0] == 200

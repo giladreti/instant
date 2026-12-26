@@ -21,7 +21,7 @@ import urllib.parse
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, enhance, export, render, sdknet, view
+from . import accessory, adjust, enhance, export, lampflicker, render, sdknet, view
 
 PAGE = Path(__file__).with_name("web.html")
 LOCAL = "127.0.0.1", "localhost"
@@ -89,6 +89,14 @@ def _enhance(o):
     style = _choice(o, "enhance", ("", *enhance.STYLES), "")
     strength = _number(o, "enhance-strength", 0, 100, 100)
     return ["--enhance", style, "--enhance-strength", str(strength)] if style and strength else []
+
+
+def _deflicker(o, clip):
+    """Our own deflicker, as an option of the command line. Exports only: it has to read seconds of the clip around a frame first"""
+    kind = _choice(o, "deflicker", ("", *lampflicker.CHOICES), "")
+    if kind and clip.photo:
+        raise ValueError("deflicker is not for photos")
+    return ["--deflicker", kind] if kind else []
 
 
 def _stitch(o, default):
@@ -207,7 +215,7 @@ class App:
         stitch = _stitch(o, "optflow")
         steady = _choice(o, "steady", tuple(STEADY), "flowstate")
         look = _sliders(o.get("adjust", {}))
-        adjusted, front = bool(look), [*_accessory(o, c), *_filters(o)]
+        adjusted, front = bool(look), [*_accessory(o, c), *_filters(o), *_deflicker(o, c)]
         ours = _enhance(o)
         size, flat = _view(o["view"], c) if o.get("view") else (f"{width}x{width // 2}", [])
         look += flat
