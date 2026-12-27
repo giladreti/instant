@@ -53,6 +53,7 @@ An export at 5760x2880 with optical flow made about 2 frames per second. Measure
 - [x] **Starting**: 3 to 4 s in place of 8 to 15 on a busy computer. The driver keeps the compiled OpenCL programs.
 - [x] **GPU encoder, opt-in**: `--codec hevc_vaapi`. Worth it for 10 bits, where x265 holds the export up. The video differs from the SDK's, so never the default.
 - [x] **The SDK's networks go on running for the web preview**, for five minutes. That saves about 1 s a preview with the AI stitch and hardly anything with the others; more (opening one took 7 s) when the SDK's library has left the memory.
+- [ ] **As fast as the SDK, or faster.** Measured for the first time on 2026-12-28 (X4, 95 frames, 5760x2880, both by turns on a very busy computer): `MediaSDKTest` with software decoder and encoder 38 and 31 s, `instant --plain` 55 and 39 s. Measure again on a quiet computer, per frame and for the start; then find where the rest goes.
 
 ## 4. Tests that do not force one look
 
@@ -62,6 +63,7 @@ Exact comparisons protect the SDK's look. These protect everything else, so that
 - [x] **Rules for each step** (`tests/test_rules.py`): sliders, `enhance`, seam weights, denoise, fusion.
 - [x] **Runs that must agree** (`tests/test_agree.py`): twice the same command, one worker or five, GPU or CPU decoding, one frame alone or within a longer run.
 - [ ] **Colour report**, no pass or fail: chosen frames before and after, side by side, with numbers.
+- [ ] **Faster tests** (the user, 2026-12-28: each new feature takes too long). Done: `tools/run_tests.py` runs only what a change can touch (the user's choice); `--all` once before a batch goes into `main`. Still to do, first of all: of the 5 to 6 s of a comparison of 12 frames at 1024x512, decoding both 2880x2880 lenses takes about 4. 23 groups, 1,123 tests, 44 minutes of test time, 23 on the clock when little else runs. Without dropping any: decode the few clips of the comparisons once and share the pictures; render captures of the same clip with one start; keep networks open between tests; a script that says which groups a change can touch.
 - [x] **Click through the web page in a real browser.** Done with the new editor page; `tests/test_web.py` drives Chrome with a made-up clip. Not tried there: the options that need the MediaSDK, and `parallax`.
 
 ## 5. Editor features
@@ -92,11 +94,12 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 Left out on purpose: `look360`'s seam options (several-band blending, colour matching between lenses, steady seam).
 
 Maybe later: **music**. The raw sound is already a stage of its own between decoding and encoding, so it has a place to go.
+- [x] **HDR, and black and white, stay buttons** with one strength slider (the user, 2026-12-28). Sliders and a preset were tried and dropped.
+- [ ] **A modern command line** (the user, 2026-12-28): colours, completion with Tab, a progress bar. Branch `modern-cli`.
 
 ## 6. Walkthrough film
 
-- [ ] A film in the style of `~/projects/insta360/clips/_walkthrough/`: one frame's way through the pipeline, showing every feature, why and when it is used and how it works, with real maps, flow and masks. Last, so that it can show everything. Uses the user's own clips where possible; scenes with the X5 and X6 test clips are marked, as those may not be published.
-  Scene plan, waiting for the user's yes: [docs/walkthrough-plan.md](docs/walkthrough-plan.md). Produce nothing before that.
+- [ ] A film in the style of `~/projects/insta360/clips/_walkthrough/` after the agreed [scene plan](docs/walkthrough-plan.md), with a scene on object detection. Order: a still of each scene for the user to look at, then a rough cut with music, then the final render.
 
 ## 7. SDK parts that are read but not rebuilt
 

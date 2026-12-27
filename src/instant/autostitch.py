@@ -55,7 +55,7 @@ class Seam(optflow.Seam):
         super().__init__(lenses, camera, maps, size, photo, shell)
         self.masks = mask.masks(lenses, camera, maps, shell=shell)
         at = self.to_sphere[0]
-        self.along = optflow._sample_around(self.weight[..., None], at[..., 0], at[..., 1])[..., 0]
+        self.along = optflow._sample_around(self.weight[..., None], at)[..., 0]
         self.share = None
 
     def follow(self, own, flows):
