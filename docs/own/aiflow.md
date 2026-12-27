@@ -126,7 +126,7 @@ Same clips, 36 frames, everything round the network unchanged. S ran in 16 bits 
 ## On the user's own X4 clips
 
 Seven frames of seven clips with lens guards were looked at against optical flow, with everything else at its default. Mostly the two look the same. A hand
-that optical flow draws with a dark line through it is clean, but only because the template stitch is kept there; a phone gets a torn edge; the
+that optical flow draws with a dark line through it is clean, but only because the template stitch is kept there ([where the line comes from](auto-stitch.md)); a phone gets a torn edge; the
 thin post of a bridge, whole but bent with optical flow, is broken. So there is no reason to choose it for such clips in general.
 
 ## Limits

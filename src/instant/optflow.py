@@ -472,11 +472,16 @@ class Seam:
         own = [np.dstack([l[..., 0] * 2 - F(i), l[..., 1]]) for i, l in enumerate(inner)] if self.photo else inner
         flows = [close_ring(f) for f in self._flows(own, self._strips(inner, lumas, own))]
         self.last = dict(self.last, lines=lines, flows=flows)      # for the tests
+        flows = self.follow(own, flows)
         if self.margin:
             flows = [self.extend(f) for f in flows]
         base = self.moved if self.fixed and self.moved else maps
         self.moved = [shift(m, l, f, w, self.to_strip) for m, l, f, w in zip(base, lines, flows, (self.weight, F(1) - self.weight))]
         return self.moved
+
+    def follow(self, own, flows):
+        """For autostitch.Seam, which does not always go all the way"""
+        return flows
 
     def _strips(self, lines, lumas, own):
         """own: the lines with both coordinates in each lens's own picture"""

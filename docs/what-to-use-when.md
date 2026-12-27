@@ -7,7 +7,7 @@ Start with `instant video clip.insv out.mp4`. The defaults suit most clips, so c
 | What you see, or have | Use |
 |---|---|
 | Nothing special | `--stitch optflow`, the default |
-| A dark line through a hand or face right at the seam | `--stitch template` |
+| A dark line through a hand or face right at the seam | `--stitch auto`: optical flow that stops there ([why](own/auto-stitch.md)). What is that near can then look doubled or soft. `--stitch template` if a line is left |
 | Things about 10 to 50 cm from the camera that double or bend | try `--stitch parallax`, and look at their edges |
 | People near the seam on an X4, and the SDK is installed | `--stitch sdk-ai` can be a little better; compare one picture first |
 | You need exactly the SDK's plain picture | `--plain` |

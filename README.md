@@ -124,7 +124,7 @@ With `--from 5 --to 40` it follows each of them all through that stretch, also w
 Our own, with networks that are fetched once: `uv sync --extra track`, then `uv run tools/track/models.py` ([how](docs/tracking.md)).
 
 `--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
-`auto` takes what an X4 noted in the clip. Without the option nothing is assumed, as in the SDK.
+`auto`, the default, takes what an X4 noted in the clip. `none` assumes nothing, as the SDK does by default.
 
 Not the SDK's but our own is `--enhance natural` or `--enhance vivid`, with `--enhance-strength` 0 to 100: it sets brightness, contrast and colour by what is in the
 picture ([how](docs/own/enhance.md)). It is off by default, and with it the pictures are no longer those of the SDK.
@@ -144,6 +144,8 @@ The SDK's colour plus, defringe and deflicker are neural networks that we do not
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.
 `--stitch dynamic` does that with block matching. `--fusion`, with any of them, evens out the lenses' colours at the seam.
+
+`--stitch auto` is optical flow that stops before it pulls both lenses past the end of their pictures. Without that, near things below the camera, such as the hand that holds it, can get a dark line ([how](docs/own/auto-stitch.md)). Our own, so not the default.
 
 `--stitch parallax` is our own and experimental: a stereo network finds the distance at the seam, and near things are drawn once instead of twice. Known limits: what is nearer than about 9 cm is cut, edges can be jagged, and a wrong distance tears the picture. It is slow and needs a model file ([how](docs/own/aiflow.md)).
 

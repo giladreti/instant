@@ -19,12 +19,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, aistitch, alpha, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, programs, tap, view, watch
+from . import accessory, aistitch, alpha, autostitch, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, programs, tap, view, watch
 
 F = np.float32
 MAP = 200, 100
 KERNELS = Path(__file__).parent / "kernels"
-STITCH = {"template": None, "optflow": optflow.Seam, "dynamic": dynamic.Seam, "sdk-ai": aistitch.Seam, "parallax": parallax.Seam}        # what moves the seam
+STITCH = {"template": None, "optflow": optflow.Seam, "auto": autostitch.Seam, "dynamic": dynamic.Seam, "sdk-ai": aistitch.Seam, "parallax": parallax.Seam}        # what moves the seam
 BOTTOM = {"X5": 15., "X6": 15.}                # wider seam at the nadir, degrees
 
 
