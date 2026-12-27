@@ -1,6 +1,7 @@
 """An export ends whatever happens: pipes nobody opens, parts that stand still, and steps in Python (tap.Tap) between ffmpeg's own"""
-import multiprocessing, os, signal, subprocess, sys, threading, time
+import multiprocessing, os, shutil, signal, subprocess, sys, threading, time
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 import numpy as np, pytest
 from insv import render, tap, watch
 SIDE = 32
@@ -95,3 +96,31 @@ def test_workers_ended_in_the_middle_of_an_answer():
                 jobs = [pool.submit(big, n) for n in range(30)]; jobs[0].result(); time.sleep(.003 * i); watch.end(pool)
         return True
     assert within(20, work)
+
+
+def locks(pid):
+    """How many of the locks that hold the computer awake belong to this process"""
+    held = [w for l in subprocess.run(["systemd-inhibit", "--list", "--no-legend"], capture_output=True, text=True).stdout.splitlines() if "insv" in l for w in l.split() if w.isdigit()]
+    return sum(f"--pid={pid}\0" in Path(f"/proc/{h}/cmdline").read_text() for h in set(held) if Path(f"/proc/{h}/cmdline").exists())
+
+
+@pytest.mark.skipif(not shutil.which("systemd-inhibit") or subprocess.run(["systemd-inhibit", "--list"], capture_output=True).returncode, reason="no systemd")
+def test_keeps_the_computer_awake():
+    def until(pid, n):
+        for _ in range(60):
+            if locks(pid) == n: return True
+            time.sleep(.1)
+    with watch.awake(print): assert until(os.getpid(), 1)
+    assert until(os.getpid(), 0)
+    p = subprocess.Popen([sys.executable, "-c", "import time; from insv import watch\nwith watch.awake(print): print(1, flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
+    p.stdout.readline(); assert until(p.pid, 1)
+    p.kill(); p.wait(); assert until(p.pid, 0)                            # also when it was killed
+
+
+def test_tells_when_the_computer_slept(monkeypatch):
+    said, slept = [], iter([10., 10., 10., 500.])
+    monkeypatch.setattr(watch, "_asleep", lambda: next(slept)); monkeypatch.setattr(watch.subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+    with watch.awake(said.append): pass
+    assert not said
+    with watch.awake(said.append): pass
+    assert "slept" in said[0]

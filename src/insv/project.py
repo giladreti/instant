@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import adjust, export, render as stitcher, sdknet, view
+from . import adjust, export, render as stitcher, sdknet, view, watch
 
 VERSION = 1
 SPEEDS = .5, 20
@@ -409,7 +409,8 @@ def render(plan, out, join=None, progress=None, note=None):
             cli.save(c, a, shots[0].look, path)
             step()
         else:
-            _film(cli, plan.clip, shots, path, step, once, alone=not join)
+            with watch.awake(lambda text: once(f"{path.name}: {text}")):
+                _film(cli, plan.clip, shots, path, step, once, alone=not join)
     return [path for path, _ in films]
 
 

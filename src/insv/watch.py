@@ -1,7 +1,10 @@
 """An export has to end. This ends one that waits for something that will not come: a process that has stopped, or one that stands still.
 Time is counted in checks, not by the clock: an export that was paused with Ctrl-Z may go on."""
 import contextlib
+import os
+import subprocess
 import threading
+import time
 
 LIMIT = 300                                    # seconds in which no ffmpeg reads or writes a byte; a slow encoder needs a few for a picture
 IDLE = 60                                      # seconds in which a process we wait for does not run at all
@@ -93,3 +96,27 @@ class Watch(threading.Thread):
         self.join()
         self.release()
         return self.error
+
+
+def _asleep():
+    """Seconds the computer has slept since it was started"""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+@contextlib.contextmanager
+def awake(note):
+    """Keeps the computer from going to sleep because nobody touches it, where systemd can. A closed lid still sends it to sleep, as a
+    laptop at work in a bag gets hot; note(text) is told then: the graphics chip loses its memory, and a picture can come out wrong."""
+    before, lock = _asleep(), None
+    with contextlib.suppress(OSError):
+        lock = subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=insv", "--why=a video is being made", "tail", f"--pid={os.getpid()}", "-f", "/dev/null"],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        yield
+        if _asleep() - before > 1:
+            note("the computer slept while this was made, and a picture may have come out wrong: look at it, or make it again")
+    finally:
+        if lock:
+            with contextlib.suppress(OSError):
+                os.killpg(lock.pid, 15)
+            lock.wait()

@@ -42,7 +42,7 @@ They stand in for the SDK's four locked networks, so that those features work wi
   - *Risks:* a visible bend where a thing is half trusted; a dark line may come from the lens's edge and not from the flow, so look at the cause first.
   - *Order:* (1) find what makes the line on the bridge clip, X4 frame 300; (2) draw the signs over the seam on that clip, the phone, the post, the motorbike and two harmless clips, and see whether one of them tells good from bad; (3) only then build it. If none does, drop the idea and say so.
   - *Done when* it is better than optical flow on the hand, the same on the phone and the post, does not flicker over 36 frames, leaves clips without near things untouched, and the user has seen normal pictures side by side. If it is good in all of that, ask whether it becomes the default; `--plain` and `--stitch optflow` stay the SDK's.
-- [ ] **Exports while the computer goes to sleep.** Closing the lid in the middle of a test left a frame with the wrong brightness: waking resets the graphics chip. Eight repeats without sleep were all the same. *Done when* an export keeps the computer awake (systemd-inhibit, also with the lid closed if that is allowed), or notices the sleep and says that the file has to be made again.
+- [x] **Exports while the computer goes to sleep.** An export now keeps the computer from sleeping when nobody touches it (`watch.awake`). A closed lid still sends it to sleep, as a laptop at work in a bag gets hot; `insv` then says that the computer slept and that the file should be looked at or made again.
 
 ## 3. Speed
 
@@ -108,6 +108,7 @@ Cannot be finished or checked without it; no hurry.
 
 ## 9. Housekeeping
 
+- [ ] **Rename the project from `insv` to `instant`** (the user, 2026-12-27): package, command, docs, page, environment variables, cache folder. The camera's `.insv` files keep their ending, of course. Project files saved so far and the old command have to go on working. To do in one step when the open branches are merged, as all of them work in `src/insv`.
 - [ ] Update `README.md` and the status table in `docs/sdk/README.md` after each merge.
 - [ ] Remove merged worktrees in `.work/` and temporary files. The disk is about 95% full.
 

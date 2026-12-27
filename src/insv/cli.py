@@ -7,7 +7,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, view, web
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, view, web, watch
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -195,7 +195,8 @@ def video(a):
         say(a, "10 bit H.265, as the clip has 10 bits and denoise or the like is on")
     if a.ten_bit and not ten:
         say(a, "the clip has 8 bits, and so will the video")
-    render.video(c, a.size, a.out, a.start, count, coder(a, c, ten), sound=a.sound, progress=progress, **pictures(a, c, a.start, count, look, ten))
+    with watch.awake(lambda text: say(a, text)):
+        render.video(c, a.size, a.out, a.start, count, coder(a, c, ten), sound=a.sound, progress=progress, **pictures(a, c, a.start, count, look, ten))
     if sys.stderr.isatty():
         print(file=sys.stderr)
 
