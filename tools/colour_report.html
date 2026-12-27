@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width">
+<title>Colour report</title>
+<style>
+/* a neutral grey round the pictures, so that it does not colour the eye */
+:root { color-scheme: dark; }
+body { margin: 0; background: #2b2b2b; color: #e6e6e6; font: 15px/1.5 system-ui, sans-serif; }
+main { padding: 1rem 1.5rem 4rem; }
+h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+h2 { font-size: 1.2rem; margin: 0; }
+section { margin-top: 2.5rem; scroll-margin-top: 4rem; }
+a { color: #a9c9ff; }
+small, .about { color: #b0b0b0; }
+.about { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 0 1rem; margin: 0 0 1rem; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.bad { color: #ffb4a8; }
+nav { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; padding: .5rem 1.5rem; background: #1e1e1e; border-bottom: 1px solid #444; }
+button { font: inherit; color: inherit; background: #3a3a3a; border: 1px solid #666; border-radius: 4px; padding: .2rem .7rem; cursor: pointer; }
+button[aria-pressed=true] { background: #e6e6e6; color: #1e1e1e; }
+:focus-visible { outline: 2px solid #a9c9ff; outline-offset: 2px; }
+.wide { overflow-x: auto; }
+table { border-collapse: collapse; margin-top: .75rem; font-variant-numeric: tabular-nums; }
+th, td { padding: .2rem .8rem; border-bottom: 1px solid #444; text-align: right; }
+th { font-weight: 500; vertical-align: bottom; }
+th:first-child { text-align: left; }
+
+.pair { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+figure { position: relative; margin: 0; min-width: 0; }
+figcaption { position: absolute; left: 8px; top: 8px; padding: 0 .5rem; background: #000a; border-radius: 3px; pointer-events: none; }
+.pane { overflow: hidden; aspect-ratio: var(--shape); }
+.sheet { position: relative; width: 100%; }
+.sheet img, .same img { display: block; width: 100%; height: auto; user-select: none; }
+.same img { max-width: 50%; }
+.full .pane { overflow: auto; aspect-ratio: auto; height: min(80vh, var(--high)); cursor: grab; }
+.full .sheet { width: var(--natural); }
+.ring { display: none; position: absolute; width: 36px; height: 36px; margin: -20px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #000, inset 0 0 0 2px #000; pointer-events: none; }
+.rings .ring { display: block; }
+.line { display: none; position: absolute; top: 0; bottom: 0; left: var(--at, 50%); width: 24px; margin-left: -12px; cursor: ew-resize; touch-action: none; }
+.line::before { content: ""; position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 3px #000; }
+.line::after { content: "↔"; position: absolute; left: -2px; top: 50%; width: 28px; line-height: 28px; text-align: center; border-radius: 50%; background: #fff; color: #000; box-shadow: 0 0 3px #000; }
+.lined .pair { display: block; max-width: calc(80vh * 16 / 9); }
+.lined.full .pair { max-width: none; }
+.lined .after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--at, 50%)); }
+.lined .after figcaption { left: auto; right: 8px; }
+.lined .line { display: block; }
+.lined .pane { cursor: ew-resize; }
+</style>
+<nav>
+<span role="group" aria-label="How to compare"><button id="side" aria-pressed="true">Side by side</button> <button id="lined" aria-pressed="false">With a line</button></span>
+<button id="full" aria-pressed="false">Full size</button>
+<button id="rings" aria-pressed="false">Mark the largest difference</button>
+<small>Double click a picture: full size there, and back. In full size, drag or scroll: both pictures move together.</small>
+</nav>
+<main>
+<h1>Colour report</h1>
+<dl><dt>Before</dt><dd>{{BEFORE}}</dd><dt>After</dt><dd>{{AFTER}}</dd><dt>Made</dt><dd>{{DATE}}</dd></dl>
+{{TOP}}
+<p><small>ΔE: distance in Lab, about 2 is just visible side by side. × 1.20: a fifth more than before. No number here is good or bad by itself: look at the pictures. They show single frames, so nothing here tells about flicker.</small></p>
+{{SCENES}}
+</main>
+<script>
+"use strict";
+const all = (s, e = document) => [...e.querySelectorAll(s)], set = document.body.classList, $ = id => document.getElementById(id);
+const press = (id, on) => $(id).setAttribute("aria-pressed", on);
+function mode(lined) { set.toggle("lined", lined); press("lined", lined); press("side", !lined); }
+function full(on) { set.toggle("full", on); press("full", on); }
+$("side").onclick = () => mode(false);
+$("lined").onclick = () => mode(true);
+$("full").onclick = () => full(!set.contains("full"));
+$("rings").onclick = () => press("rings", set.toggle("rings"));
+
+for (const pair of all(".pair")) {
+  const panes = all(".pane", pair), line = pair.querySelector(".line"), img = pair.querySelector("img");
+  // one pixel of the picture on one of the screen
+  const natural = () => { pair.style.setProperty("--natural", img.getAttribute("width") / devicePixelRatio + "px"); pair.style.setProperty("--high", img.getAttribute("height") / devicePixelRatio + "px"); };
+  natural(); addEventListener("resize", natural);
+  for (const [a, b] of [panes, [...panes].reverse()])
+    a.addEventListener("scroll", () => { if (b.scrollLeft != a.scrollLeft) b.scrollLeft = a.scrollLeft; if (b.scrollTop != a.scrollTop) b.scrollTop = a.scrollTop; });
+
+  const put = v => { v = Math.max(0, Math.min(100, v)); pair.style.setProperty("--at", v + "%"); line.setAttribute("aria-valuenow", Math.round(v)); };
+  const follow = e => { const r = pair.getBoundingClientRect(); put(100 * (e.clientX - r.left) / r.width); };
+  line.onkeydown = e => { const d = { ArrowLeft: -2, ArrowRight: 2 }[e.key]; if (d) { put(+line.getAttribute("aria-valuenow") + d); e.preventDefault(); } };
+  for (const e of [line, ...panes]) {
+    let last = null;
+    e.onpointerdown = v => {
+      if (v.button || e != line && (v.offsetX > e.clientWidth && v.target == e || v.offsetY > e.clientHeight && v.target == e)) return;      // not on a scroll bar
+      last = [v.clientX, v.clientY]; e.setPointerCapture(v.pointerId);
+      if (set.contains("lined") && e == line) follow(v);
+    };
+    e.onpointermove = v => {
+      if (!last) return;
+      if (set.contains("lined")) follow(v);
+      else if (set.contains("full")) e.scrollBy(last[0] - v.clientX, last[1] - v.clientY);
+      last = [v.clientX, v.clientY];
+    };
+    e.onpointerup = e.onpointercancel = () => last = null;
+  }
+  for (const pane of panes) pane.ondblclick = e => {
+    const r = pane.getBoundingClientRect(), w = pane.scrollWidth, h = pane.scrollHeight, x = (pane.scrollLeft + e.clientX - r.left) / w, y = (pane.scrollTop + e.clientY - r.top) / h;
+    full(!set.contains("full"));
+    pair.scrollIntoView({ block: "center" });
+    pane.scrollTo(x * pane.scrollWidth - pane.clientWidth / 2, y * pane.scrollHeight - pane.clientHeight / 2);
+  };
+}
+</script>
+</html>

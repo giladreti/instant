@@ -168,3 +168,5 @@ uv run pytest
 
 They compare with captures of the SDK in `.oracle/`, which `tools/oracle/` makes and which are not in the repository.
 Without them the comparisons are not run.
+
+To see what a change does to the colours, there is a [colour report](docs/colour-report.md): chosen moments of your own clips before and after, side by side, with numbers. It judges nothing.

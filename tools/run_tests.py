@@ -13,7 +13,7 @@ FRAMES, FLOW, OTHER = (f"end_to_end -k test_{k}" for k in ("frames", "flow", "ot
 SEAM = [FLOW, OTHER, "accessory", "photo", "agree", "autostitch", "known_answer", "full_size", "whole_export"]
 NONE = []
 # the first rule that fits counts; names without src/instant/
-RULES = [("tests/test_*.py", None), ("tests/conftest.py", ["shared_pictures", FRAMES, FLOW]), ("*.md", NONE), ("docs/*", NONE), (".gitignore", NONE), ("film/*", NONE), ("tools/oracle/*", NONE), ("tools/*", ["small_tools"]),
+RULES = [("tests/test_*.py", None), ("tests/conftest.py", ["shared_pictures", FRAMES, FLOW]), ("*.md", NONE), ("docs/*", NONE), (".gitignore", NONE), ("film/*", NONE), ("tools/oracle/*", NONE), ("tools/colour_*", ["colour_report"]), ("tools/run_tests.py", ["run_tests"]), ("tools/*", ["small_tools"]),
          ("page/*", ["web"]), ("web.py", ["web", "project"]), ("draft.py", ["web"]), ("cli.py", ["defaults", "old_name", "small_tools", "project", "web", "export", "agree"]),
          ("project.py", ["project", "web"]), ("looks.py", ["looks", "web"]), ("kernels/looks.cl", ["looks"]), ("*enhance*", ["enhance", "looks", "rules"]),
          ("adjust.py", ["adjust", "rules", "denoise", "web"]), ("kernels/adjust.cl", ["adjust", "denoise"]), ("defringe.py", ["own_defringe", "defaults"]), ("kernels/defringe.cl", ["own_defringe"]),

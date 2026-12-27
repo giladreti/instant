@@ -1,0 +1,6 @@
+# Scenes for tools/colour_report.py: NAME CLIP SECOND, then where to look and any other options of `instant frames`.
+# Copy this file to a place outside git (.work is one) and put your own clips in. Quote what has spaces; ~ is your home folder.
+people   ~/Videos/holiday/VID_1.insv   3.5   --yaw 110 --pitch -5 --fov 60
+valley   ~/Videos/holiday/VID_1.insv   0     --yaw -90 --fov 70
+indoors  "~/Videos/at home/VID_2.insv" 12    --yaw 20 --pitch 10 --size 1920x1440
+photo    ~/Pictures/IMG_3.insp         0     --view panini --yaw 45

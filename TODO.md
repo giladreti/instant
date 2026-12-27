@@ -62,8 +62,12 @@ Exact comparisons protect the SDK's look. These protect everything else, so that
 - [x] **Made-up clip with a known answer** (`tests/synthetic.py`, `tests/test_known_answer.py`): marks land in place and stay there while the camera shakes, lines cross the seam, a flat view looks where it is told, flash and beep coincide, the video is whole. A frame too late, a lens slightly out of place and late sound were tried on purpose, and each made tests fail.
 - [x] **Rules for each step** (`tests/test_rules.py`): sliders, `enhance`, seam weights, denoise, fusion.
 - [x] **Runs that must agree** (`tests/test_agree.py`): twice the same command, one worker or five, GPU or CPU decoding, one frame alone or within a longer run.
+<<<<<<< HEAD
 - [ ] **Colour report**, no pass or fail: chosen frames before and after, side by side, with numbers.
 - [ ] **Faster tests** (the user, 2026-12-28: each new feature takes too long). Done: `tools/run_tests.py` runs only what a change can touch (the user's choice); `--all` once before a batch goes into `main`. The comparisons share their decoded pictures (`tests/conftest.py`, up to 5 GB in `.oracle/decoded`). Next: look at what is left with a profile, on a quiet computer. 23 groups, 1,123 tests, 44 minutes of test time, 23 on the clock when little else runs. Without dropping any: decode the few clips of the comparisons once and share the pictures; render captures of the same clip with one start; keep networks open between tests; a script that says which groups a change can touch.
+=======
+- [x] **Colour report**, no pass or fail ([how](docs/colour-report.md)): `tools/colour_report.py` renders chosen moments with two sets of options or two versions of the code, and writes a page with flat views side by side, a line to drag, and numbers.
+>>>>>>> colour-report
 - [x] **Click through the web page in a real browser.** Done with the new editor page; `tests/test_web.py` drives Chrome with a made-up clip. Not tried there: the options that need the MediaSDK, and `parallax`.
 
 ## 5. Editor features
@@ -105,7 +109,7 @@ Maybe later: **music**. The raw sound is already a stage of its own between deco
 
 Small or rare; each is described in its file in `docs/sdk/`.
 
-- [ ] **`--accessory auto` beyond X4.** The SDK goes on to a sensor value and a picture classifier on X5, X6 and X4 Air ([accessories](docs/sdk/accessories.md)).
+- [ ] **`--accessory auto` on every camera** (the user, 2026-12-28; branch `accessory-auto`). On X5, X6 and X4 Air, and on X4 in state 6, the SDK goes on to a sensor value and a picture classifier ([accessories](docs/sdk/accessories.md)). The classifier's files are plain XML in the SDK's folder.
 - [ ] **HDR photo brackets.** The SDK merges three or more photos before the stitch. Only read, as there is no sample ([photos](docs/sdk/photos.md)).
 - [ ] **Clips with both lenses in one video track** are refused, as are clips without exposure records and with an off-centre window crop. We have none.
 - [ ] **AI stitch on other model versions**: those branches do not run with this SDK's model ([AI stitch](docs/sdk/ai-stitch.md)).
