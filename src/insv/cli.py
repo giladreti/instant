@@ -7,7 +7,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, view, web, watch
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, view, web, watch
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -91,6 +91,9 @@ def settle(a, c, start=0, count=0):
         if c.photo:
             raise ValueError("--deflicker is not for photos: in a single moment bands cannot be told from the scene")
         a.sdk_deflicker = False
+    if a.defog and c.photo:
+        raise ValueError("--defog is not for photos: a single picture cannot tell a fogged lens from mist")
+    c.fog = defog(a, c, start, count) if count else None
     if a.fusion is None:
         a.fusion = on
     if a.defringe is None:
@@ -121,6 +124,16 @@ def lamp(a, c, start, count):
     return found
 
 
+def defog(a, c, start, count):
+    """Our own fog removal for these frames, or None"""
+    if not a.defog:
+        return None
+    found = fog.find(c, start, count, a.defog)
+    if not found:
+        say(a, f"defog: {fog.lacks(c) or 'both lenses are clear'}, nothing is changed")
+    return found
+
+
 def has_sdk(a):
     try:
         return bool(sdknet.folder(a.sdk))
@@ -137,6 +150,7 @@ def frames(a):
     settle(a, c)
     if c.photo:
         return save(c, a, look, a.out / "0.png")
+    c.fog = defog(a, c, a.start, a.count)
     render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a, c)[0], look=look, shell=a.cooling_shell, lamp=lamp(a, c, a.start, a.count))
 
 
@@ -284,6 +298,7 @@ def stitch_options(q):
     g.add_argument("--defringe", type=percent, metavar="N", help=f"take away blue and violet rims next to blown out light, 0 to 100; {DEFRINGE} by default, 0 with --sdk-defringe")
     g.add_argument("--no-defringe", dest="defringe", action="store_const", const=0)
     g.add_argument("--deflicker", choices=lampflicker.CHOICES, help="off by default. Take away the bands of lamps that flicker, in place of the SDK's deflicker; not for photos. auto removes only what it recognises, 50 and 60 are the mains' Hz and remove without asking: 60 is needed at 30 or 60 frames a second, 50 at 25 or 50, and only where you see bands. Tested on simulated light only")
+    g.add_argument("--defog", type=percent, default=0, metavar="N", help="off by default. Take off the grey veil that a fogged or smeared lens lays over the picture, 0 to 100: how much of it. Measures first where on each lens it sits, from half a minute or more of the clip, and changes nothing where the lenses are clear. Sharpness that the fog took does not come back. Not for photos")
     g.add_argument("--enhance", choices=tuple(enhance.STYLES), help="off by default. Set brightness, contrast and colour by what is in the picture, before the sliders: natural is restrained, vivid has more punch")
     g.add_argument("--enhance-strength", type=percent, default=100, metavar="N", help="0 to 100, the default")
     g = q.add_argument_group("what needs the MediaSDK", "these and --stitch sdk-ai use networks that run in your own copy of it, see docs/sdk/defringe-colour-plus.md, deflicker.md and ai-stitch.md")

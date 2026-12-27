@@ -74,8 +74,8 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **Project file with shots:** cuts, 0.5x to 20x speed with matching sound, fades, joining shots into one film. Readable and writable by scripts. Includes several pictures from one photo. `insv edit`, `check` and `render` ([projects](docs/projects.md)), and on the web page.
 - [x] **Playing preview:** steer the view by dragging while it plays and record that as keyframes.
 - [ ] **Object tracking:** find and follow people, animals and vehicles, or a chosen shape, and aim the view at them. The older project's people finder has an AGPL licence: no problem for personal use, but it matters if `insv` is ever distributed.
-- [ ] **Fog removal:** measure the grey veil of a fogged or smeared lens and subtract it.
-- [ ] **Clean-up for narrow views:** remove compression grain when a small part of the picture is enlarged.
+- [x] **Fog removal:** `--defog` measures the grey veil of a fogged or smeared lens and subtracts it ([how](docs/own/fog.md)). Not on the web page yet.
+- [x] **Clean-up for narrow views:** tried and left out, as it takes real detail and hardly any false texture ([why](docs/own/clean.md)).
 - [ ] **Looks:** ready-made HDR and black and white, clarity.
 - [x] **Colours at once:** the page's shader does the sliders; changing only colours does not stitch again.
 - [x] **Pictures along the timeline**, above the shot's bar.

@@ -266,3 +266,9 @@ def test_the_example_in_the_docs(clip):
     data = json.loads(blocks[0]); clip.path.with_name(data["clip"]).write_bytes(b"")
     said = "\n".join(f"{s.name}: {s.seconds:.2f} s, {s.size[0]}x{s.size[1]}" + (f", {len(s.pieces)} pieces" if len(s.pieces) > 1 else "") for s in project.check(data, clip.path.parent).shots); assert said in text, said
     clip.photo = True; data = json.loads(blocks[1]); clip.path.with_name(data["clip"]).write_bytes(b""); assert len(project.check(data, clip.path.parent).shots) == 2
+
+
+def test_defog_speaks_to_whoever_asked(monkeypatch):
+    said = []; monkeypatch.setattr(cli.fog, "find", lambda *a, **k: None); monkeypatch.setattr(cli.fog, "lacks", lambda c: "")
+    a = cli.parser().parse_args(["frames", "a.insv", "x", "--defog", "50"]); a.note = said.append
+    assert cli.defog(a, None, 0, 5) is None and said == ["defog: both lenses are clear, nothing is changed"]

@@ -46,6 +46,8 @@ More: [parallax](own/aiflow.md), [AI stitch](sdk/ai-stitch.md).
 | Flat or dull colours | `--enhance vivid`, or `natural` for less |
 | Violet rims at bright edges | nothing, `--defringe` is on; give a number above 50 for more |
 | Flickering lamps that you can see, and the SDK is installed | `--sdk FOLDER --sdk-deflicker`; it acts where the camera noted flicker. Off by default, as it smears whatever moves: a fan's five blades became ten pale ones |
+| A milky patch that stays put while the camera moves | `--defog 100`, less if shaded ground gets too dark; clips of 24 seconds or more ([how](own/fog.md)) |
+| Grain or blocks in a very narrow view | a wider view or a smaller output; [a stronger clean-up only smears](own/clean.md) |
 | Flickering lamps, without the SDK | `--deflicker auto`, or `50` or `60` for the mains where you filmed; tested on simulated light only |
 | A player or editor that cannot open the video of a 10 bit clip | `--no-denoise` keeps it 8 bit H.264, if nothing else that needs 10 bits is on |
 

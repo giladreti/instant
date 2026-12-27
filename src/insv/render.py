@@ -74,6 +74,7 @@ class Clip:
     space: tuple = ("bt709", color.BT709)          # color.space
     photo = False
     accessory = 0          # in front of the lenses, see accessory.TYPES
+    fog = None             # a fog.Fog takes the veil of a fogged lens off the decoded pictures
 
     @property
     def ten_bit(self):
@@ -255,7 +256,13 @@ def _alone(wait=False):
 
 
 def _decoded(clip, start, count):
-    """The decoded pictures of both lenses, left first: y, u and v, each (2, height, width)"""
+    """The pictures of both lenses, left first: y, u and v, each (2, height, width)"""
+    pictures = _from_file(clip, start, count)
+    fog = getattr(clip, "fog", None)
+    return fog.pictures(pictures, start) if fog else pictures
+
+
+def _from_file(clip, start, count):
     done, gpu = 0, _on_gpu(clip)
     if gpu:
         with _alone() as alone:

@@ -107,6 +107,8 @@ picture ([how](docs/own/enhance.md)). It is off by default, and with it the pict
 ([how](docs/own/deflicker.md)). **Tested on simulated light only**, as we have no clip with such lamps. Off by default; with it the SDK's deflicker is left out. `auto` changes only what it
 recognises. `50` and `60` (the mains' Hz) remove without asking, so use them only where you see bands: `60` at 30 or 60 frames a second and `50` at 25 or 50, where `auto` cannot tell bands from the scene.
 
+`--defog 100` is our own as well: it takes off the grey veil of a fogged or smeared lens ([how](docs/own/fog.md)). Off by default, for videos of 24 seconds or more.
+
 The SDK's colour plus, defringe and deflicker are neural networks that we do not have, only what is around them. `--sdk-colorplus`, `--sdk-defringe` and
 `--sdk-deflicker` (videos only, and only where the camera noted flickering lamps) run the networks in your own copy of the MediaSDK 3.2.0 for Linux, in a process of its own: name its folder, the one with `lib` and `bin/models`, with
 `--sdk` (also for `insv web`) or the environment variable `INSV_SDK`. See [how](docs/sdk/defringe-colour-plus.md). So does the AI stitch, `--stitch sdk-ai` ([how](docs/sdk/ai-stitch.md)). The only other use of the SDK is `--denoise` for photos taken at ISO 400 or more; below that it needs none.
