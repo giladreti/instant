@@ -172,7 +172,7 @@ function aim(o){
 async function steer(o,how){
  if(!flat())return;video.pause();const s=shot(),v=viewAt(T),keep=$("ocentre").checked?null:{...Object.fromEntries(TURNS.map(n=>[n,v[n]])),panini:v.panini};
  if(how==="follow"&&(T<s.start-1e-6||T>s.end+1e-6)){tell("The playhead is outside this shot.");return}
- picked=o.id;endMarking();const j=await find({do:how,id:o.id,keep});if(!j)return;
+ picked=o.id;endMarking();const j=await find({do:how,id:o.id,keep});if(!j)return;picked=j.objects[0];rows();
  if(!shots.includes(s)){tell("The shot was changed meanwhile: its keyframes are as they were.");return}
  change(()=>{
   const old=s.keys.map(k=>({...k})),e=.5/C.fps,whole=how==="track",speed=t=>{let v=1;for(const k of old)if(k.time<=t+1e-6)v=k.speed;return v};
@@ -181,7 +181,7 @@ async function steer(o,how){
   // where the clip runs at another speed from there on stays where it is
   const way=[...made];for(const k of old)if(!kept.includes(k)&&speed(k.time-e)!==k.speed&&!made.some(m=>Math.abs(m.time-k.time)<e))made.push({...k,...Object.fromEntries(TURNS.map(n=>[n,pathAt(way,k.time)[n]])),move:"smooth"});
   s.keys=[...kept,...made].sort((a,b)=>a.time-b.time);selK=-1});
- refresh();const n=byId(o.id)||o;tell(`The camera keeps ${n.name} in view from ${j.start.toFixed(1)} to ${j.end.toFixed(1)} s, with ${j.keys.length} keyframes.${how==="follow"&&j.end<s.end-.1?" There it goes out of sight.":""}`)}
+ refresh();const n=byId(j.objects[0])||o;tell(`The camera keeps ${n.name} in view from ${j.start.toFixed(1)} to ${j.end.toFixed(1)} s, with ${j.keys.length} keyframes.${how==="follow"&&j.end<s.end-.1?" There it goes out of sight.":""}`)}
 function clear(){file={objects:[]};from=picked=drawn="";marks=[];removed=[];busy=null;marking=null;cv.classList.remove("pick");page.hidden=true;tell("")}
 for(const[k,t]of[["outline","Outline"],["box","Box"],["off","Off"]]){const b=el("button",{textContent:t,onclick:()=>{style=k;store.set("marks",k);rows()}});b.dataset.style=k;$("markstyle").append(b)}
 return{place:(v,r,yaw,pitch)=>placer(v,r)(dir(yaw,pitch)),down,move,up,endMarking,get marking(){return!!marking},aim,draw,hit,pick,load,clear,boundary,marked,get marks(){return marks},get picked(){return picked}}})();

@@ -64,7 +64,8 @@
     <div id="theshot">
     <h3 class="video">Shots</h3><h3 class="photo">Pictures <span>(several from one photo)</span></h3>
     <div id="shots"></div>
-    <div class="row"><button id="newshot"><span class="video">New shot at playhead</span><span class="photo">New picture from this view</span></button><button id="delshot">Delete</button></div>
+    <div class="row"><button id="newshot"><span class="video">New shot at playhead</span><span class="photo">New picture from this view</span></button><button id="delshot">Delete</button><button id="suggest" class="video" title="Looks through the clip for directions in which more moves than elsewhere, and writes them as shots of a new project. It knows nothing of what is interesting: a flag in the wind counts, a view does not">Suggest shots: movement</button></div>
+    <div id="suggesting" class="row" hidden><span id="suggestnote" class="fill" role="status"></span><button id="suggeststop">Stop</button></div>
     <h3 class="video">Selected shot</h3><h3 class="photo">Selected picture</h3>
     <div class="row"><label for="sname">name</label><input type="text" id="sname" class="fill"></div>
     <div class="video">
@@ -107,14 +108,17 @@
     <p class="para dim">Click an object in the picture or its small picture in the list to see it brighter. The lines are only on this page, never in a render.</p>
    </div>
    <div class="tab" id="tab-color">
-    <h3>Look <span>(our own, not the SDK's)</span></h3>
-    <div class="row" id="lookbtns"></div>
+    <h3>Enhance <span>(our own, not the SDK's)</span></h3>
+    <div class="row" id="autobtns" title="Sets brightness, contrast and colour by what is in the picture"></div>
     <div id="strength"></div>
+    <h3>Look <span>(our own; comes after enhance, before the colours)</span></h3>
+    <div class="row" id="lookbtns"></div>
+    <div id="lookstrength"></div>
     <h3>Colour</h3>
     <div id="sliders"></div>
     <div class="row"><button id="zero">Reset colour</button><button id="lookall">Use for all <span class="video low">shots</span><span class="photo low">pictures</span></button></div>
     <details><summary>With the MediaSDK</summary><label class="ck"><input type="checkbox" data-opt="sdk-colorplus" class="sdk"> Colour plus: colours set by what is in the picture</label><p class="dim para nosdk">Needs the MediaSDK: start insv web with --sdk and its folder.</p></details>
-    <p class="dim para">Double-click a name to put it back. Colours change at once; the exact picture follows when you let go. Natural, vivid and definition need full quality: a playing clip shows without them.</p>
+    <p class="dim para">Double-click a name to put it back. Colours change at once; the exact picture follows when you let go. Natural, vivid, HDR, black and white, and definition need full quality: a playing clip shows without them.</p>
    </div>
    <div class="tab" id="tab-fix">
     <h3>Stitch</h3>
@@ -169,5 +173,13 @@
  </div>
 </div>
 <video id="v" playsinline preload="auto" hidden></video><video id="v3" muted playsinline preload="metadata" hidden></video>
+<dialog id="sheet" class="wide"><div class="row"><b id="sheetname" class="fill"></b><a id="sheetsave" hidden>Save the picture</a><button id="sheetclose">Close</button></div><p id="sheetnote" class="para" role="status"></p><img id="sheetpic" alt="Contact sheet: time down, directions across" hidden></dialog>
+<dialog id="date"><h3 id="datetitle"></h3><p id="datenow" class="para"></p>
+ <div id="dateask"><div class="row"><label for="dateto">new</label><input type="text" id="dateto" class="fill" autocomplete="off" spellcheck="false"></div>
+  <p class="dim para">A day and time as above, a day (2026-10-06: same time), a year (2026: same day and time), or a shift for a wrong clock (+3h, -1d12h).</p>
+  <label class="ck" id="datesmallrow"><input type="checkbox" id="datesmall" checked> <span></span></label></div>
+ <div id="dateplan" hidden><div id="datefiles"></div><p class="para">This writes into the camera's file. Only these dates change, in place: not the pictures, the sound, the name or the file's own time. It is noted, so that it can be taken back. <span class="dim">A backup program that goes by size and time will not notice.</span></p></div>
+ <p id="datenote" class="para" role="status"></p>
+ <div class="row"><button id="dateshow" class="pri">Show the change</button><button id="datewrite" class="warn" hidden></button><span class="fill"></span><button id="dateclose">Cancel</button></div></dialog>
 <script src="common.js"></script><script src="viewer.js"></script><script src="objects.js"></script><script src="editor.js"></script><script src="clips.js"></script>
 </body></html>

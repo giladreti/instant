@@ -6,9 +6,10 @@ const eye=new IntersectionObserver(l=>{for(const e of l)if(e.isIntersecting){e.t
 function card(c){
  const strip=el("div",{className:"strip"}),none=el("div",{className:"none"}),len=el("span",{className:"len"}),pos=el("span",{className:"pos"}),pic=el("div",{className:"pic"},strip,none,len,pos);
  const name=el("b"),line=el("small"),tags=el("div",{className:"tags"}),open=el("button",{className:"open",onclick:()=>{location.hash="#"+c.id}},pic,el("div",{className:"meta"},name,line,tags));
+ const sheet=el("button",{className:"sheetbtn",textContent:"▦",title:"Contact sheet: all of it in one picture",onclick:()=>showSheet(c.id,b.clip.name)});sheet.setAttribute("aria-label","Contact sheet: "+c.name);
  const tick=el("input",{type:"checkbox",onchange:()=>{tick.checked?ticked.add(c.id):ticked.delete(c.id);showPicked()}}),star=el("button",{className:"star",onclick:async()=>{
   const on=!b.clip.favourite;b.clip.favourite=on;b.fill(b.clip);try{await api("/api/favourite/"+c.id,{on})}catch(e){b.clip.favourite=!on;b.fill(b.clip);$("count").textContent=e.message;return}if($("stars").classList.contains("on"))showCards()}});
- const b=el("div",{className:"card"},open,el("label",{className:"tick",title:"Tick to render its projects together with others"},tick),star),at=k=>strip.style.backgroundPosition=100*k/(L.thumbs-1)+"% 0";
+ const b=el("div",{className:"card"},open,el("label",{className:"tick",title:"Tick to render its projects together with others"},tick),sheet,star),at=k=>strip.style.backgroundPosition=100*k/(L.thumbs-1)+"% 0";
  b.dataset.id=c.id;
  // the mouse across the picture runs through the clip, or looks round a photo
  open.onmousemove=e=>{const r=pic.getBoundingClientRect(),u=clamp((e.clientX-r.left)/r.width,0,.999);at(Math.floor(u*L.thumbs));pos.style.width=100*u+"%"};

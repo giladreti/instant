@@ -2,7 +2,7 @@
 
     insv video clip.insv out.mp4 --look hdr --look-strength 70
 
-`looks`, `kernels/looks.cl`. Off by default, for videos, single frames, photos, flat views and projects, with 8 and 10 bits. Not on the web page yet. The idea and the names are `look360`'s; the method is new, because it can use the smooth copy that [enhance](enhance.md) has.
+`looks`, `kernels/looks.cl`. Off by default, for videos, single frames, photos, flat views and projects, with 8 and 10 bits. On the web page under Color & effects. The idea and the names are `look360`'s; the method is new, because it can use the smooth copy that [enhance](enhance.md) has.
 
 | Look | What it does |
 |---|---|

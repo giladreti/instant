@@ -28,14 +28,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, adjust, color, draft, finder, finding, fog, objects, parallax, photodenoise, project, render, sdknet, view
+from . import accessory, adjust, color, draft, finder, finding, fog, objects, parallax, photodenoise, player, project, redate, render, sdknet, view
 
 PAGE = Path(__file__).with_name("page")
 FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
 LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
-COLOURS = *adjust.SLIDERS, "enhance", "enhance-strength"          # what comes after everything else, but for a photo's denoiser
+COLOURS = *adjust.SLIDERS, "enhance", "enhance-strength", "look", "look-strength"          # what comes after everything else, but for a photo's denoiser
 STEADY = "flowstate", "lock", "unstabilised"
 FILM = *project.FILM, "sound", "deflicker"           # options without a meaning for one picture; our deflicker first has to read seconds of the clip
 OBJECTS = objects.SUFFIX                           # what was found in a clip, beside its project
@@ -200,6 +200,8 @@ class App:
         self.batch = []                                    # what the last "render projects" was about, in its order
         self.cache = tempfile.TemporaryDirectory(prefix="insv-web-")
         self.finder, self.finding, self.found, self.keeping = None, threading.Lock(), None, threading.Lock()
+        self.sheeting, self.proposing, self.proposer = threading.Lock(), threading.Lock(), None
+        self.writing, self.dating = threading.Lock(), None              # the camera file whose date is being changed
         self.showing, self.measuring = None, threading.Lock()
         threading.Thread(target=self._work, daemon=True).start()
 
@@ -217,7 +219,7 @@ class App:
     def about(self, n):
         c = self.clip(n)
         return {"name": c.path.name, "camera": c.camera, "lens": list(c.size), "rate": c.rate, "frames": c.frames, "bits": 10 if c.ten_bit else 8, "photo": c.photo,
-                "firmware": c.meta.get("fw_version", ""), "path": str(c.path), "mb": round(c.path.stat().st_size / 1e6), "date": draft.about(c)["date"], "time": draft.about(c)["time"], "cache": draft.used(), "cached": str(draft.home()), "small": "the camera's, .lrv" if not c.photo and draft.beside(c.path) else "made here" if draft.small(c) else "", "sound": bool(getattr(c, "channels", 0)), "projects": [self._summary(p, d) for p, d in self.projects(n)], "noted": accessory.noted(c), "fog": None if c.photo else fog.lacks(c), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
+                "firmware": c.meta.get("fw_version", ""), "path": str(c.path), "mb": round(c.path.stat().st_size / 1e6), "date": draft.about(c)["date"], "time": draft.about(c)["time"], "cache": draft.used(), "cached": str(draft.home()), "small": "the camera's, .lrv" if not c.photo and draft.beside(c.path) else "made here" if draft.small(c) else "", "sound": bool(getattr(c, "channels", 0)), "projects": [self._summary(p, d) for p, d in self.projects(n)], "noted": accessory.noted(c), "undo": self._undoable(n), "fog": None if c.photo else fog.lacks(c), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
 
     def listing(self):
         projects, stars = self.projects(), _favourites()
@@ -326,6 +328,107 @@ class App:
                 j["done"], j["count"] = json.loads(line)
             error = self._done(p)
         j.update(state="failed", error=error) if error else j.update(state="ready", clear=False)
+
+    def _command(self, *args):
+        """One of insv's own commands in a process of its own: what is wrong, or None"""
+        error = self._done(self._help([*map(str, args)], module="insv"))
+        return error and error.removeprefix("insv: ")
+
+    def sheet(self, n):
+        """The contact sheet of a clip"""
+        c = self.clip(n)
+        file = draft.folder(c.path) / "sheet.jpg"
+        with self.sheeting:
+            if not file.is_file():
+                new = file.with_name("new-sheet.jpg")
+                if error := self._command("sheet", c.path, new):
+                    raise ValueError(error)
+                new.replace(file)
+        return file
+
+    def propose(self, n):
+        """A new project with shots where something moves; one that is there is never touched"""
+        c = self.clip(n)
+        if c.photo:
+            raise ValueError("a photo has no movement")
+        if not self.proposing.acquire(blocking=False):
+            raise ValueError("another clip is being looked through: wait for it, or stop it")
+        try:
+            folder = self.out / "projects"
+            folder.mkdir(parents=True, exist_ok=True)
+            names = (f"{c.path.stem} movement{f' {i}' if i > 1 else ''}" for i in itertools.count(1))
+            name = next(x for x in names if not (folder / f"{x}.json").exists())
+            p = self.proposer = self._help(["suggest", str(c.path), "-o", str(folder / f"{name}.json")], module="insv")
+            error = self._done(p)
+            if p and p.returncode in (-signal.SIGTERM, 128 + signal.SIGTERM):
+                raise Stopped
+            if error:
+                raise ValueError(error.removeprefix("insv: "))
+            return self._summary(folder / f"{name}.json", project.load(folder / f"{name}.json"))
+        finally:
+            self.proposer = None
+            self.proposing.release()
+
+    # --- the recording date, the only thing here that writes to camera files; redate.py does it --------------------------
+    def _changes(self, n, o):
+        """What redate would write for {"set": text} or {"undo": true}. small: the camera's small copy, too"""
+        path, undo = self.clips[n], o.get("undo") is True
+        if undo == isinstance(o.get("set"), str):
+            raise ValueError("either set or undo")
+        plan = redate.plan_undo if undo else lambda p: redate.plan(p, o["set"])
+        out = [plan(path)]
+        if o.get("small") is True and (small := draft.beside(path)):
+            if undo:                                   # only where the same change was made to it
+                with contextlib.suppress(ValueError):
+                    c = plan(small)
+                    out += [c] * ((c.old, c.new) == (out[0].old, out[0].new))
+            else:
+                out.append(plan(small))
+        return out
+
+    def date(self, n, o):
+        """What would change; writes nothing. confirm: stands for exactly these bytes in exactly these places"""
+        changes, small = self._changes(n, o), draft.beside(self.clips[n])
+        return {"files": [{"name": c.path.name, "old": str(c.old), "new": str(c.new), "places": len(c.places), "bytes": sum(len(old) for _, old, _ in c.places)} for c in changes],
+                "small": small.name if small else None, "confirm": hashlib.sha256(repr(changes).encode()).hexdigest()}
+
+    def redate(self, n, o):
+        """Writes the change that `date` has shown, and no other. Not while a render uses the clip"""
+        path = self.clips[n].resolve()
+        if not self.writing.acquire(blocking=False):
+            raise ValueError("the date of another file is being written: one at a time")
+        about = {}
+        try:
+            with self.wake:
+                if any(j["state"] in ("waiting", "running") and j["source"] == path for j in self.jobs.values()):
+                    raise ValueError("a render uses this file: wait until it is done, or cancel it. Nothing was written")
+                self.dating = path
+            changes = self._changes(n, o)
+            if o.get("confirm") != hashlib.sha256(repr(changes).encode()).hexdigest():
+                raise ValueError("this is not the change that was shown. Nothing was written; look at it again")
+            done = []
+            for c in changes:
+                try:
+                    redate.write(c, note=o.get("undo") is not True)
+                except (ValueError, OSError) as e:
+                    raise ValueError(f"{e}." + (f" {', '.join(done)} was written before that, and can be taken back" if done else "")) from None
+                done.append(c.path.name)
+        finally:
+            with self.wake:
+                self.dating = None
+            with self.lock:
+                self.opened.pop(n, None)
+            with contextlib.suppress(ValueError, OSError):
+                about = draft.about(self.clip(n))
+                with self.lock:
+                    self.cards[n] = {**self.cards.get(n, {}), **about}
+            self.writing.release()
+        return {**{k: about.get(k, "") for k in ("date", "time")}, "written": done, "undo": self._undoable(n)}
+
+    def _undoable(self, n):
+        with contextlib.suppress(ValueError, OSError):
+            return bool(redate.plan_undo(self.clips[n]))
+        return False
 
     # --- projects ----------------------------------------------------------------------------------------------------
     def projects(self, n=None):
@@ -618,6 +721,8 @@ class App:
         if make == "picture":
             jobs = jobs[:1]
         with self.wake:
+            if self.dating == c.path.resolve():
+                raise ValueError("the recording date of this file is being written: try again in a moment")
             out = []
             for j in jobs:
                 s, first = j.get("shot"), 0
@@ -629,7 +734,7 @@ class App:
                     first, count = _number(o, "frame", 0, c.frames - 1), 1
                 elif plain and (len(s.pieces) > 1 or len(s.pieces[0]) > 1 or s.pieces[0][0].speed != 1 or any(s.fade)):
                     raise ValueError(f"{s.name} has cuts, speeds or fades: PNG frames and copied sound are for shots without")
-                job = {"id": next(self.ids), "make": make, "folder": self.out / title, "state": "waiting", "done": 0, "count": count, "error": "", "notes": [], "files": [], "process": None,
+                job = {"id": next(self.ids), "make": make, "source": c.path.resolve(), "sphere": not c.photo and all(not x.look for x in ([s] if s else plan.shots)), "folder": self.out / title, "state": "waiting", "done": 0, "count": count, "error": "", "notes": [], "files": [], "process": None,
                        "name": f"{title}: {s.name if s else ', '.join(s.name for s in plan.shots)}" + (f", frame {first}" if make == "picture" and not c.photo else "")}
                 if c.photo or not plain:
                     job["plan"], job["words"] = data, ["film" if make == "film" and not c.photo else "shots", *([s.name] if s else names or [])]
@@ -699,7 +804,7 @@ class App:
         if j["state"] == "running" and j["words"][0] == "frames" and "temporary" in j:
             done = sum(1 for _ in j["temporary"].glob("*/*.png"))
         return {**{k: j[k] for k in ("id", "make", "name", "state", "count", "error", "notes")}, "done": done, "seconds": round(j.get("end", time.time()) - j["begun"]) if "begun" in j else 0,
-                "files": [f.name for f in j["files"]], "folder": str(j["folder"])}
+                "files": [f.name for f in j["files"]], "sphere": j["sphere"], "folder": str(j["folder"])}
 
     def _begin(self, j):
         """Everything is made in a folder of its own and moved when it is finished"""
@@ -771,6 +876,7 @@ class App:
                 shutil.rmtree(j["temporary"], ignore_errors=True)
 
     def close(self):
+        self.writing.acquire()                             # a camera file is never left half written
         with self.lock:
             self.closing = True
             helpers = list(self.helpers)
@@ -795,7 +901,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def reply(self, body, kind="application/json", code=200):
+    def reply(self, body, kind="application/json", code=200, policy="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(code)
@@ -803,7 +909,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:")      # nothing from the internet
+        self.send_header("Content-Security-Policy", policy)      # nothing from the internet
         self.end_headers()
         self.wfile.write(body)
 
@@ -905,6 +1011,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.rows())
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])
+        if len(parts) == 3 and parts[:2] == ["api", "sheet"]:
+            return self.file(app.sheet(self.index(parts[2])), "image/jpeg")
+        if len(parts) == 3 and parts[:2] == ["api", "date"]:
+            return self.reply(app.date(self.index(parts[2]), {**({"set": q["set"]} if "set" in q else {}), "undo": q.get("undo") == "1", "small": q.get("small") == "1"}))
+        if len(parts) in (3, 4) and parts[0] == "sphere" and app.jobs[int(parts[1])]["sphere"]:        # insv player's page, and the video beside it
+            f = app.jobs[int(parts[1])]["files"][int(parts[2])]
+            if len(parts) == 4:
+                return self.file(f, "video/mp4") if urllib.parse.unquote(parts[3]) == f.name else self.reply({"error": "not found"}, code=404)
+            if f.suffix == ".mp4" and url.path.endswith("/"):
+                return self.reply(player.page(f.name).encode(), "text/html; charset=utf-8", policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' blob:; img-src data:")
         if len(parts) == 4 and parts[:2] == ["api", "file"]:
             f = app.jobs[int(parts[2])]["files"][int(parts[3])]
             return self.file(f, {".mp4": "video/mp4", ".jpg": "image/jpeg", ".png": "image/png"}[f.suffix])
@@ -947,6 +1063,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             n, name = self.index(m[2]), urllib.parse.unquote(m[3])
             try:
                 return self.reply(self.app.find(n, name, o) if m[1] == "find" else self.app.change_things(n, name, o))
+            except Stopped:
+                return self.reply({"stopped": True})
+        if m := re.fullmatch(r"/api/date/(\d+)", self.path):
+            return self.reply(self.app.redate(self.index(m[1]), o))
+        if self.path == "/api/suggest/stop":
+            if p := self.app.proposer:
+                _stop(p)
+            return self.reply({})
+        if m := re.fullmatch(r"/api/suggest/(\d+)", self.path):
+            try:
+                return self.reply(self.app.propose(self.index(m[1])))
             except Stopped:
                 return self.reply({"stopped": True})
         if m := re.fullmatch(r"/api/copy/(\d+)", self.path):
@@ -1007,7 +1134,7 @@ def colour(words):
         if look:
             quick = Path(d) / "flat.bmp"
             cv2.imwrite(str(quick), draft.flat(cv2.imread(str(Path(base).with_suffix(".bmp"))), look, a.size))
-        chain, _ = render._chain(Path(d), [p(a.size, False) for p in cli.colours(a)], a.size, "rgba")
+        chain, _ = render._chain(Path(d), [p(a.size, False) for p in cli.colours(a, bool(look))], a.size, "rgba")
         data = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", "-i", str(quick), "-filter_complex",
                                ";".join(["[0:v]format=rgba,hwupload[rgb]", *chain, "[passed]hwdownload,format=rgba[out]"]), "-map", "[out]", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, check=True).stdout
     picture = np.frombuffer(data, np.uint8).reshape(a.size[1], a.size[0], 3)

@@ -26,10 +26,14 @@ def make(video, out=None):
         raise ValueError("the page has to be in the folder of its video")
     if out.exists() and "<!-- insv player -->" not in out.read_text(errors="replace"):
         raise ValueError(f"{out} is there already and is something else")
-    name = json.dumps(video.name).replace("<", "\\u003c")
-    text = {"__TITLE__": html.escape(video.stem), "__NAME__": name}
-    out.write_text(re.sub("__TITLE__|__NAME__", lambda m: text[m[0]], PAGE.read_text()) + "<!-- insv player -->\n")
+    out.write_text(page(video.name))
     return out
+
+
+def page(name):
+    """The page for a video of this name in the same place"""
+    text = {"__TITLE__": html.escape(Path(name).stem), "__NAME__": json.dumps(name).replace("<", "\\u003c")}
+    return re.sub("__TITLE__|__NAME__", lambda m: text[m[0]], PAGE.read_text()) + "<!-- insv player -->\n"
 
 
 def server(page, video, port=0):

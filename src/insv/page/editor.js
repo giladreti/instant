@@ -5,7 +5,7 @@ let C=null,shots=[],P=null,sel=0,selK=-1,T=0;
 let undoStack=[],redoStack=[],dirty=false,projectName="",free=false,looking={},zoomShot=true,mark=[null,null],rec=null;
 const sessions=new Map();                                // clips that were opened: how they were left
 const MOVES={ease:"ease out and in",linear:"linear, constant speed",smooth:"smooth through the keyframes",hold:"hold, then jump"};
-const DEFAULTS={stitch:"optflow",accessory:"auto",fusion:true,denoise:true,defringe:50,deflicker:"","sdk-deflicker":false,enhance:"","enhance-strength":100,"cooling-shell":false,flowstate:true,"direction-lock":false,"sdk-colorplus":false,"sdk-defringe":false,sound:"sdk"};
+const DEFAULTS={stitch:"optflow",accessory:"auto",fusion:true,denoise:true,defringe:50,deflicker:"","sdk-deflicker":false,enhance:"","enhance-strength":100,look:"","look-strength":100,"cooling-shell":false,flowstate:true,"direction-lock":false,"sdk-colorplus":false,"sdk-defringe":false,sound:"sdk"};
 const FILM=["codec","bitrate","10bit","crf","preset"],UNSEEN=[...FILM,"sound","deflicker"];           // UNSEEN: without effect on a paused picture
 const shot=()=>shots[sel],opt=(sh,k)=>sh.options[k]??DEFAULTS[k]??0;
 function setOpt(sh,k,v){if(v===(DEFAULTS[k]??0))delete sh.options[k];else sh.options[k]=v}
@@ -39,7 +39,7 @@ function fresh(){
  return fromProject({size:"1920x1080",shots:[{name:C.photo?"picture1":"shot1",start:0,end:C.length,view:"perspective",keys:[{time:0,yaw:k.yaw,pitch:k.pitch}]}]})}
 
 // what project.py finds wrong has its place in front, "shots[0].keys[1].time: ...": go there and mark the control
-const CONTROLS={name:"sname",start:"sstart",end:"send",cuts:"cuts",fade:"fin",view:"flatbtns",size:"size",codec:"codec",bitrate:"bitrate",crf:"crf",preset:"preset","10bit":"ten",stitch:"stitch",accessory:"accessory",flowstate:"steady","direction-lock":"steady",deflicker:"deflicker",defringe:"defringe",defog:"defogs",sound:"sound"};
+const CONTROLS={name:"sname",start:"sstart",end:"send",cuts:"cuts",fade:"fin",view:"flatbtns",size:"size",codec:"codec",bitrate:"bitrate",crf:"crf",preset:"preset","10bit":"ten",stitch:"stitch",accessory:"accessory",flowstate:"steady","direction-lock":"steady",deflicker:"deflicker",defringe:"defringe",defog:"defogs",enhance:"autobtns",look:"lookbtns",sound:"sound"};
 function showFaults(error,list,before){
  const lines=error.split("\n").map(l=>{const m=/^(?:shots\[(\d+)\])?\.?([^:]*): (.*)$/s.exec(l);return m?{shot:m[1]===undefined?null:list[+m[1]],place:m[2],text:m[3]}:{text:l}}),f=lines[0];
  if(f.shot){sel=shots.indexOf(f.shot);selK=-1;refresh();fitCanvas()}
@@ -170,16 +170,18 @@ function note(text,kind=""){const w=$("which");if(w.textContent!==text)w.textCon
 
 // ---- the real stitch of the paused frame, asked for once the picture has stood still a moment. Up to three pictures of it: clean, without look and
 // colour sliders; more, with natural or vivid at full strength; exact, with everything. Until the exact one is there the shader mixes and colours the others
-const NONE={sig:""},COLOURS=()=>[...L.sliders,"enhance","enhance-strength"];
+const NONE={sig:""},COLOURS=()=>[...L.sliders,"enhance","enhance-strength","look","look-strength"],STYLED={natural:"natural",vivid:"vivid",hdr:"HDR",bw:"black and white"};
 let clean=NONE,more=NONE,exact=NONE,original=NONE,split=null,wanted=null,stillTimer=null,failed={sig:"",text:""},stoodAt=0,lastSig="",sliding=false;
 function wants(){                                        // which pictures these settings need
  const o=Object.fromEntries(Object.entries(shot().options).filter(([k])=>!UNSEEN.includes(k)&&!(k==="defog"&&(C.photo||C.fog||fog.sig===fogAt()&&fog.clear))).sort()),out=(o,flat=null)=>({options:o,flat,sig:JSON.stringify([C.id,frameOf(T),+$("pq").value,o,flat])});
- const base=Object.fromEntries(Object.entries(o).filter(([k])=>!COLOURS().includes(k))),strength=o["enhance-strength"]??100,style=strength?o.enhance:"";
- const all={...base,...Object.fromEntries(Object.entries(o).filter(([k,v])=>L.sliders.includes(k)&&v)),...(style?{enhance:style,...(strength<100?{"enhance-strength":strength}:{})}:{})};
- // natural, vivid and definition go by what is in the picture that is rendered: a flat shot needs them made for its own view
+ const base=Object.fromEntries(Object.entries(o).filter(([k])=>!COLOURS().includes(k))),part={enhance:o["enhance-strength"]??100,look:o["look-strength"]??100},on=["enhance","look"].filter(k=>o[k]&&part[k]);
+ // one of the two at full strength is mixed here with what was before it; both together are made with their strengths
+ const strength=on.length===1?part[on[0]]:100,style=on.map(k=>STYLED[o[k]]).join(" and "),named=full=>Object.assign({},...on.map(k=>({[k]:o[k],...(part[k]<100&&!full?{[k+"-strength"]:part[k]}:{})})));
+ const all={...base,...Object.fromEntries(Object.entries(o).filter(([k,v])=>L.sliders.includes(k)&&v)),...named(false)};
+ // these and definition go by what is in the picture that is rendered: a flat shot needs them made for its own view
  const v=viewAt(T),flat=!v.whole&&(style||o.definition)?{size:P.size,view:v.panini?"panini":"perspective",key:Object.fromEntries(TURNS.map(n=>[n,round3(v[n])]))}:null;
  const geometry=Object.fromEntries(Object.entries(base).filter(([k])=>["stitch","accessory","flowstate","direction-lock","cooling-shell"].includes(k)));
- return{before:split===null?null:out({...geometry,denoise:false,defringe:false,fusion:false}),clean:out(base),more:style?out({...base,enhance:style},flat):null,exact:out(all,flat),flat,style,strength}}
+ return{before:split===null?null:out({...geometry,denoise:false,defringe:false,fusion:false}),clean:out(base),more:style?out({...base,...named(on.length===1)},flat):null,exact:out(all,flat),flat,style,strength}}
 function loaded(k,sig){return k==="before"?original.sig===sig:k==="clean"?clean.sig===sig:k==="more"?more.sig===sig||clean.sig===sig:[exact,more,clean].some(p=>p.sig===sig)}
 function wantStill(){
  const width=+$("pq").value,w=wants();
@@ -495,11 +497,11 @@ $("sphere").onchange=()=>{change(()=>shot().sphere=$("sphere").checked);buildSiz
 $("panini").onchange=()=>change(()=>{const s=shot(),m=mode($("panini").checked?"panini":"perspective");s.panini=$("panini").checked;for(const k of s.keys){k.distance=m.distance;k.fov=m.fov}});
 
 // ---- side panel: colour and corrections
-let colourSet={},colourRow={},strengthSet,defringeSet,defogSet;
+let colourSet={},colourRow={},strengthSet,lookSet,defringeSet,defogSet;
 function steadyOf(s){return!opt(s,"flowstate")?"unstabilised":opt(s,"direction-lock")?"lock":"flowstate"}
 const forAll=(keys,what)=>()=>{if(shots.length<2){say("There is only one.");return}change(()=>{for(const s of shots)for(const k of keys)setOpt(s,k,opt(shot(),k))});say(`All ${shots.length} now have these ${what}.`)};
 function buildLook(){
- const s=shot(),look=opt(s,"enhance");[...$("lookbtns").children].forEach(b=>b.className=b.dataset.look===look?"on":"");$("strength").hidden=!look;strengthSet(opt(s,"enhance-strength"));
+ const s=shot();for(const[box,k,row]of[["autobtns","enhance","strength"],["lookbtns","look","lookstrength"]]){for(const b of $(box).children)b.className=b.dataset.look===opt(s,k)?"on":"";$(row).hidden=!opt(s,k)}strengthSet(opt(s,"enhance-strength"));lookSet(opt(s,"look-strength"));
  for(const k of L.sliders)colourSet[k](opt(s,k));$("zero").disabled=!L.sliders.some(k=>opt(s,k))}
 function buildFix(){
  const s=shot(),d=opt(s,"defringe");$("stitch").value=opt(s,"stitch");$("accessory").value=opt(s,"accessory");$("steady").value=steadyOf(s);$("deflicker").value=opt(s,"deflicker");
@@ -515,12 +517,48 @@ $("zero").onclick=()=>change(()=>L.sliders.forEach(k=>setOpt(shot(),k,0)));
 const NAMES={"dive-case-air":"Dive case, in air","dive-case-water":"Dive case, in water","lens-guard-a":"Lens guard A","lens-guard-s":"Lens guard S","lens-guard-as":"Lens guard AS","nd-filter":"ND filter"};
 function buildAccessories(){$("accessory").replaceChildren(new Option("As the clip says: "+(C.noted?NAMES[C.noted]:"nothing noted"),"auto"),new Option("None","none"),...C.accessories.map(a=>new Option(NAMES[a],a)))}
 async function info(){
- const c=C,row=(a,b)=>[el("dt",{textContent:a}),el("dd",{textContent:b})],box=(...r)=>el("dl",{className:"inf"},...r.flat());
+ const c=C,row=(a,b)=>[el("dt",{textContent:a}),el("dd",{},b)],box=(...r)=>el("dl",{className:"inf"},...r.flat());
  const list=c.projects.map(p=>el("div",{className:"row"},el("span",{className:"fill",textContent:p.name}),el("button",{textContent:p.name===projectName&&!dirty?"open":"Open",disabled:p.name===projectName&&!dirty,onclick:()=>openProject(p.name)})));
- $("info").replaceChildren(el("h3",{textContent:c.photo?"Photo":"Clip"}),box(row("File",c.path),row("Size",megabytes(c.mb)),row("Recorded",`${c.date} ${c.time}, by the camera's clock`),row("Camera","Insta360 "+c.camera),row("Firmware",c.firmware||"unknown"),row("Lenses",`2 x ${c.lens[0]}x${c.lens[1]}`),row("On the lenses",c.noted?NAMES[c.noted]+", as the clip notes":"nothing noted"),
+ $("info").replaceChildren(el("h3",{textContent:c.photo?"Photo":"Clip"}),box(row("File",c.path),row("Size",megabytes(c.mb)),row("Recorded",el("span",{},`${c.date} ${c.time}, as the file says `,el("button",{id:"redate",textContent:"Correct it ...",onclick:()=>askDate(false)}),...(c.undo?[" ",el("button",{id:"undate",textContent:"Take back the last correction ...",onclick:()=>askDate(true)})]:[]))),row("Camera","Insta360 "+c.camera),row("Firmware",c.firmware||"unknown"),row("Lenses",`2 x ${c.lens[0]}x${c.lens[1]}`),row("On the lenses",c.noted?NAMES[c.noted]+", as the clip notes":"nothing noted"),
   ...(c.photo?[]:[row("Length",`${clock(c.length)}, ${c.frames} frames`),row("Rate",+c.fps.toFixed(2)+" frames a second"),row("Depth",c.bits+" bit"),row("Sound",c.sound?"yes":"none"),row("Small copy",c.small||"none from the camera; one is made here")])),
+  el("div",{className:"row"},el("button",{textContent:"Contact sheet",title:"The whole "+(c.photo?"photo":"clip")+" in one picture"+(c.photo?"":": time down, directions across"),onclick:()=>showSheet(c.id,c.name)})),
   el("h3",{textContent:"Projects of this "+(c.photo?"photo":"clip")}),...(list.length?list:[el("p",{className:"dim para",textContent:"None saved yet."})]),
   el("h3",{textContent:"Files of insv"}),box(row("Renders",L.out),row("Projects",L.out+"/projects"),row("Cache",`${megabytes(c.cache/1e6)} in ${c.cached}: card pictures and what the draft needs. It can be deleted at any time.`)))}
+// ---- shots proposed where something moves: always a new project
+let proposing=null;
+$("suggest").onclick=async()=>{
+ const c=C,me=proposing={since:performance.now()},note=t=>{$("suggestnote").textContent=t};video.pause();$("suggest").disabled=true;$("suggesting").hidden=$("suggeststop").hidden=false;
+ const tick=()=>{if(proposing!==me)return;note(`Looking for movement … ${clock((performance.now()-me.since)/1000)}`);setTimeout(tick,500)};tick();let j=null,said="";
+ try{j=await api("/api/suggest/"+c.id,{});if(j.stopped){j=null;said="Stopped."}}catch(e){said="No shots: "+e.message+"."}
+ proposing=null;$("suggeststop").hidden=true;
+ if(j){c.projects.unshift(j);if(C===c){await openProject(j.name);said=(projectName===j.name?`"${j.name}" is a new project`:`"${j.name}" is saved; open it under Info`)+` with ${j.shots} shot${j.shots===1?"":"s"} where something moves. That is all it looks for: watch each one before you render.`}else said=`"${j.name}" was made for another clip.`}
+ note(said);$("suggesting").hidden=!said;$("suggest").disabled=false};
+$("suggeststop").onclick=()=>api("/api/suggest/stop",{}).catch(e=>say(e.message));
+
+// ---- the recording date. What is written is what was shown: the server compares
+let dating=null;                                         // {undo, plan, busy}
+const dateWay=()=>dating.undo?{undo:true,small:true}:{set:$("dateto").value,small:dating.small&&$("datesmall").checked};
+function dateShown(plan,said=""){dating.plan=plan;$("dateplan").hidden=$("datewrite").hidden=!plan;$("dateshow").hidden=!!plan||dating.undo;$("datenote").textContent=said}
+async function askDate(undo){
+ dating={undo,plan:null,busy:false,small:null,clip:C};$("datetitle").textContent=undo?"Take back the last correction of the date":"Correct the recording date";$("datenow").textContent=`${C.name}: recorded ${C.date} ${C.time}, as the file says.`;
+ $("dateask").hidden=undo;$("dateto").value=`${C.date} ${C.time}`;$("datesmallrow").hidden=true;$("dateclose").textContent="Cancel";$("dateclose").disabled=false;dateShown(null);$("date").showModal();
+ if(undo)showDate();else{$("dateto").select();try{const me=dating,j=await api(`/api/date/${C.id}?set=${encodeURIComponent("+0s")}`);if(dating===me&&j.small){me.small=j.small;$("datesmallrow").hidden=false;$("datesmallrow").querySelector("span").textContent=`the camera's small copy ${j.small}, too`}}catch(e){$("datenote").textContent=e.message}}}
+async function showDate(){
+ const me=dating,o=dateWay(),q=o.undo?"undo=1&small=1":`set=${encodeURIComponent(o.set)}${o.small?"&small=1":""}`;$("datenote").textContent="";
+ try{
+  const j=await api(`/api/date/${me.clip.id}?${q}`);if(dating!==me)return;const todo=j.files.filter(f=>f.places);if(!todo.length){dateShown(null,"That is the date it has already.");return}
+  $("datefiles").replaceChildren(...j.files.map(f=>el("div",{className:"datefile"},el("b",{textContent:f.name}),el("div",{textContent:`${f.old}  →  ${f.new}`}),el("small",{className:"dim",textContent:`${f.bytes} bytes in ${f.places} places`}))));
+  dateShown({...o,confirm:j.confirm});$("datewrite").textContent=`Write into ${todo.length===1?"this file":`these ${todo.length} files`}`;$("datewrite").disabled=false
+ }catch(e){if(dating===me)dateShown(null,e.message)}}
+$("dateshow").onclick=showDate;$("dateto").onkeydown=e=>{e.stopPropagation();if(e.key==="Enter"&&!dating.busy)showDate()};
+$("dateto").oninput=$("datesmall").onchange=()=>dateShown(null);
+$("datewrite").onclick=async()=>{
+ const me=dating;if(!me||!me.plan||me.busy)return;me.busy=true;$("datewrite").disabled=$("dateclose").disabled=$("dateto").disabled=$("datesmall").disabled=true;$("datenote").textContent="Writing, and comparing all other bytes before and after. A long clip takes a while …";
+ try{
+  const j=await api("/api/date/"+me.clip.id,me.plan);Object.assign(me.clip,{date:j.date,time:j.time,undo:j.undo});dateShown(null,`Written into ${j.written.join(" and ")}; all other bytes are as before. The date is ${j.date} ${j.time} now.`);$("dateshow").hidden=true;$("dateask").hidden=true;$("datenow").textContent="";
+ }catch(e){dateShown(null,e.message)}
+ me.busy=false;$("dateclose").disabled=$("dateto").disabled=$("datesmall").disabled=false;$("dateclose").textContent="Close";if(C===me.clip)info()};
+$("dateclose").onclick=()=>$("date").close();$("date").oncancel=e=>{if(dating&&dating.busy)e.preventDefault()};$("date").onclose=()=>dating=null;
 async function openProject(name){
  if(dirty&&!confirm("Open "+name+" and drop the unsaved changes?"))return;
  try{const d=fromProject(await api(`/api/project/${C.id}/${encodeURIComponent(name)}`));({shots,P}=d);projectName=name;sel=0;selK=-1;undoStack=[];redoStack=[];setDirty(false);named();seek(shots[0].start);refresh();fitCanvas();info();Objects.load()}catch(e){say(e.message,6000)}}
@@ -567,7 +605,7 @@ function jobRow(j){
   e.append(el("div",{className:"row"},el("div",{className:"pbar"},bar,el("span",{textContent:j.done>=j.count?"finishing the file":j.done?`${Math.floor(100*u)}%, frame ${j.done} of ${j.count}${left}`:"starting"})),cancel()))}
  else if(j.state==="waiting")e.append(el("div",{className:"row"},el("span",{className:"dim fill",textContent:"waiting"}),cancel()));
  else if(j.state==="done"){
-  const links=j.files.map((f,k)=>/\.(mp4|png|jpg)$/.test(f)?el("a",{textContent:"open "+f,href:`/api/file/${j.id}/${k}`,target:"_blank"}):el("span",{textContent:"folder "+f+" "}));
+  const links=j.files.flatMap((f,k)=>[/\.(mp4|png|jpg)$/.test(f)?el("a",{textContent:"open "+f,href:`/api/file/${j.id}/${k}`,target:"_blank"}):el("span",{textContent:"folder "+f+" "}),...(j.sphere&&f.endsWith(".mp4")?[el("a",{textContent:"play as a sphere",title:"Drag to look around, wheel to zoom out to a small world",href:`/sphere/${j.id}/${k}/`,target:"_blank"})]:[])]);
   e.append(el("p",{title:j.name},...links,el("span",{className:"dim",title:"In "+j.folder,textContent:`done in ${clock(j.seconds)}`})));for(const n of j.notes)if(!n.includes("--accessory none"))e.append(el("p",{className:"dim",textContent:n}))}
  else{const[first,...rest]=j.error.split("\n"),p=j.state==="cancelled"?el("p",{textContent:"cancelled"}):rest.length?el("details",{},el("summary",{textContent:"failed: "+first,style:"color:inherit"}),el("p",{textContent:rest.join("\n")})):el("p",{textContent:"failed: "+first});p.style.color=j.state==="failed"?"var(--bad)":"var(--dim)";e.append(p)}
  return e}
@@ -582,13 +620,14 @@ function buildEditor(){
  for(const n of TURNS)angleSet[n]=slider($("angles"),names[n][0],LIMITS[n],v=>setAngles({[n]:v}),names[n][1]);
  buildOneKey(names);
  $("flatbtns").append(...FLATS.map(([t,n])=>el("button",{textContent:t,title:n==="tunnel"?"In project files: view small-world, pitch 90":"In project files: view "+n,onclick:()=>{change(()=>{const s=shot(),m=flatOf(n);if(s.panini||s.sphere){s.panini=s.sphere=false}const v=viewAt(T),pitch=m.pitch||(Math.abs(v.pitch)>60?0:v.pitch);setAngles({pitch,fov:m.fov,distance:m.distance})});fitCanvas()}})));
- for(const[t,k]of[["Off",""],["Natural","natural"],["Vivid","vivid"]]){const b=el("button",{textContent:t,onclick:()=>change(()=>setOpt(shot(),"enhance",k))});b.dataset.look=k;$("lookbtns").append(b)}
- strengthSet=slider($("strength"),"Strength",[0,100,1],v=>setOpt(shot(),"enhance-strength",v),"Of the look",()=>setOpt(shot(),"enhance-strength",100));
+ for(const[box,name,l]of[["autobtns","enhance",[["Off",""],["Natural","natural"],["Vivid","vivid"]]],["lookbtns","look",[["None",""],["HDR","hdr"],["Black and white","bw"]]]])for(const[t,k]of l){const b=el("button",{textContent:t,onclick:()=>change(()=>setOpt(shot(),name,k))});b.dataset.look=k;$(box).append(b)}
+ lookSet=slider($("lookstrength"),"Strength",[0,100,1],v=>setOpt(shot(),"look-strength",v),"Of the look",()=>setOpt(shot(),"look-strength",100));
+ strengthSet=slider($("strength"),"Strength",[0,100,1],v=>setOpt(shot(),"enhance-strength",v),"Of enhance",()=>setOpt(shot(),"enhance-strength",100));
  const shown=k=>({blackpoint:"Black point"})[k]||k[0].toUpperCase()+k.slice(1);
  for(const k of L.sliders)colourSet[k]=slider($("sliders"),shown(k),[k==="definition"?0:-100,100,1],v=>setOpt(shot(),k,v),k==="definition"?"Local contrast":"",()=>setOpt(shot(),k,0)),colourRow[k]=$("sliders").lastChild;
  defringeSet=slider($("defringes"),"Strength",[1,100,1],v=>setOpt(shot(),"defringe",v),"50 is the usual one",()=>setOpt(shot(),"defringe",50));
  defogSet=slider($("defogs"),"Lens fog",[0,100,1],v=>setOpt(shot(),"defog",v),"Takes off the grey veil of a fogged or smeared lens: a milky patch that stays put while the camera moves. Try 100 and compare, take less if shaded ground gets too dark. Not a default: a clear lens can be taken for a fogged one. In project files: defog",()=>setOpt(shot(),"defog",0));
- $("lookall").onclick=forAll([...L.sliders,"enhance","enhance-strength","sdk-colorplus"],"colours");$("fixall").onclick=forAll(["stitch","accessory","fusion","flowstate","direction-lock","denoise","defringe","defog","deflicker","sdk-deflicker","sdk-defringe","cooling-shell"],"corrections");
+ $("lookall").onclick=forAll([...L.sliders,"enhance","enhance-strength","look","look-strength","sdk-colorplus"],"colours");$("fixall").onclick=forAll(["stitch","accessory","fusion","flowstate","direction-lock","denoise","defringe","defog","deflicker","sdk-deflicker","sdk-defringe","cooling-shell"],"corrections");
  $("preset").append(...L.presets.map(p=>new Option("speed: "+p,p)));for(const o of document.querySelectorAll(".nosdk"))o.hidden=L.sdk;
  $("stitch").querySelector("[value=sdk-ai]").disabled=!L.sdk;$("stitch").querySelector("[value=parallax]").disabled=!L.parallax;
  const q=store.get("pq");if(q&&[...$("pq").options].some(o=>o.value===q))$("pq").value=q;$("pq").onchange=()=>{store.set("pq",$("pq").value);failed={sig:""}};
@@ -596,6 +635,7 @@ function buildEditor(){
 $("play").onclick=play;$("back").onclick=()=>{video.pause();seek(T-1/C.fps)};$("fwd").onclick=()=>{video.pause();seek(T+1/C.fps)};$("pk").onclick=()=>stepKey(-1);$("nk").onclick=()=>stepKey(1);$("addk").onclick=addKey;
 $("loud").onchange=()=>video.muted=!$("loud").checked;
 addEventListener("keydown",e=>{
+ if(document.querySelector("dialog[open]"))return;
  if(!C||$("app").hidden)return;const t=e.target,typing=t.tagName==="SELECT"||t.tagName==="INPUT"&&!["range","checkbox"].includes(t.type),k=e.key.toLowerCase();
  if(e.ctrlKey||e.metaKey){if(k==="s"){e.preventDefault();$("save").click()}else if(k==="z"&&!typing){e.preventDefault();e.shiftKey?doRedo():doUndo()}return}
  if(typing||e.altKey)return;

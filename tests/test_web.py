@@ -13,13 +13,14 @@ import browser
 import synthetic
 from insv import draft, project, render, sdknet, view, web
 from insv.photo import Photo
+from test_redate import dated           # noqa: F401, the fixture
 
 X = {"X-Insv": "1"}
 PLAN = {"shots": [{"start": 1, "end": 2, "keys": [{"time": 1, "yaw": 5}]}]}
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("INSV_SDK", raising=False)
     (tmp_path / "a.insv").write_bytes(b"x")
     clip = render.Clip(tmp_path / "a.insv", {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100, 0, 0, 0)
@@ -262,6 +263,55 @@ def test_objects_beside_a_project(site):
     assert json.loads(site("GET", "/api/clips")[1])["clips"][0]["projects"] == [] and site("POST", "/api/project/0", {"name": "a.objects", "project": PLAN}, **X)[0] == 400
     file.write_text(json.dumps({**objects_of("a.insv"), "version": 2})); assert get()[0] == 400
     file.write_text(json.dumps(objects_of("other.insv"))); assert json.loads(get()[1]) == {"objects": []}
+
+@pytest.fixture
+def real(film, monkeypatch, tmp_path):
+    """The server on the made-up clip, everything real but that nothing is written outside tmp_path"""
+    for k in ("CACHE", "CONFIG", "STATE"): monkeypatch.setenv(f"XDG_{k}_HOME", str(tmp_path / k.lower()))
+    monkeypatch.setenv("INSV_DECODE", "cpu"); apps = []
+    def start(path=film):
+        app = web.App(path, tmp_path / "out"); apps.append(app); return app
+    yield start
+    for a in apps: a.close()
+
+def test_sheet_and_suggestions(real, monkeypatch, tmp_path):
+    """Both are the command line's own; a project that is there is never written over"""
+    app = real(); f = app.sheet(0); assert web.cv2.imread(str(f)).shape[1] > 1500; at = f.stat().st_mtime_ns; assert app.sheet(0) == f and f.stat().st_mtime_ns == at
+    made = []
+    def help(args, module):
+        made.append(Path(args[3])); assert args[0] == "suggest" and not made[-1].exists(); made[-1].write_text(json.dumps({"insv": 1, "clip": args[1], "shots": [{}, {}]})); return web.subprocess.Popen(["true"], stderr=web.subprocess.PIPE, text=True)
+    monkeypatch.setattr(app, "_help", help); assert app.propose(0) == {"name": "a movement", "shots": 2} and app.propose(0)["name"] == "a movement 2" and len(set(made)) == 2 and len(app.projects(0)) == 2
+
+def test_suggestions_when_nothing_moves(real):
+    app = real()
+    with pytest.raises(ValueError, match="no direction stands out"): app.propose(0)
+    assert not app.projects(0) and not app.proposing.locked()
+
+def test_date_is_written_only_as_shown(dated, real, tmp_path):
+    """On a copy of a made-up clip"""
+    clip = Path(shutil.copy2(dated, tmp_path / dated.name)); small = tmp_path / "LRV_20181006_223138_01_001.lrv"; shutil.copy2(dated, small); before = clip.read_bytes(); app = real(clip); same = lambda: clip.read_bytes() == before == small.read_bytes()
+    shown = app.date(0, {"set": "2026", "small": True}); assert [f["new"] for f in shown["files"]] == ["2026-10-06 22:31:38"] * 2 and shown["small"] == small.name and same()
+    for o in ({"set": "2026", "small": True}, {"set": "2026", "small": True, "confirm": "x"}, {"set": "2025", "small": True, "confirm": shown["confirm"]}, {"set": "2026", "confirm": shown["confirm"]}, {"set": "2026", "undo": True, "confirm": shown["confirm"]}, {"confirm": shown["confirm"]}):
+        with pytest.raises(ValueError): app.redate(0, o)
+        assert same()
+    yes = {"set": "2026", "small": True, "confirm": shown["confirm"]}
+    for state in ("waiting", "running"):
+        app.jobs[1] = {"state": state, "source": clip.resolve(), "process": None}
+        with pytest.raises(ValueError, match="a render uses this file"): app.redate(0, yes)
+        assert same()
+    app.jobs.clear(); app.dating = clip.resolve()
+    with pytest.raises(ValueError, match="being written"): app.add({"clip": 0, "project": {"shots": [{"start": 0, "end": .3}]}})
+    app.dating = None; r = app.redate(0, yes); assert (r["date"], r["time"], r["undo"], len(r["written"])) == ("2026-10-06", "22:31:38", True, 2) and app.cards[0]["date"] == "2026-10-06" and app.about(0)["date"] == "2026-10-06" and app.dating is None and not app.writing.locked()
+    with pytest.raises(ValueError, match="not the change that was shown"): app.redate(0, yes)                             # the same once more is another change
+    back = app.date(0, {"undo": True, "small": True}); assert len(back["files"]) == 2; r = app.redate(0, {"undo": True, "small": True, "confirm": back["confirm"]}); assert same() and not r["undo"]
+
+def test_sphere_page(site):
+    f = site.out / "b.mp4"; f.parent.mkdir(exist_ok=True)
+    def render_(view):
+        site("POST", "/api/jobs", {"clip": 0, "name": "b", "make": "film", "project": {"shots": [{"name": "x", "start": 0, "end": 1, "view": view}]}}, **X); return wait(site, "done")
+    j = render_(None); assert j["sphere"]; code, page = site("GET", f"/sphere/{j['id']}/0/"); name = j["files"][0]; assert code == 200 and f'NAME="{name}"'.encode() in page
+    assert site("GET", f"/sphere/{j['id']}/0/{name}")[1] == b"0123456789" and site("GET", f"/sphere/{j['id']}/0/other.mp4")[0] == 404
+    j = render_("perspective"); assert not j["sphere"] and site("GET", f"/sphere/{j['id']}/0/")[0] == 404
 
 class Networks:
     """Stands in for finding.py: what it was asked, and answers"""

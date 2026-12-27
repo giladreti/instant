@@ -75,6 +75,10 @@ Only this computer can reach the page, and it loads nothing from the internet.
   stitch as a render, with your settings. The corner of the picture says which one you see. Renders never use the draft.
 - **Colours show at once** while you move a slider; the exact picture follows when you let go. "Before | after" (key B) puts a line across the picture: the original on the left, colours and corrections on the right.
 - **Lens fog** (Corrections) takes off the veil of a fogged lens. The page first measures the lenses, some seconds for every ten seconds of a clip, and keeps the result. The draft does not show it, full quality does.
+- **Looks** (Color & effects): HDR, and black and white, with a strength, after enhance and before the colours ([looks](docs/own/looks.md)). They need full quality; the draft plays without them, and says so.
+- **Contact sheet:** the button ▦ on a card, or in Info, shows the whole clip in one picture.
+- **Suggest shots: movement** (Timeline) writes a new project with shots where something moves, and opens it. It finds movement, not what is interesting. A project that is there is never written over.
+- **Play as a sphere:** the link beside a finished render of the whole sphere. Drag to look around, wheel to zoom out to a small world.
 - Click a keyframe on the timeline and the panel shows that one alone; click beside it and the shot is back.
 - **Objects** ([tracking](docs/tracking.md)): "Suggest in this frame" and "Find everyone in this shot" look for people, animals, vehicles and boats; "Mark one myself" takes clicks (with Alt for what does not belong to it) or a box.
   Then *aim* points the camera at an object, *follow* keeps it in the picture from the playhead on, and *track shot* does so for the whole shot, as keyframes that can be changed and undone. Objects are kept in `NAME.objects.json` beside the project.
@@ -83,7 +87,8 @@ Only this computer can reach the page, and it loads nothing from the internet.
   "Whole sphere" under View. Help lists the keys.
 - The page says left / right and up / down where project files and the command line say `yaw` and `pitch`; the tooltips name both.
 - **Save** writes a [project file](docs/projects.md) to `projects` in the `--out` folder, the same as `insv render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.
-- Card pictures and small copies are kept in `~/.cache/insv`, small copies up to 1 GB; delete it whenever you like. Your clips are only read.
+- Card pictures and small copies are kept in `~/.cache/insv`, small copies up to 1 GB; delete it whenever you like. Your clips are only read, with one exception, which asks first:
+- **Recording date** (Info) corrects the date inside a camera file after a wrong clock. It shows the change, writes only exactly that when you confirm it, one clip at a time, and can take it back ([how](docs/date.md)).
 
 ### Small tools
 

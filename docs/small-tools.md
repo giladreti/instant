@@ -23,7 +23,7 @@ uv run insv check plan.json
 ```
 
 Writes a [project file](projects.md) with shots that look where something moves. **It finds movement, not what is interesting.** A flag in the wind counts; a view, or a person who stands still, does not. Look at every shot before you
-render it. To open it on the web page, write it into `projects` in the `--out` folder: `-o exports/projects/plan.json`.
+render it. On the web page, "Suggest shots: movement" does the same, into a new project.
 
 How it decides, five pictures a second of the small copy (one is made if there is none, and kept in `~/.cache/insv`):
 
