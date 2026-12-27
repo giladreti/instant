@@ -75,6 +75,8 @@ Only this computer can reach the page, and it loads nothing from the internet.
   stitch as a render, with your settings. The corner of the picture says which one you see. Renders never use the draft.
 - **Colours show at once** while you move a slider; the exact picture follows when you let go. "Before | after" (key B) puts a line across the picture: the original on the left, colours and corrections on the right.
 - Click a keyframe on the timeline and the panel shows that one alone; click beside it and the shot is back.
+- **Objects** that were found in a clip ([tracking](docs/tracking.md), `NAME.objects.json` beside the project) have an outline or a box and their name in the picture, playing or paused. A click selects one. The lines are
+  only on the page, never in a render. Finding objects from the page is still to come.
 - Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
   "Whole sphere" under View. Help lists the keys.
 - The page says left / right and up / down where project files and the command line say `yaw` and `pitch`; the tooltips name both.

@@ -209,6 +209,8 @@ def _options(faults, where, q, given, allow):
             if k in FILM and not allow:
                 raise ValueError("holds for the whole project: put it into the options beside clip")
             words = _words(q, k, v)
+            if k == "bitrate" and not re.fullmatch(r"[1-9]\d*(\.\d+)?[kKmM]?", str(v)):
+                raise ValueError(f"must be bits a second, such as 60M, not {json.dumps(v)}")
             a = q.parse_args(["clip", "out", *words])
             adjust.check({s: getattr(a, s) for s in adjust.SLIDERS})
             if getattr(a, "sound", None) == "copy":

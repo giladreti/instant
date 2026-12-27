@@ -91,4 +91,6 @@ kbd{background:#2a2e36;border:1px solid var(--line);border-radius:3px;padding:0 
 #which{white-space:pre-line;text-align:right}
 #asktext{white-space:pre-line}
 #days details{margin-top:24px}
+#marks{position:absolute;pointer-events:none}#gl.over{cursor:pointer}#markstyle{gap:0;margin:0}#markstyle button{border-radius:0;margin-left:-1px}#markstyle button:first-child{border-radius:5px 0 0 5px}#markstyle button:last-child{border-radius:0 5px 5px 0}
+.thing{display:flex;gap:4px;margin:3px 0}.thing button{text-align:left}.thing small{display:block;color:var(--dim)}.thing.sel .fill{border-color:var(--acc);background:#22324a}
 .open{display:flex;flex-direction:column;justify-content:flex-start}.open>*{width:100%}

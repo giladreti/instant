@@ -81,7 +81,7 @@ $("undo").onclick=doUndo;$("redo").onclick=doRedo;
 let geometry="",haveSmall=false,seen=-1,opening=0;
 async function openClip(id){
  const me=++opening,mine=()=>me===opening&&location.hash==="#"+id;
- shots=[];haveSmall=tableReady=false;turns=null;seen=-1;clean=more=exact=original=NONE;geometry="";selK=-1;mark=[null,null];rec=null;undoStack=[];redoStack=[];setFree(false);
+ shots=[];haveSmall=tableReady=false;turns=null;seen=-1;clean=more=exact=original=NONE;geometry="";selK=-1;mark=[null,null];rec=null;undoStack=[];redoStack=[];setFree(false);Objects.clear();
  if(gl)blank();$("hud").textContent="";note("Reading the clip …");say("");document.body.classList.toggle("is-photo",!!(L.clips[id]||{}).photo);$("right").style.visibility=$("bar").style.visibility="hidden";
  let i;try{i=await api("/api/clip/"+id)}catch(e){if(mine()){note("");say(e.message,1e8)}return}
  if(!mine())return;
@@ -100,7 +100,7 @@ async function openClip(id){
  setDirty(left?left.dirty:!!kept);named();
  $("right").style.visibility=$("bar").style.visibility="";
  cardStrip=null;tiles.clear();tileQueue=[];if(!C.photo){const i=new Image();i.onload=()=>{if(mine())cardStrip=i};i.src="/api/strip/"+id}
- buildAccessories();info();fitCanvas();refresh();loadSmall(id,mine);pollJobs()}
+ buildAccessories();info();fitCanvas();refresh();loadSmall(id,mine);pollJobs();Objects.load()}
 async function loadSmall(id,mine){
  if(C.photo){
   try{const b=await createImageBitmap(await(await ok(fetch("/api/small/"+id))).blob());if(mine()&&gl){put(texSmall,b);haveSmall=true;seen=0;nextThumb()}}catch(e){if(mine())say(e.message)}return}
@@ -237,6 +237,7 @@ function draw(){
  else note((haveSmall?"draft":copying!==null?`making a small copy for playing, ${copying}%`:"reading")+(haveSmall&&coloured?", quick colours"+(less&&playing()?`, without ${lacks}`:less):"")+(still?`; full quality is coming …${secs}`:""),"draft");
  if(split!==null&&!b4)$("which").textContent+=still?"\nbefore | after: colours only so far, corrections follow":"\nbefore | after: colours only";
  const inside=C.photo||f>=frameOf(sh.start)&&f<Math.round(sh.end*C.fps);
+ Objects.draw(t,v,ratio(),f);
  $("hud").textContent=(C.photo?"":`t ${t.toFixed(2)} s   frame ${f}   ${inside?`shot ${(t-sh.start).toFixed(2)} s in`+(cutAt(sh,f)?" (cut out)":""):"outside the shot"}\n`)+(sh.sphere?"whole sphere":`left/right ${wrap(v.yaw).toFixed(1)}   up/down ${v.pitch.toFixed(1)}   field ${v.fov.toFixed(1)}`+(v.distance>.005?`   distance ${v.distance.toFixed(2)}`:"")+(Math.abs(v.roll)>.05?`   roll ${v.roll.toFixed(1)}`:""));
  const text=playing()?"Pause":"Play";if($("play").textContent!==text)$("play").textContent=text;
  cv.classList.toggle("still",sh.sphere);angleValues(v);flatNote();if(!C.photo)drawTimeline(nextPlace??T)}
@@ -254,20 +255,23 @@ function removeKey(i){if(C.photo)return;if(shot().keys.length<2){say("A shot nee
 function stepKey(d){const f=frameOf(T),ks=shot().keys,k=d>0?ks.find(k=>frameOf(k.time)>f):[...ks].reverse().find(k=>frameOf(k.time)<f);if(k){video.pause();selK=ks.indexOf(k);seek(k.time);refreshKeys()}}
 
 // ---- aiming with the mouse
-let drag=null,wheelAt=0;
-cv.onpointerdown=e=>{
- if(!C||!shot()||shot().sphere||e.button)return;cv.setPointerCapture(e.pointerId);cv.classList.add("drag");drag={x:e.clientX,y:e.clientY};
+let drag=null,press=null,wheelAt=0;                       // press: on an object, which is a click until the mouse moves
+cv.onpointerdown=e=>{if(!C||!shot()||e.button)return;const id=Objects.hit(e);if(id){press={id,e};cv.setPointerCapture(e.pointerId)}else grab(e)};
+function grab(e){
+ if(shot().sphere)return;cv.setPointerCapture(e.pointerId);cv.classList.add("drag");drag={x:e.clientX,y:e.clientY};
  if(free)return;
  if(playing()){if(startRec()){rec.held=true;drag.rec=true}else drag=null;return}
- drag.before=snapshot();drag.k=null};
+ drag.before=snapshot();drag.k=null}
 cv.onpointermove=e=>{
+ if(press){if(Math.hypot(e.clientX-press.e.clientX,e.clientY-press.e.clientY)<5)return;const p=press;press=null;grab(p.e)}
+ else if(!e.buttons)cv.classList.toggle("over",!!C&&!!shot()&&!!Objects.hit(e));
  if(!drag||!C)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!dx&&!dy)return;drag.x=e.clientX;drag.y=e.clientY;
  const v=viewAt(T),s=perPixel(v,ratio(),cv.clientHeight),r=v.roll*RAD,x=(dx*Math.cos(r)-dy*Math.sin(r))*s,y=(dy*Math.cos(r)+dx*Math.sin(r))*s,turn=k=>{k.yaw-=x;k.pitch=clamp(k.pitch+y,-90,90)};
  if(free){looking.yaw=(looking.yaw||0)-x;looking.pitch=clamp(v.pitch+y,-90,90)-pathAt(shot().keys,T).pitch;return}
  if(drag.rec){if(rec){turn(rec.v);rec.moved=true}return}
  if(drag.k===null){drag.k=keyAt(T,true);if(drag.k<0){drag=null;cv.classList.remove("drag");return}selK=drag.k;refreshKeys()}
  turn(shot().keys[drag.k]);keyRow(drag.k)};
-cv.onpointerup=cv.onpointercancel=()=>{const d=drag;drag=null;cv.classList.remove("drag");if(!d)return;if(d.rec){if(rec)rec.held=false}else if(d.before&&d.k!==null){undoTo(d.before);refreshKeys()}};
+cv.onpointerup=cv.onpointercancel=()=>{if(press){Objects.pick(press.id);press=null;return}const d=drag;drag=null;cv.classList.remove("drag");if(!d)return;if(d.rec){if(rec)rec.held=false}else if(d.before&&d.k!==null){undoTo(d.before);refreshKeys()}};
 cv.addEventListener("wheel",e=>{
  e.preventDefault();if(!C||!shot()||shot().sphere)return;const f=Math.exp(clamp(e.deltaY,-100,100)*.0004);
  if(free){const v=viewAt(T);looking.fov=(looking.fov||0)+clamp(v.fov*f,10,170)-v.fov;return}
@@ -503,7 +507,7 @@ async function info(){
   el("h3",{textContent:"Files of insv"}),box(row("Renders",L.out),row("Projects",L.out+"/projects"),row("Cache",`${megabytes(c.cache/1e6)} in ${c.cached}: card pictures and what the draft needs. It can be deleted at any time.`)))}
 async function openProject(name){
  if(dirty&&!confirm("Open "+name+" and drop the unsaved changes?"))return;
- try{const d=fromProject(await api(`/api/project/${C.id}/${encodeURIComponent(name)}`));({shots,P}=d);projectName=name;sel=0;selK=-1;undoStack=[];redoStack=[];setDirty(false);named();seek(shots[0].start);refresh();fitCanvas();info()}catch(e){say(e.message,6000)}}
+ try{const d=fromProject(await api(`/api/project/${C.id}/${encodeURIComponent(name)}`));({shots,P}=d);projectName=name;sel=0;selK=-1;undoStack=[];redoStack=[];setDirty(false);named();seek(shots[0].start);refresh();fitCanvas();info();Objects.load()}catch(e){say(e.message,6000)}}
 
 // ---- output size and render
 const SHAPES=[["Landscape 16:9",16,9,[2160,1440,1080,720]],["Portrait 9:16",9,16,[2160,1080]],["Square",1,1,[2160,1080]],["Landscape 4:3",4,3,[2160,1080]],["Portrait 4:5",4,5,[2160,1080]]];
@@ -549,14 +553,14 @@ function jobRow(j){
  else if(j.state==="done"){
   const links=j.files.map((f,k)=>/\.(mp4|png|jpg)$/.test(f)?el("a",{textContent:"open "+f,href:`/api/file/${j.id}/${k}`,target:"_blank"}):el("span",{textContent:"folder "+f+" "}));
   e.append(el("p",{title:j.name},...links,el("span",{className:"dim",title:"In "+j.folder,textContent:`done in ${clock(j.seconds)}`})));for(const n of j.notes)if(!n.includes("--accessory none"))e.append(el("p",{className:"dim",textContent:n}))}
- else{const p=el("p",{textContent:j.state==="cancelled"?"cancelled":"failed: "+j.error});p.style.color=j.state==="failed"?"var(--bad)":"var(--dim)";e.append(p)}
+ else{const[first,...rest]=j.error.split("\n"),p=j.state==="cancelled"?el("p",{textContent:"cancelled"}):rest.length?el("details",{},el("summary",{textContent:"failed: "+first,style:"color:inherit"}),el("p",{textContent:rest.join("\n")})):el("p",{textContent:"failed: "+first});p.style.color=j.state==="failed"?"var(--bad)":"var(--dim)";e.append(p)}
  return e}
 
 // ---- everything on the page that follows the project
 function refresh(){if(!C||!shots.length)return;buildShots();shotForm();if(!C.photo)buildCuts();refreshKeys();buildFlat();buildLook();buildFix();buildSizes();buildFilm();$("zshot").className=zoomShot?"on":"";$("zclip").className=zoomShot?"":"on";geometryFor(shot())}
 function showTab(n){for(const t of document.querySelectorAll(".tab"))t.classList.toggle("on",t.id==="tab-"+n);for(const b of document.querySelectorAll("[data-tab]"))b.classList.toggle("on",b.dataset.tab===n);$("rmid").scrollTop=0;store.set("tab",n)}
 function buildEditor(){
- for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>showTab(b.dataset.tab);showTab(document.getElementById("tab-"+store.get("tab"))?store.get("tab"):"timeline");
+ for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>{showTab(b.dataset.tab);if(C&&b.dataset.tab==="objects")Objects.load()};showTab(document.getElementById("tab-"+store.get("tab"))?store.get("tab"):"timeline");
  $("sease").append(...Object.entries(MOVES).map(([k,t])=>new Option(t,k)),new Option("mixed: set per keyframe below",""));$("sease").lastChild.disabled=true;
  const names={yaw:["Left / right","Degrees, more is to the right. In project files and on the command line: yaw"],pitch:["Up / down","Degrees, more is up. In project files and on the command line: pitch"],roll:["Roll","The camera turned to the left, in degrees (roll)"],fov:["Field of view","Degrees from top to bottom. In project files and on the command line: fov"],distance:["Distance","How far the camera stands behind the centre: more squeezes more of the world in (distance)"]};
  for(const n of TURNS)angleSet[n]=slider($("angles"),names[n][0],LIMITS[n],v=>setAngles({[n]:v}),names[n][1]);

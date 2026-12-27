@@ -29,13 +29,14 @@ import numpy as np
 from . import accessory, adjust, color, draft, parallax, photodenoise, project, render, sdknet, view
 
 PAGE = Path(__file__).with_name("page")
-FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("editor.js", "text/javascript"))}}
+FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
 LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
 COLOURS = *adjust.SLIDERS, "enhance", "enhance-strength"          # what comes after everything else, but for a photo's denoiser
 STEADY = "flowstate", "lock", "unstabilised"
 FILM = *project.FILM, "sound", "deflicker"           # options without a meaning for one picture; our deflicker first has to read seconds of the clip
+OBJECTS = ".objects.json"                         # what was found in a clip, beside its project
 KEPT = 600e6                                     # bytes of preview pictures on disk
 
 
@@ -242,6 +243,8 @@ class App:
         """[(file, what is in it), ...], the newest first; n: of that clip"""
         out = []
         for f in (self.out / "projects").glob("*.json"):
+            if f.name.endswith(OBJECTS):
+                continue
             try:
                 out.append((f.stat().st_mtime, f, json.loads(f.read_text())))
             except (OSError, ValueError):
@@ -259,6 +262,19 @@ class App:
 
     def project(self, n, name):
         return next(d for f, d in self.projects(n) if f.stem == name)
+
+    def objects(self, n, name):
+        """What was found in the clip, as docs/tracking.md has it: beside this project, else beside the newest other one of the clip"""
+        self.title(name)
+        files = sorted((self.out / "projects").glob("*" + OBJECTS), key=lambda f: (f.name != name + OBJECTS, -f.stat().st_mtime))
+        for f in files:
+            d = json.loads(f.read_text())
+            if not isinstance(d, dict) or Path(str(d.get("clip"))).name != self.clips[n].name:
+                continue
+            if d.get("version") != 1 or not isinstance(d.get("objects"), list):
+                raise ValueError(f"{f.name} is from another version of insv")
+            return {"file": f.name, "looked": d.get("looked"), "objects": d["objects"]}
+        return {"objects": []}
 
     def save(self, n, name, data):
         """Writes the project file; a name that belongs to another clip is refused"""
@@ -422,7 +438,7 @@ class App:
 
     @staticmethod
     def title(name):
-        if not isinstance(name, str) or not name.strip() or name.startswith(".") or len(name) > 120 or set(name) & set('/\\\0\n'):
+        if not isinstance(name, str) or not name.strip() or name.startswith(".") or name.endswith(".objects") or len(name) > 120 or set(name) & set('/\\\0\n'):
             raise ValueError("a project's name must be able to name a file")
         return name
 
@@ -617,6 +633,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.turns(self.index(parts[2]), _choice(q, "steady", tuple(STEADY), "flowstate")), "application/octet-stream")
         if len(parts) == 4 and parts[:2] == ["api", "project"]:
             return self.reply(app.project(self.index(parts[2]), urllib.parse.unquote(parts[3])))
+        if len(parts) == 4 and parts[:2] == ["api", "objects"]:
+            return self.reply(app.objects(self.index(parts[2]), urllib.parse.unquote(parts[3])))
         if len(parts) == 3 and parts[:2] == ["api", "frame"]:
             f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice({"width": int(q.get("width", 1920))}, "width", SIZES, 1920), json.loads(q.get("options", "{}")), _flat(json.loads(q.get("flat", "null"))))
             return self.reply(f.read_bytes(), f"image/{f.suffix[1:]}")

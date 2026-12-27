@@ -234,6 +234,58 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
         s.shutdown(); s.server_close(); app.close()
 
 
+def ring(lon, lat, n=16):
+    """The outline of a mark, as docs/tracking.md has one"""
+    v = np.radians(synthetic.RADIUS); return [[round(float(np.degrees(np.radians(lon) + np.arctan2(np.sin(u) * np.sin(v), np.cos(v) * np.cos(np.radians(lat)) - np.sin(v) * np.sin(np.radians(lat)) * np.cos(u)))), 3),
+        round(float(np.degrees(np.arcsin(np.sin(np.radians(lat)) * np.cos(v) + np.cos(np.radians(lat)) * np.sin(v) * np.cos(u)))), 3)] for u in np.arange(n) * 2 * np.pi / n]
+
+def sight(time, lon, lat): return {"time": time, "yaw": lon, "pitch": lat, "width": 8., "height": 8., "outline": ring(lon, lat)}
+
+def thing(name, *sights, seen=((0, 1),)): return {"id": name, "name": name, "kind": "shape", "by": "found", "score": .9, "seen": [list(x) for x in seen], "sights": list(sights)}
+
+def objects_of(clip, *things): return {"version": 1, "clip": clip, "looked": {"flowstate": True, "lock": False, "accessory": None, "plain": False}, "objects": list(things)}
+
+def test_objects_beside_a_project(site):
+    get = lambda name="b": site("GET", "/api/objects/0/" + name); folder = site.out / "projects"; folder.mkdir(parents=True); assert json.loads(get()[1]) == {"objects": []}
+    file = folder / "a.objects.json"; file.write_text(json.dumps(objects_of("a.insv", thing("x", sight(0, 1, 2))))); assert json.loads(get()[1])["file"] == "a.objects.json" and json.loads(get()[1])["objects"][0]["name"] == "x"
+    assert json.loads(site("GET", "/api/clips")[1])["clips"][0]["projects"] == [] and site("POST", "/api/project/0", {"name": "a.objects", "project": PLAN}, **X)[0] == 400
+    file.write_text(json.dumps({**objects_of("a.insv"), "version": 2})); assert get()[0] == 400
+    file.write_text(json.dumps(objects_of("other.insv"))); assert json.loads(get()[1]) == {"objects": []}
+
+@pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
+def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
+    """The lines lie round the marks of the made-up clip in every view, whatever the stabilisation; a click selects"""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); at = synthetic.MARKS
+    (tmp_path / "out/projects").mkdir(parents=True); still = [thing(n, sight(0, *at[n][:2]), sight(.9, *at[n][:2])) for n in ("red", "yellow", "magenta", "cyan")]
+    moving = thing("moving", sight(.1, 20, 0), sight(.3, 40, 20), sight(.7, -5, 5), seen=((.1, .4), (.6, .8)))
+    (tmp_path / "out/projects/a.objects.json").write_text(json.dumps(objects_of("a.insv", *still, moving)))
+    s, app = web.server(film, tmp_path / "out", 0); app.prepare(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/") as b:
+            b.wait("C&&haveSmall&&tableReady&&turns&&seen>=0&&Objects.marks.length", 40); b.choose("#pq", "0")
+            where = """(name=>{const [r,g,h]=%s[name][2],W=cv.width,H=cv.height,p=new Uint8Array(4*W*H);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,p);let n=0,x=0,y=0;const m=Objects.marks.find(m=>m.o.name===name);
+                if(!m)return null;const k=W/cv.clientWidth,q=m.box.map(v=>v*k);for(let j=0;j<H;j++)for(let i=0;i<W;i++){const o=4*((H-1-j)*W+i);if(Math.abs(p[o]-r)+Math.abs(p[o+1]-g)+Math.abs(p[o+2]-h)<110&&i>q[0]-60&&i<q[2]+60&&j>q[1]-60&&j<q[3]+60){n++;x+=i;y+=j}}
+                return[x/n-(q[0]+q[2])/2,y/n-(q[1]+q[3])/2,q[2]-q[0],q[3]-q[1],n]})""" % json.dumps({k: v for k, v in at.items()})
+            def fits(name, **v):
+                b.js(f"(k=>{{Object.assign(shot(),{{panini:!!k.panini,sphere:!!k.sphere}});shot().keys=[{{time:0,yaw:0,pitch:0,roll:0,fov:60,distance:0,move:'ease',speed:1,...k}}];refresh();fitCanvas()}})({json.dumps(v)})"); time.sleep(.35)
+                dx, dy, w, h, n = b.js(f"new Promise(done=>requestAnimationFrame(()=>{{done({where}('{name}'))}}))"); assert max(abs(dx), abs(dy)) < 2 + .1 * max(w, h) and .5 < n / (w * h * .785) < 1.25, (name, v, dx, dy, w, h, n)
+            b.js("seek(.5)"); b.wait("!video.seeking&&seen===15")
+            for steady in ("flowstate", "unstabilised"):
+                b.js(f"change(()=>setOpt(shot(),'flowstate',{json.dumps(steady == 'flowstate')}))"); b.wait(f"geometry.startsWith('{steady}')"); time.sleep(.6)
+                fits("red", yaw=10, pitch=8, roll=20); fits("magenta", yaw=175, pitch=10)
+                if steady == "flowstate": fits("yellow", yaw=70, fov=100); fits("cyan", yaw=-80, fov=75, distance=.8); fits("yellow", yaw=60, fov=80, distance=.6, panini=True); fits("cyan", sphere=True)
+            b.js("change(()=>setOpt(shot(),'flowstate',true))"); b.wait("geometry.startsWith('flowstate')"); time.sleep(.5); fits("red", yaw=0)
+            there = lambda t: b.js(f"(m=>m&&m.middle.map(x=>+x.toFixed(3)))(Objects.boundary({json.dumps(moving)},{t}))"); assert there(.05) is None and there(.5) is None and there(.9) is None and there(.7) == there(.65) == [-.087, .087, -.992]
+            half = np.array(there(.2)); assert 25 < np.degrees(np.arctan2(half[0], -half[2])) < 33 and 9 < np.degrees(np.arcsin(half[1])) < 12                                         # half the way, on the sphere
+            middle = b.middle("#gl"); keys = b.js("JSON.stringify(shot().keys)"); b.drag(middle, middle, 0); assert b.js("Objects.picked") == "red" and b.js("JSON.stringify(shot().keys)") == keys
+            b.click("[data-tab=objects]"); assert b.js("document.querySelector('.thing.sel b').textContent") == "red" and b.js("document.querySelectorAll('.thing').length") == 5
+            b.drag(middle, (middle[0] + 60, middle[1])); assert b.js("shot().keys.length") == 2 and b.js("Objects.picked") == "red"                                                   # a drag that begins on an object steers
+            b.click(".thing:nth-child(2) button"); assert b.js("Objects.picked") == "yellow"; b.click("[data-style=off]"); b.wait("$('marks').hidden&&!Objects.marks.length&&store.get('marks')==='off'"); b.click("[data-style=box]")
+            b.click("#play"); time.sleep(.4); assert b.js("Objects.marks.length") >= 0 and not b.errors
+    finally:
+        s.shutdown(); s.server_close(); app.close()
+
+
 def test_address_through_a_pipe(tmp_path):
     """A script that starts the server reads the address from it"""
     import select, subprocess, sys

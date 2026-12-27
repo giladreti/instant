@@ -85,6 +85,7 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **Plainer words on the page:** View, full quality, left/right and up/down.
 - [x] **Folder page:** larger cards, sorting by date or length, favourites.
 - [x] **Render several clips:** the projects of all ticked clips, one after another.
+- [x] **Boundaries round objects** in the picture: outline, box or off. Drawn from the file of `insv find` and `insv track`, once branch `track` is merged.
 - [x] **Clip library:** a folder page with thumbnails.
 - [ ] **Small tools:** contact sheet; shot suggestions; recording date fix (the only one that writes to camera files: shows the change first and can undo it); standalone 360 player.
 

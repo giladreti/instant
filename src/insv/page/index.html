@@ -18,7 +18,7 @@
 <div id="app" hidden>
  <div id="left">
   <div id="stage">
-   <canvas id="gl" aria-label="The picture. Drag to aim the camera, scroll to zoom."></canvas>
+   <canvas id="gl" aria-label="The picture. Drag to aim the camera, scroll to zoom."></canvas><canvas id="marks" hidden></canvas>
    <div id="topleft"><button id="lib" title="Back to the clips of the folder. This clip stays as you leave it, unsaved changes too, until you come back.">◀ All clips</button><div id="hud"></div></div>
    <div id="topright"><div id="mode" hidden></div><div id="which" role="status"></div></div>
    <div id="line" hidden role="slider" tabindex="0" aria-label="Before and after" aria-valuemin="0" aria-valuemax="100"><b>before</b><i></i><b>after</b></div>
@@ -93,9 +93,13 @@
     <div class="dim para video">A choice applies at the playhead; a keyframe is added there if there is none. Give two keyframes different views and the picture changes smoothly from one into the other, for instance from Flat into a Small world.</div>
    </div>
    <div class="tab" id="tab-objects">
-    <h3>Objects</h3>
-    <p class="para">Not there yet. Marking a person, an animal or a thing and letting the camera follow it is being built and will have its place here.</p>
-    <p class="para dim">Until then: play the clip and drag the picture to keep something in view; the way is recorded as keyframes.</p>
+    <h3>Objects <span>(what was found in this <span class="video low">clip</span><span class="photo low">photo</span>)</span></h3>
+    <div class="row"><label title="Only on this page, never in a render">In the picture</label><span id="markstyle" class="row"></span></div>
+    <div id="things"></div>
+    <p id="thingnote" class="para" role="status"></p>
+    <div id="nothings"><p class="para">Nothing yet. Finding people, animals and things from this page, and letting the camera follow one, is being built.</p>
+    <p class="para dim">Until then: play the clip and drag the picture to keep something in view; the way is recorded as keyframes.</p></div>
+    <p class="para dim">Click an object in the picture or in the list to see it brighter. The lines are only on this page, never in a render.</p>
    </div>
    <div class="tab" id="tab-color">
     <h3>Look <span>(our own, not the SDK's)</span></h3>
@@ -160,5 +164,5 @@
  </div>
 </div>
 <video id="v" playsinline preload="auto" hidden></video><video id="v3" muted playsinline preload="metadata" hidden></video>
-<script src="common.js"></script><script src="viewer.js"></script><script src="editor.js"></script><script src="clips.js"></script>
+<script src="common.js"></script><script src="viewer.js"></script><script src="objects.js"></script><script src="editor.js"></script><script src="clips.js"></script>
 </body></html>
