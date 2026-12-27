@@ -44,7 +44,7 @@ const SHRINK=`#version 300 es
 precision highp float;out vec4 o;uniform sampler2D pic;
 float grey(ivec2 p){vec3 c=floor(texelFetch(pic,p,0).rgb*255.+.5);return floor((dot(c,vec3(9798.,19235.,3735.))+16384.)/32768.);}
 void main(){ivec2 q=8*ivec2(gl_FragCoord.xy)+3;o=vec4(vec3(floor((grey(q)+grey(q+ivec2(1,0))+grey(q+ivec2(0,1))+grey(q+1)+2.)/4.)/255.),1.);}`;
-let texSmall,texClean,texMore,texExact,texSoft,texLattice,texTable,texThumb,shrinker;
+let texSmall,texClean,texMore,texExact,texBefore,texSoft,texLattice,texTable,texThumb,shrinker;
 if(gl){
  const build=(...both)=>{const p=gl.createProgram();
   for(const[t,s]of both){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));gl.attachShader(p,o)}
@@ -52,7 +52,7 @@ if(gl){
  shrinker=build([gl.VERTEX_SHADER,VERTEX],[gl.FRAGMENT_SHADER,SHRINK]);program=build([gl.VERTEX_SHADER,VERTEX],[gl.FRAGMENT_SHADER,FRAGMENT]);gl.useProgram(program);
  for(const n of["pic","tab","axes","turn","reach","d","whole","panini","real","thirds","more","soft","lattice","part","crisp","table","screen","ready"])U[n]=gl.getUniformLocation(program,n);
  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
- texSmall=texture(gl.LINEAR);texClean=texture(gl.LINEAR);texMore=texture(gl.LINEAR);texExact=texture(gl.LINEAR);texSoft=texture(gl.LINEAR);texLattice=texture(gl.NEAREST);texThumb=texture(gl.LINEAR);texTable=texture(gl.NEAREST);gl.uniform1i(U.pic,0);gl.uniform1i(U.tab,1);gl.uniform1i(U.more,2);gl.uniform1i(U.soft,3);gl.uniform1i(U.lattice,4)}
+ texSmall=texture(gl.LINEAR);texClean=texture(gl.LINEAR);texMore=texture(gl.LINEAR);texExact=texture(gl.LINEAR);texBefore=texture(gl.LINEAR);texSoft=texture(gl.LINEAR);texLattice=texture(gl.NEAREST);texThumb=texture(gl.LINEAR);texTable=texture(gl.NEAREST);gl.uniform1i(U.pic,0);gl.uniform1i(U.tab,1);gl.uniform1i(U.more,2);gl.uniform1i(U.soft,3);gl.uniform1i(U.lattice,4)}
 function put(tex,source){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source)}
 
 function putLattice(bytes){              // blue, green, red by blue, green, red
@@ -142,10 +142,12 @@ const small=new Map();let queue=[],busy=null,target=null;
 function thumbs(wanted){                // [{img, frame, view, ratio}]
  queue=[];
  for(const w of wanted){
-  w.sig=[C.id,w.frame,w.ratio.toFixed(3),w.view.panini,w.view.whole,...TURNS.map(n=>w.view[n].toFixed(1))].join();w.img.dataset.sig=w.sig;
+  w.sig=[C.id,w.big||false,w.frame,w.ratio.toFixed(3),w.view.panini,w.view.whole,...TURNS.map(n=>w.view[n].toFixed(1))].join();w.img.dataset.sig=w.sig;
   if(small.has(w.sig))w.img.src=small.get(w.sig);else queue.push(w)}
  nextThumb()}
+const tiles=new Map();let tileQueue=[];                    // the pictures above the timeline's bars, after those of the keyframes and never while it plays
 function nextThumb(){
+ if(!queue.length&&tileQueue.length&&!playing()&&!video.seeking&&!C.photo)queue.push(tileQueue.shift());
  if(busy||!queue.length||!gl||!turns||!tableReady)return;
  if(C.photo){if(!haveSmall)return;busy=queue.shift();drawThumb(texSmall);return}
  if(!v3.getAttribute("src")||v3.readyState<1)return;
@@ -153,13 +155,14 @@ function nextThumb(){
 function thumbSeeked(){if(!busy)return;if(v3.readyState<2){v3.addEventListener("canplay",thumbSeeked,{once:true});return}try{put(texThumb,v3);drawThumb(texThumb)}catch{busy=null}}
 v3.addEventListener("seeked",thumbSeeked);v3.addEventListener("loadeddata",()=>nextThumb());
 function drawThumb(tex){
- const j=busy,r=j.view.whole?2:j.ratio,W=r>=1?184:Math.round(184*r),H=r>=1?Math.round(184/r):184;busy=null;
+ const j=busy,r=j.view.whole?2:j.ratio,most=j.done?150:j.big?368:184,W=r>=1?most:Math.round(most*r),H=r>=1?Math.round(most/r):most;busy=null;
  if(!target){target=gl.createFramebuffer();target.tex=texture(gl.LINEAR)}
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,target.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
  gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,target.tex,0);gl.viewport(0,0,W,H);
  paint(tex,false,j.view,r,j.frame,false);
  const px=new Uint8ClampedArray(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,px);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  const c=el("canvas",{width:W,height:H}),im=new ImageData(W,H);for(let y=0;y<H;y++)im.data.set(px.subarray((H-1-y)*W*4,(H-y)*W*4),y*W*4);
- c.getContext("2d").putImageData(im,0,0);if(small.size>400)small.delete(small.keys().next().value);
+ c.getContext("2d").putImageData(im,0,0);if(j.done){j.done(c);setTimeout(nextThumb,0);return}
+ if(small.size>400)small.delete(small.keys().next().value);
  small.set(j.sig,c.toDataURL("image/jpeg",.8));for(const i of document.querySelectorAll("img[data-sig]"))if(i.dataset.sig===j.sig)i.src=small.get(j.sig);
  setTimeout(nextThumb,0)}

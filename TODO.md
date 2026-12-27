@@ -77,6 +77,14 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [ ] **Fog removal:** measure the grey veil of a fogged or smeared lens and subtract it.
 - [ ] **Clean-up for narrow views:** remove compression grain when a small part of the picture is enlarged.
 - [ ] **Looks:** ready-made HDR and black and white, clarity.
+- [x] **Colours at once:** the page's shader does the sliders; changing only colours does not stitch again.
+- [x] **Pictures along the timeline**, above the shot's bar.
+- [x] **The panel follows the selection:** a keyframe clicked on the timeline is alone in it; the full list is folded.
+- [x] **Before and after** with a line across the picture, in place of "Hold: without the look".
+- [x] **One line of buttons** at 1366 pixels: four switches went into a menu.
+- [x] **Plainer words on the page:** View, full quality, left/right and up/down.
+- [x] **Folder page:** larger cards, sorting by date or length, favourites.
+- [x] **Render several clips:** the projects of all ticked clips, one after another.
 - [x] **Clip library:** a folder page with thumbnails.
 - [ ] **Small tools:** contact sheet; shot suggestions; recording date fix (the only one that writes to camera files: shows the change first and can undo it); standalone 360 player.
 

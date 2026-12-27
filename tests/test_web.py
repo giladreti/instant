@@ -19,7 +19,7 @@ PLAN = {"shots": [{"start": 1, "end": 2, "keys": [{"time": 1, "yaw": 5}]}]}
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.delenv("INSV_SDK", raising=False)
     (tmp_path / "a.insv").write_bytes(b"x")
     clip = render.Clip(tmp_path / "a.insv", {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100, 0, 0, 0)
@@ -95,6 +95,38 @@ def test_cancel(site):
     assert site("POST", "/api/jobs/1/cancel", {}, **X)[0] == 200
     wait(site, "cancelled"); time.sleep(.2); assert not list(site.out.glob("*/*")) and not list(site.out.glob(".insv-*"))
 
+def test_favourites(site, tmp_path):
+    """Kept in the user's settings, not with the clips"""
+    star = lambda: json.loads(site("GET", "/api/clips")[1])["clips"][0]["favourite"]; before = {p.name for p in tmp_path.iterdir()}
+    assert not star() and site("POST", "/api/favourite/0", {"on": True})[0] == 403 and site("POST", "/api/favourite/7", {"on": True}, **X)[0] == 404
+    site("POST", "/api/favourite/0", {"on": True}, **X); assert star() and (tmp_path / "config/insv/favourites.json").is_file() and {p.name for p in tmp_path.iterdir()} - before <= {"config", "out", "cache"}
+    site("POST", "/api/favourite/0", {"on": False}, **X); assert not star()
+
+def test_render_projects_of_several_clips(site):
+    """One after another; a failure does not stop the rest, a clip without a project is named, what was rendered before is asked about"""
+    go = lambda **o: (lambda r: (r[0], json.loads(r[1])))(site("POST", "/api/batch", {"clips": [0], **o}, **X)); rows = lambda: json.loads(site("GET", "/api/batch")[1])
+    def finished():
+        for _ in range(100):
+            if all(j["state"] not in ("waiting", "running") for r in rows() for j in r["jobs"]): return rows()
+            time.sleep(.05)
+    assert go(clips=[])[0] == go(clips=[4])[0] == go(earlier="x")[0] == 400 and site("POST", "/api/batch", {"clips": [0]})[0] == 403
+    code, r = go(); assert code == 200 and [(x["clip"], x["skipped"], x["jobs"]) for x in r] == [("a.insv", "no project", [])]
+    two = {"shots": [{"name": "x", "end": 1}, {"name": "y", "start": 2, "end": 3}]}
+    for name, plan in (("one", PLAN), ("two", two)): assert site("POST", "/api/project/0", {"name": name, "project": plan}, **X)[0] == 200
+    file = site.out / "projects/bad.json"; file.write_text(json.dumps({**json.loads((site.out / "projects/one.json").read_text()), "shots": [{"zoom": 1}]}))
+    go(); done = {r["project"]: r for r in finished()}
+    assert "zoom" in done["bad"]["failed"] and [j["files"] for n in ("one", "two") for j in done[n]["jobs"]] == [["shot1.mp4"], ["film.mp4"]]
+    n = len(site.seen); code, r = go(); assert sorted(r["ask"]) == ["one", "two"] and len(site.seen) == n                                  # asked first
+    go(earlier="leave"); assert all(r.get("skipped") == "rendered before" or r["project"] == "bad" for r in rows()) and len(site.seen) == n
+    go(earlier="again"); assert [j["files"] for r in finished() if r["project"] == "one" for j in r["jobs"]] == [["shot1_2.mp4"]] and (site.out / "one/shot1.mp4").exists()
+    go(join=False, earlier="again"); assert [len(r["jobs"]) for r in finished() if r["project"] == "two"] == [2]
+
+def test_cancel_all(site):
+    slow = {"shots": [{"name": "slow"}]}
+    for name in "ab": site("POST", "/api/project/0", {"name": name, "project": slow}, **X)
+    site("POST", "/api/batch", {"clips": [0]}, **X); time.sleep(.3); assert site("POST", "/api/batch/cancel", {}, **X)[0] == 200; time.sleep(.3)
+    assert [j["state"] for r in json.loads(site("GET", "/api/batch")[1]) for j in r["jobs"]] == ["cancelled"] * 2 and len(site.seen) == 1 and not list(site.out.glob(".insv-*"))
+
 def test_parallax_and_the_sdk(site, monkeypatch, tmp_path):
     says = lambda: json.loads(site("GET", "/api/clips")[1]); ask = lambda **o: site("POST", "/api/jobs", {"clip": 0, "project": {"options": o, "shots": [{}]}}, **X)
     monkeypatch.setattr(web.parallax, "model", lambda: None); assert says()["parallax"] is False
@@ -117,7 +149,7 @@ def test_projects(site, tmp_path):
     assert site("POST", "/api/project/0", {"name": "Été 1", "project": PLAN}, **X)[0] == 200
     file = site.out / "projects" / "Été 1.json"; plan = project.load(file); assert plan["clip"] == str(tmp_path / "a.insv") and project.check(plan, file.parent).shots[0].frames == 30
     assert json.loads(site("GET", "/api/project/0/%C3%89t%C3%A9%201")[1])["shots"][0]["keys"] == [{"time": 1, "yaw": 5}]
-    c = json.loads(site("GET", "/api/clips")[1])["clips"][0]; assert c["project"] == {"name": "Été 1", "shots": 1}
+    c = json.loads(site("GET", "/api/clips")[1])["clips"][0]; assert c["projects"] == [{"name": "Été 1", "shots": 1}]
 
 def test_card_of_a_damaged_file(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); (tmp_path / "a.insv").write_bytes(b"x")
@@ -165,11 +197,14 @@ def test_look(site):
 @pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
 def test_in_the_browser(film, monkeypatch, tmp_path):
     """Open the folder, a clip, aim, two keyframes, save, come back: they are there"""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_DECODE", "cpu"); folder = tmp_path / "clips"; folder.mkdir(); shutil.copy(film, folder / "a.insv"); (folder / "bad.insv").write_bytes(b"x")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); folder = tmp_path / "clips"; folder.mkdir(); shutil.copy(film, folder / "a.insv"); (folder / "bad.insv").write_bytes(b"x")
     s, app = web.server(folder, tmp_path / "out", 0); app.prepare(); threading.Thread(target=s.serve_forever, daemon=True).start()
     try:
         with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/") as b:
             b.wait("document.querySelectorAll('.card .strip[style*=url]').length===1&&document.querySelector('.tag.bad')", 40)
+            b.click(".card .star"); b.wait("L.clips[0].favourite"); b.click("#stars"); assert b.js("shownCards.length") == 1; b.click(".star.on"); b.wait("!shownCards.length"); b.click("#stars")
+            b.choose("#sort", "long"); assert b.js("document.querySelector('h2').textContent") == "Clips by length"; b.choose("#sort", "old")
+            b.click(".tick"); assert b.js("[!$('foot').hidden,$('renderall').disabled,$('picknote').textContent.startsWith('None')]") == [True] * 3; b.click("#untick"); assert b.js("$('foot').hidden")
             b.js("store.set('pq','0')||($('pq').value='0')"); b.click(".card[data-id='0']"); b.wait("C&&haveSmall&&tableReady&&turns&&seen>=0", 40)
             assert b.js("[$('which').textContent,P.size,shot().sphere,shot().keys.length]") == ["draft", "1920x1080", False, 1]
             yaw = b.js("shot().keys[0].yaw"); b.drag((400, 300), (520, 300)); assert b.js("shot().keys[0].yaw") < yaw - 5
@@ -182,6 +217,13 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             colour = "(gl.finish(),[...(p=>(gl.readPixels(cv.width>>1,cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p))(new Uint8Array(4))])"      # a slider shows at once, on the draft too
             before = b.js(colour); b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.wait("lattice.includes('exposure')"); time.sleep(.3); after = b.js(colour); assert after[1] < .7 * before[1] and "quick colours" in b.js("$('which').textContent")
             b.click("#undo"); time.sleep(.2); assert b.js(colour) == before
+            b.wait("tiles.size&&!tileQueue.length&&!busy"); r = b.js("(r=>[r.x,r.y,r.width])($('tl').getBoundingClientRect())")                                     # pictures above the timeline
+            x = r[0] + r[2] * b.js("(([a,b])=>(.4-a)/(b-a))(range())"); b.drag((x, r[1] + 76), (x, r[1] + 76), steps=1)                                               # a keyframe clicked there is alone in the panel
+            assert b.js("[selK,$('onekey').offsetHeight>0,$('theshot').offsetHeight,$('onename').textContent]") == [1, True, 0, "Keyframe 2 of 2"]
+            b.key("Escape"); assert b.js("[selK,$('onekey').offsetHeight,$('theshot').offsetHeight>0]") == [-1, 0, True]
+            b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.key("b"); time.sleep(.4); side = lambda x: b.js(f"(p=>(gl.readPixels(cv.width*{x},cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p[1]))(new Uint8Array(4))")
+            left = side(.4); b.js("setSplit(.2)"); time.sleep(.2); assert side(.4) < .7 * left and not b.js("$('line').hidden"); b.key("b"); b.click("#undo"); assert b.js("split===null&&$('line').hidden||null") is not None
+            assert b.js("$('bar').clientHeight") < 50
             keys = b.js("JSON.stringify(toProject().shots[0].keys)")
             b.click("#lib"); b.wait("document.querySelector('.tag.warn')"); b.js("location.hash='#0'"); b.wait("C&&shots.length"); assert b.js("[dirty,shot().keys.length]") == [True, 2]     # left without saving
             b.click("#save"); b.wait("!dirty"); b.js("store.set('gone',null)||location.reload()"); time.sleep(.5); b.wait("C&&shots.length&&haveSmall", 20)

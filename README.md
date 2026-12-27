@@ -66,11 +66,18 @@ uv run insv render plan.json --join film.mp4                  # --preview: small
 `insv web FOLDER` shows every clip and photo of a folder as a card; move the mouse over a card to run through the clip, click it to edit. `insv web CLIP` opens the editor at once.
 Only this computer can reach the page, and it loads nothing from the internet.
 
+- **Folder page:** three sizes of cards, order by date or length, a filter, and a star for favourites. Stars are kept in `~/.config/insv/favourites.json`, never with your clips. Files that cannot be read are
+  folded away at the end.
+- **Render several clips:** tick them and press "Render projects". All their saved projects are rendered, one after another; a failure does not stop the rest, and a list says what was made, what failed and what was
+  left out. Clips without a project are left out. Nothing is replaced: if a project was rendered before, the page asks first, and new files lie beside the old ones.
 - **Aim** by dragging the picture, zoom with the wheel. Paused, that sets a keyframe at the playhead. While the clip plays it steers: the way is recorded as keyframes until you let go.
-- What plays is a **draft** from the camera's small copy (`.lrv`; without one, a copy is made when you open the clip). When the picture stands still, the real stitch with your settings replaces it after some
-  seconds. The corner of the picture says which one you see. Renders never use the draft.
-- Tabs: Timeline (shots, cuts, speed, fades, keyframes), Flattening (views), Color & effects, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
-  "Whole sphere" under Flattening. Help lists the keys.
+- What plays is a **draft** from the camera's small copy (`.lrv`; without one, a copy is made when you open the clip). When the picture stands still, **full quality** replaces it after some seconds: the same
+  stitch as a render, with your settings. The corner of the picture says which one you see. Renders never use the draft.
+- **Colours show at once** while you move a slider; the exact picture follows when you let go. "Before | after" (key B) puts a line across the picture: the original on the left, colours and corrections on the right.
+- Click a keyframe on the timeline and the panel shows that one alone; click beside it and the shot is back.
+- Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
+  "Whole sphere" under View. Help lists the keys.
+- The page says left / right and up / down where project files and the command line say `yaw` and `pitch`; the tooltips name both.
 - **Save** writes a [project file](docs/projects.md) to `projects` in the `--out` folder, the same as `insv render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.
 - Card pictures and small copies are kept in `~/.cache/insv`, small copies up to 1 GB; delete it whenever you like. Your clips are only read.
 

@@ -67,12 +67,12 @@ def _flat(o):
 
 def _spawn(args, module="insv"):
     return subprocess.Popen([sys.executable, "-m", module, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            text=True, start_new_session=True)
+                            text=True, errors="replace", start_new_session=True)
 
 
-def _helper(args, **more):
+def _helper(args, stdin=subprocess.DEVNULL):
     """draft.py in a process of its own, with less claim to the processor than what the user waits for"""
-    return subprocess.Popen([sys.executable, "-m", "insv.draft", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, preexec_fn=lambda: os.nice(5), **more)
+    return subprocess.Popen([sys.executable, "-m", "insv.draft", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, preexec_fn=lambda: os.nice(5), stdin=stdin)
 
 
 def _number(o, key, low, high, default=None):
@@ -108,14 +108,32 @@ def _has(find):
         return False
 
 
+def _marks():
+    """The user's favourites: not a cache, and never in the clips' folder"""
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "insv" / "favourites.json"
+
+
+def _favourites():
+    try:
+        return set(json.loads(_marks().read_text()))
+    except FileNotFoundError:
+        return set()
+
+
+def _mark(path):
+    """A clip keeps its star when it is moved: the camera's names have the time in them"""
+    return f"{path.name} {path.stat().st_size}"
+
+
 class App:
     def __init__(self, target, out):
         self.clips, self.out = find(target), Path(out).expanduser().resolve()
         self.one = Path(target).expanduser().is_file()
-        self.cards, self.helpers, self.closing = {}, set(), False
+        self.cards, self.helpers, self.closing, self.carding = {}, set(), False, None
         self.copies = {}                                   # clip -> {"state", "done", "error"} of a small copy that is made here
         self.opened, self.lock = {}, threading.Lock()
         self.jobs, self.ids, self.wake = collections.OrderedDict(), itertools.count(1), threading.Condition()
+        self.batch = []                                    # what the last "render projects" was about, in its order
         self.cache = tempfile.TemporaryDirectory(prefix="insv-web-")
         self.showing, self.preview = None, threading.Lock()
         threading.Thread(target=self._work, daemon=True).start()
@@ -137,14 +155,26 @@ class App:
                 "firmware": c.meta.get("fw_version", ""), "path": str(c.path), "mb": round(c.path.stat().st_size / 1e6), "date": draft.about(c)["date"], "time": draft.about(c)["time"], "cache": draft.used(), "cached": str(draft.home()), "small": "the camera's, .lrv" if not c.photo and draft.beside(c.path) else "made here" if draft.small(c) else "", "sound": bool(getattr(c, "channels", 0)), "projects": [self._summary(p, d) for p, d in self.projects(n)], "noted": accessory.noted(c), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
 
     def listing(self):
-        projects = self.projects()
+        projects, stars = self.projects(), _favourites()
+        by = collections.defaultdict(list)
+        for f, d in projects:
+            by[self._about(f, d)].append(self._summary(f, d))
         return {"clips": [{"id": i, "path": str(p), "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6), "photo": p.suffix.lower() == ".insp", **{k: bool(v) if k == "strip" else v for k, v in self.cards.get(i, {}).items()},
-                           "project": next((self._summary(f, d) for f, d in projects if self._about(f, d) == p.resolve()), None)} for i, p in enumerate(self.clips)],
+                           "favourite": _mark(p) in stars, "projects": by.get(p.resolve(), [])} for i, p in enumerate(self.clips)],
                 "out": str(self.out), "folder": str(os.path.commonpath([p.parent for p in self.clips])), "one": self.one, "sizes": SIZES, "presets": PRESETS, "modes": {k: dataclasses.asdict(v) for k, v in view.MODES.items()}, "farthest": view.FARTHEST, "sliders": adjust.SLIDERS, "thumbs": draft.THUMBS,
                 "sdk": _has(sdknet.folder), "parallax": _has(parallax.model)}
 
+    def favourite(self, n, on):
+        with self.lock:
+            stars = _favourites()
+            (stars.add if on else stars.discard)(_mark(self.clips[n]))
+            _marks().parent.mkdir(parents=True, exist_ok=True)
+            new = _marks().with_suffix(f".{os.getpid()}")
+            new.write_text(json.dumps(sorted(stars), indent=1, ensure_ascii=False))
+            new.replace(_marks())
+
     def _prepare(self):
-        p = self._help(["cards", *map(str, self.clips)])
+        p = self.carding = self._help(["cards", *map(str, self.clips)], subprocess.PIPE)
         for line in p.stdout if p else ():
             d = json.loads(line)
             n = d.pop("n")
@@ -154,11 +184,20 @@ class App:
         self._done(p)
         draft.trim()
 
-    def _help(self, args):
+    def want(self, clips):
+        """These cards are in sight: their pictures first"""
+        if not isinstance(clips, list) or not all(type(n) is int for n in clips):
+            raise ValueError("expected a list of numbers")
+        with self.lock, contextlib.suppress(OSError, ValueError):            # it may have ended
+            if self.carding:
+                self.carding.stdin.write(json.dumps(clips) + "\n")
+                self.carding.stdin.flush()
+
+    def _help(self, args, stdin=subprocess.DEVNULL):
         with self.lock:
             if self.closing:
                 return None
-            p = _helper(args)
+            p = _helper(args, stdin)
             self.helpers.add(p)
             return p
 
@@ -338,6 +377,48 @@ class App:
                 out.append(job)
             self.wake.notify()
         return [self.show(j) for j in out]
+
+    def add_all(self, clips, join=True, earlier=None):
+        """Queue every saved project of these clips, one after another. join: the shots of a project as one film. Nothing is replaced, but a project
+        that was rendered before is asked about: gives {"ask": [names]} and does nothing, unless earlier says "again" (beside the old ones) or "leave" """
+        if not isinstance(clips, list) or not clips or earlier not in (None, "again", "leave"):
+            raise ValueError("clips must be a list of numbers, and earlier again or leave")
+        rows, old = [], []
+        for n in dict.fromkeys(_number({"clip": n}, "clip", 0, len(self.clips) - 1) for n in clips):
+            row = {"clip": self.clips[n].name, "id": n}
+            found = self.projects(n)
+            if not found:
+                rows.append({**row, "skipped": "no project"})
+            for f, d in found:
+                rows.append({**row, "project": f.stem, "data": d})
+                try:
+                    shots = self.check(n, d).shots
+                except (ValueError, NotImplementedError, OSError, subprocess.SubprocessError) as e:
+                    rows[-1]["failed"] = str(e)
+                    continue
+                photo, one = self.clip(n).photo, join and len(shots) > 1 and len({s.size for s in shots}) == 1
+                rows[-1]["make"] = "film" if one and not photo else "shots"
+                if join and len({s.size for s in shots}) > 1 and not photo:
+                    rows[-1]["note"] = "a file for each shot: their sizes differ, so they cannot be one film"
+                if any((self.out / f.stem / (x + (".jpg" if photo else ".mp4"))).exists() for x in (["film"] if rows[-1]["make"] == "film" else [s.name for s in shots])):
+                    old.append(rows[-1])
+        if old and earlier is None:
+            return {"ask": [r["project"] for r in old]}
+        for r in rows:
+            data = r.pop("data", None)
+            if earlier == "leave" and any(r is x for x in old):
+                r["skipped"] = "rendered before"
+            elif "make" in r:
+                try:
+                    r["jobs"] = [j["id"] for j in self.add({"clip": r["id"], "project": {k: v for k, v in data.items() if k not in ("insv", "clip")}, "name": r["project"], "make": r["make"]})]
+                except (ValueError, NotImplementedError, OSError, subprocess.SubprocessError) as e:
+                    r["failed"] = str(e)
+        self.batch = rows
+        return self.rows()
+
+    def rows(self):
+        """The last batch with where its renders are"""
+        return [{**{k: v for k, v in r.items() if k not in ("jobs", "make")}, "jobs": [self.show(self.jobs[i]) for i in r.get("jobs", [])]} for r in self.batch]
 
     @staticmethod
     def title(name):
@@ -544,6 +625,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parts == ["api", "look"]:
             values = json.loads(q.get("values", "{}"))
             return self.reply(adjust.table(adjust.check(values if isinstance(values, dict) else {"?": 0})).tobytes(), "application/octet-stream")
+        if parts == ["api", "batch"]:
+            return self.reply(app.rows())
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])
         if len(parts) == 4 and parts[:2] == ["api", "file"]:
@@ -567,6 +650,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise ValueError("expected an object")
         if self.path == "/api/jobs":
             return self.reply(self.app.add(o))
+        if self.path == "/api/batch":
+            return self.reply(self.app.add_all(o.get("clips"), o.get("join") is not False, o.get("earlier")))
+        if self.path == "/api/batch/cancel":
+            for i in [i for r in self.app.batch for i in r.get("jobs", [])][::-1]:             # the waiting ones first, or the next would begin
+                self.app.cancel(i)
+            return self.reply({})
+        if self.path == "/api/want":
+            self.app.want(o.get("clips"))
+            return self.reply({})
+        if m := re.fullmatch(r"/api/favourite/(\d+)", self.path):
+            self.app.favourite(self.index(m[1]), o.get("on") is True)
+            return self.reply({})
         if m := re.fullmatch(r"/api/project/(\d+)", self.path):
             return self.reply(self.app.save(self.index(m[1]), o.get("name"), o.get("project")))
         if m := re.fullmatch(r"/api/copy/(\d+)", self.path):

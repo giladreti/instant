@@ -7,6 +7,7 @@ import re
 import struct
 import subprocess
 import sys
+import threading
 from dataclasses import replace
 from datetime import datetime
 from fractions import Fraction
@@ -18,7 +19,7 @@ import numpy as np
 from . import accessory, flowstate, gyro, meta, render, view
 
 F = np.float32
-THUMBS, THUMB = 6, (320, 180)                  # pictures along a clip and their size
+THUMBS, THUMB = 6, (480, 270)                  # pictures along a clip and their size
 LENS = 832                                     # pixels of one lens in the copy made here, as in the X4's own
 
 
@@ -219,7 +220,7 @@ def about(clip):
 
 def strip(clip):
     """The card's pictures side by side in one JPEG: along the clip, looking where the front lens looks, or round a photo"""
-    file = folder(clip.path) / "strip.jpg"
+    file = folder(clip.path) / f"strip-{THUMB[0]}.jpg"
     if file.is_file():
         return file
     where, all_turns, source = table(clip), np.load(saved_turns(clip), mmap_mode="r"), small(clip)
@@ -257,7 +258,7 @@ def readable(path):
 
 def main(words):
     """For the web page, in a process of its own. cards PATH...: what the cards show, a line of JSON for each thing that is ready;
-    turns STEADY PATH; small PATH: with a line for the frames done"""
+    clips that are wanted first may come on stdin, a JSON list of their places; turns STEADY PATH; small PATH: with a line for the frames done"""
     kind, *rest = words
     say = lambda **d: print(json.dumps(d), flush=True)
     cv2.setNumThreads(2)
@@ -273,7 +274,15 @@ def main(words):
                 say(n=i, about=about(clips[i]))
             except ValueError as e:
                 say(n=i, about={"error": str(e)})
-        for i, clip in clips.items():
+        wanted = []
+
+        def listen():
+            for line in iter(open(0, "rb", 0).readline, b""):       # without a buffer, whose lock would be in the way at the end
+                wanted[:] = json.loads(line)
+        threading.Thread(target=listen, daemon=True).start()
+        while clips:                                     # those that the page has in sight come first
+            i = next((n for n in list(wanted) if n in clips), next(iter(clips)))
+            clip = clips.pop(i)
             try:
                 say(n=i, strip=str(strip(clip)))
             except Exception as e:                       # a card without pictures; the others go on
