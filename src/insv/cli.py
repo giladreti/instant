@@ -16,6 +16,7 @@ from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, d
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, view, web, watch
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, suggest, view, web, watch
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, player, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, suggest, view, web, watch
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, player, project, redate, render, sdkdefringe, sdkdeflicker, sdknet, sheet, suggest, view, web, watch
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -362,6 +363,27 @@ def sphere(a):
         player.play(page, a.video)
 
 
+def date(a):
+    if a.write and not (a.set or a.undo):
+        raise ValueError("--write goes with --set or --undo")
+    if not (a.set or a.undo):
+        for path in a.files:
+            print(f"{path.name}: recorded {redate.places(path)[0].when}")
+        return
+    changes = [redate.plan_undo(p) if a.undo else redate.plan(p, a.set) for p in dict.fromkeys(p.resolve() for p in a.files)]      # all, before anything is written
+    for c in changes:
+        print(f"{c.path.name}: {c.old} -> {c.new}, {sum(len(old) for _, old, _ in c.places)} bytes in {len(c.places)} places" if c.places else f"{c.path.name}: {c.old} already")
+        small = draft.beside(c.path)
+        if small and small.resolve() not in [o.path for o in changes]:
+            note(f"its small copy {small.name} is a file of its own and keeps its date, unless you name it too")
+    if not a.write:
+        return print("Nothing was written. To do it, add --write.")
+    for c in changes:
+        redate.write(c, note=not a.undo)
+        if c.places:
+            print(f"{c.path.name}: written; all other bytes are as before" + ("" if a.undo else ". --undo --write takes it back"))
+
+
 def serve(a):
     if a.sdk:
         os.environ["INSV_SDK"] = str(sdknet.folder(a.sdk))          # the exports are programs of their own and get it from there
@@ -538,6 +560,15 @@ def parser():
     q.add_argument("-o", "--out", type=Path, metavar="FILE", help="another name, in the same folder")
     q.add_argument("--play", action="store_true", help="show it in the browser now, from a small server for this computer only")
     q.set_defaults(run=sphere)
+    q = s.add_parser("date", help="when clips and photos were recorded; corrects it after a wrong camera clock. The only command that writes to camera files",
+                     description="Without --set: says when a file was recorded. With it: shows what would change, and writes only with --write. Changed are the dates inside the file, in place; "
+                                 "not the pictures, the name or the file's own time. See docs/date.md")
+    q.add_argument("files", type=Path, nargs="+", metavar="FILE", help=".insv, .lrv or .insp")
+    g = q.add_mutually_exclusive_group()
+    g.add_argument("--set", metavar="WHEN", help='a year (2026: same day and time), a day (2026-10-06: same time), a day and time ("2026-10-06 22:31:38") or a shift (+3h; back with an equals sign: --set=-1d12h)')
+    g.add_argument("--undo", action="store_true", help="the date as it was before the last --set")
+    q.add_argument("--write", action="store_true", help="do it; without this nothing is written")
+    q.set_defaults(run=date)
     q = s.add_parser("web", help="the web UI, on this computer only")
     q.add_argument("path", type=Path, nargs="?", default=Path("."), help="a clip or a folder of clips; default: this folder")
     q.add_argument("--out", type=Path, default=Path("exports"), help="folder for exports, default ./exports")

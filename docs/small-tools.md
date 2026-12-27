@@ -1,6 +1,6 @@
 # Small tools
 
-Our own, none of them is in the SDK. They only read your clips.
+Our own, none of them is in the SDK. They only read your clips. The one that corrects the recording date has [a page of its own](date.md).
 
 ## Contact sheet
 

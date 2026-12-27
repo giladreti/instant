@@ -91,9 +91,10 @@ Only this computer can reach the page, and it loads nothing from the internet.
 uv run insv sheet clip.insv sheet.jpg                         # the clip in one picture: time down, directions across
 uv run insv suggest clip.insv -o plan.json                    # a project with shots where something moves
 uv run insv player film.mp4 --play                            # a page beside a 360 video that plays it as a sphere
+uv run insv date clip.insv --set 2026                         # corrects the recording date; writes only with --write
 ```
 
-[Small tools](docs/small-tools.md) says more.
+[Small tools](docs/small-tools.md) and [the recording date](docs/date.md) say more. `insv date` is the only command that ever writes to a camera file.
 
 ### Options
 
