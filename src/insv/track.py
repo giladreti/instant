@@ -17,7 +17,8 @@ F = np.float32
 # What counts as a name. The network is asked for sea stacks, islands and peaks too, only so that it does not take them for people: those are "shape"
 KNOWN = "person", "bicycle", "car", "motorcycle", "bus", "truck", "boat", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", \
     "dolphin", "whale", "airplane", "kite"
-SURE = .4                                # a person found with this score counts; anything else needs a tenth more
+SURE = .4                                # a person found with this score counts; anything else needs more
+DOUBTFUL = "elephant", "bear", "zebra", "giraffe", "dolphin", "whale"          # what rocks, waves and jackets are taken for
 ANIMALS = "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "dolphin", "whale", "kite"
 HUGE = 100                               # degrees. Only whoever holds the camera is so near
 ALONE = 2.8                              # how much a shape stands apart from what is around it to be offered: look360's measure and number
@@ -28,6 +29,11 @@ class Stopped(Exception):
 
 
 # --- finding
+
+def named(t, floor=SURE):
+    """Whether the finder is sure enough of its name for it"""
+    return t.name in KNOWN and t.score >= floor + (.3 if t.name in DOUBTFUL else .1 * (t.name != "person"))
+
 
 def _things(nets, picture, look, floor, edge=3, shapes=False):
     """shapes: also give what the network is hardly sure of, down to .05, where it stands apart from its surroundings; its `alone` says how much"""
@@ -89,8 +95,10 @@ def find(nets, frame, floor=SURE, fine=True, shapes=False, stop=None, known=()):
             continue
         if t.cut or t.name != "person" or t.score < floor + .2:
             again = closer(nets, frame, t, floor / 2)
+            if again and again.name == t.name == "person" and not t.cut:
+                again.score = max(again.score, t.score)                                         # small people are often clearer from farther off
             t = again if again and (again.name == t.name or again.name == "person") else None
-        if t and t.name in KNOWN and t.score >= floor + .1 * (t.name != "person") and not any(same(t, w) for w in known + whole):
+        if t and named(t, floor) and not any(same(t, w) for w in known + whole):
             whole.append(t)
     if shapes:
         whole += _shapes(nets, frame, [t for t in seen if t.alone >= ALONE], known + whole)
@@ -202,11 +210,6 @@ class Sight:
     good: float
     look: float = 1.                     # how much its colours are those it was marked with
     there: float = 10.                   # how sure the follower is that it is there at all, above 0
-
-
-def named(t):
-    """Whether the finder is sure enough of its name for it"""
-    return t.name in KNOWN and t.score >= SURE + .1 * (t.name != "person")
 
 
 def pick(nets, frame, yaw, pitch):
@@ -634,7 +637,7 @@ class _Way:
     def unsee(self, n):
         """That was not it"""
         self.sights[n] = None
-        if not self.holder:
+        if not self.holder and self.held[0]:
             (self.f.last, self.f.before), self.f.lost = self.held, max(self.f.lost, 1)
 
 
@@ -677,14 +680,17 @@ def everyone(nets, clip, start=0., end=None, shapes=True, progress=None, stop=No
                     w.rings += 1
                     continue
                 again = closer(nets, frame, w.sights[frame.n].thing, .15)
+                s = w.sights[frame.n]
                 if again and again.name in KNOWN:
                     w.rings, w.score, w.confirmed, w.doubts = w.rings + 1, max(w.score, again.score), frame.n, 0
+                elif s.good >= GOOD and s.look >= .75 and s.there >= 5:                             # small, but the follower sees it well
+                    w.confirmed, w.doubts = frame.n, 0
                 else:
                     w.doubts += 1
                     if w.doubts > 1:                   # twice not: it went over to something else
                         for n in [n for n in w.sights if n > w.confirmed]:
                             w.sights[n] = None
-                        w.f.last, w.f.before, w.f.lost, w.doubts = w.sights[w.confirmed], None, 9, 0
+                        w.f.last, w.f.before, w.f.lost, w.doubts = next((s for _, s in sorted(w.sights.items(), reverse=True) if s), w.first), None, 9, 0
             for w in [w for w in ways if not w.sights[frame.n] and not w.holder and not mistakable(w, frame.n)]:           # those that are lost first
                 near = [t for t in new if not t.holder and (t.name in KNOWN) == (w.kind in KNOWN)]
                 s = near and w.step(frame, places=near)
@@ -700,6 +706,7 @@ def everyone(nets, clip, start=0., end=None, shapes=True, progress=None, stop=No
                 elif t.holder or sum(not w.f.lost for w in ways) < MOST:
                     ways.append(_Way(nets, frame, t, rate))
             settle(frame.n, ways)
+            ways = [w for w in ways if any(w.sights.values())]                                 # a new one that is on somebody known
         if progress:
             progress(5 * (i + 1), 6 * len(order))
 
@@ -740,7 +747,7 @@ def everyone(nets, clip, start=0., end=None, shapes=True, progress=None, stop=No
 # --- for the page and the command line: Objects in, Objects out
 
 def suggest(nets, clip, at, shapes=True, known=(), stop=None):
-    """What there is in one frame, but for the known Objects"""
+    """What there is in one frame that is not among the known Objects"""
     n = round(at * float(clip.rate))
     things = find(nets, clip.frame(n), shapes=shapes, stop=stop)
     t = n / float(clip.rate)
@@ -749,7 +756,7 @@ def suggest(nets, clip, at, shapes=True, known=(), stop=None):
 
 
 def throughout(nets, clip, start=0., end=None, shapes=True, known=(), progress=None, stop=None):
-    """What there is in a stretch, but for the known Objects, each with its whole path"""
+    """What there is in a stretch, each with its whole path. What is one of the known Objects is only given if its path is longer now, under its own id and name"""
     return objects.name(objects.fresh([t.object() for t in everyone(nets, clip, start, end, shapes, progress, stop)], known), known)
 
 

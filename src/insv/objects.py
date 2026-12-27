@@ -4,6 +4,7 @@ What finds and follows them is track.py; nothing here needs a network."""
 import json
 import math
 import os
+import re
 import secrets
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -207,9 +208,11 @@ def of_looks(kind, looks, rate, thin=True, **about):
 
 
 def name(things, taken=()):
-    """Give each Object a name like "Person 2" that none in `taken` has"""
-    taken = {o.name for o in taken}
+    """Give each Object a name like "Person 2" that none in `taken` has; those that are in `taken` themselves keep theirs"""
+    ids, taken = {o.id for o in taken}, {o.name for o in taken}
     for o in things:
+        if o.id in ids:
+            continue
         first, n = "Shape" if o.kind in ("shape", "thing") else o.kind.capitalize(), 1
         if o.holder and HOLDER not in taken:
             o.name = HOLDER
@@ -221,12 +224,72 @@ def name(things, taken=()):
     return things
 
 
-def fresh(things, known):
-    """Those of the Objects that are not among the known ones"""
-    def twice(a, b):
+def one(a, b):
+    """Whether two Objects are the same thing: in most of the moments one of them was looked at and the other is in sight, too"""
+    def on(a, b):
         both = [(x, y) for t, x in a.sights if (y := b.at(t))]
-        return both and sum(same(x, y) for x, y in both) > len(both) / 2
-    return [o for o in things if not any(twice(o, k) for k in known)]
+        return sum(same(x, y) for x, y in both) > len(both) / 2
+    return on(a, b) or on(b, a)
+
+
+def called(o):
+    """Whether somebody gave the Object its name"""
+    return o.name != HOLDER and not re.fullmatch(rf"({re.escape(o.kind.capitalize())}|Shape) \d+", o.name)
+
+
+def joined(old, new):
+    """Two Objects that are one thing: the old one's id and name, unless only the new one was given a name; the longer path, and the other's where that has none"""
+    long, other = sorted((old, new), key=lambda o: (sum(b - a for a, b in o.seen), len(o.sights)), reverse=True)
+    if other.by == "marked" and len(other.sights) == 1 and long.at(other.sights[0][0]):                  # somebody drew that outline
+        t = other.sights[0][0]
+        sights, seen = [s for s in long.sights if abs(s[0] - t) > .01] + other.sights, list(long.seen)
+    else:
+        sights, seen = list(long.sights), list(long.seen)
+        for a, b in other.seen:
+            for p, q in zip([-math.inf, *(s[1] for s in long.seen)], [*(s[0] for s in long.seen), math.inf]):          # the gaps of the longer one
+                x, y = max(a, p), min(b, q)
+                more = [s for s in other.sights if x <= s[0] <= y and p < s[0] < q]
+                if more:
+                    sights, seen = sights + more, [*seen, (x, y)]
+    seen, sights = sorted(seen), sorted(sights, key=lambda s: s[0])
+    for i in range(len(seen) - 1, 0, -1):
+        if seen[i][0] <= seen[i - 1][1]:
+            seen[i - 1:i + 1] = [(seen[i - 1][0], max(seen[i - 1][1], seen[i][1]))]
+    who = new if called(new) and not called(old) else old
+    return replace(who, kind=long.kind if long.kind != "thing" else other.kind, sights=sights, seen=seen, holder=old.holder or new.holder, score=max(old.score, new.score))
+
+
+def fresh(things, known):
+    """What is new in these Objects: those that none of the known ones is, and known ones that got a longer path"""
+    out = []
+    for o in things:
+        k = next((k for k in known if one(o, k)), None)
+        if k is None:
+            out.append(o)
+        elif len((more := joined(k, o)).sights) > len(k.sights):
+            out.append(more)
+    return out
+
+
+def put(things, new):
+    """A list of Objects with new ones in it, and {the id of a new one: the id it has there}. What has an id of the list takes that place; what is the same thing
+    as another one of the list becomes one with it, unless somebody gave names to both"""
+    things, ids = list(things), {}
+    for o in new:
+        i = next((i for i, k in enumerate(things) if k.id == o.id), None)
+        if i is not None:
+            k = things.pop(i)
+            o = joined(k, replace(o, by="marked")) if len(o.sights) == 1 < len(k.sights) else replace(o, name=k.name)            # an outline drawn anew leaves the path
+        else:
+            i = len(things)
+        was = o.id
+        for k in [k for k in things if one(o, k) and not (called(o) and called(k))]:
+            i = min(i, things.index(k))
+            things.remove(k)
+            o = joined(k, o)
+        things.insert(i, o)
+        ids[was] = o.id
+    return things, ids
 
 
 def at(objects, time):

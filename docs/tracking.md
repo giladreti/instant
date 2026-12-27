@@ -59,7 +59,7 @@ strictly. **If two places are equally good and neither is where it was, it stays
 thing turned or sped up; cameras with rarer keyframes get a look every 0.7 s.
 
 **Everybody (`track.everyone`).** Whatever is found in the first frame is followed forward, the holder by the rule above. Every 4 s the whole sphere is looked at again: who is
-new gets followed, who was lost is looked for among the new ones, and who is no longer seen by the finder twice is taken back to where that was still so. Then it goes backwards
+new gets followed, who was lost is looked for among the new ones, and who is no longer seen by the finder twice, while the follower is not sure either, is taken back to where that was still so. Then it goes backwards
 through the clip once, to follow each from where it was first seen, or found again, to where it came from. Two on the same thing in one frame: the less sure one is wrong there.
 **Somebody lost for more than 7.5 s is not found again if others look like them** (people in the same wetsuits): then a new object starts, which is wrong less often than a
 mix-up and quicker to mend.
@@ -168,6 +168,11 @@ clip = sphere.Clip(render.Clip.open(path, ...), stabilise=flowstate, lock=direct
 | drawing | `objects.at(objs, t)`, or `boundary` above from the plain data | |
 | an outline that sits while it plays | `track.finer(nets, clip, obj, start, end, every=4, progress, stop)` | the same object with a sight every 4 frames |
 
+**The same thing twice.** `suggest` and `throughout` leave out what is one of the `known` Objects, or give it back under its own id and name when they know a longer path.
+`things, ids = objects.put(things, new)` puts results into a list: what has an id of the list takes that place, and what lies on another one of the list in most of the
+moments that both have joins it. The name somebody gave stays, else the older one's; the longer path stays, and the other's fills its gaps. Only two that were
+both given a name stay two. `ids` tells under which id each of the new ones is now.
+
 `progress(done, of)` is called in the calling thread; done never goes back. `stop()` is asked between two pictures, and ends the call with `track.Stopped`.
 What cannot be done is a `ValueError` with a sentence for people. `obj.keys` also takes `calm`, `within`, `fill` (0 to 1) and `aspect`, as `insv track` does.
 `obj.told()` is the JSON of one object and `objects.Object.of(d)` reads it, so the page can send objects back as they are.
@@ -176,3 +181,83 @@ Or as a program of its own: `insv find ... --json` and `insv track ... --track F
 
 **What `find`, a network that finds, has to be.** `Networks.find(picture, floor)` takes a flat RGB picture of 640 x 640 and gives [(name, score, (x0, y0, x1, y1),
 outline as (n, 2) or None), ...]. Another detector only needs this one function; an object with it can be given to `track` in place of `Networks`.
+
+## What was compared
+
+On the user's own X4 clips, with the truth marked by eye in pictures; `tools/track/compare.py` does it again, for a further detector as well. The pictures stay outside git.
+
+**Networks that find**, all on the same 1026 flat views of 19 moments with 125 things in them, 26 of these under 6 degrees. False: finds that are nothing, each counted once.
+
+| from a score of 0.4 on | found | under 6 degrees | false | a view |
+| --- | --- | --- | --- | --- |
+| YOLOE-26n, look360's | 98 | 13 | 7 | 23 ms |
+| **YOLOE-26s** | 108 | 18 | 11 | 67 ms |
+| YOLOE-26m | 109 | 19 | 9 | 144 ms |
+| Insta360's own `person` | 93 | 12 | 5 | 183 ms |
+| Insta360's own `person_car_dog` | 100 | 18 | 155 | 53 ms |
+
+Insta360's come from the SDK's library with the models of Studio, and are two older ones of theirs; the best it has does not run there (`docs/library-detector.md` on branch
+`libdetect`). They give boxes without outlines. `person` knows only people, 114 of the 125. `person_car_dog` sees dogs in cliffs: 78 false finds are left from 0.5 on.
+
+"m" finds one thing more than "s" for twice the time.
+
+**The whole way of finding, look360's own page beside ours**, on 17 of these moments with 120 things. look360 leaves out people who are large in the view, as whoever holds
+the camera; that is a choice of its, and most of the difference in the last column.
+
+| | found | under 6 degrees | 6 to 25 | over 25 | false | a frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| look360 | 56 | 8 of 26 | 26 of 53 | 22 of 41 | 1 | 6 s |
+| ours | 95 | 11 of 26 | 45 of 53 | 39 of 41 | 0 | 8 s |
+
+Where look360 is better: it followed the farthest of 037 for 2 s longer. In single frames it found two people against the light on a hill that ours misses, and it calls the two sea stacks "sea stack" and "rock in the sea", where ours
+may call one of them a person.
+
+**Whole shots**, both looking at the camera's full pictures:
+
+| | look360 | ours |
+| --- | --- | --- |
+| 026, four hikers | in 26 s: all four, no mix-up; two gaps of 5 and 3 s | in 47 s: all four, no mix-up; the one in front is found again after 3 s behind a rock. Also a puddle |
+| 037, four people on steps | all four, no mix-up; the farthest until 22 s | all four, no mix-up; the farthest until 20 s, when they are 2.5 degrees tall |
+| 043, a dozen people in the same wetsuits | 16 objects; three change from one person to another | 17 objects; no change seen. The two nearest and the one behind are whole, those farther off come in pieces |
+| 055, a tumbling camera in white water | | 12 objects, at least two change person. **Not to be relied on** |
+| 067, a zipline | | the holder, and both sea stacks nearly all of the 20 s, one of them named "Person 1" |
+| time | 34 s for 26 s of 026, 124 s for 037, 283 s for 043 | 135 to 253 s for 47 s of 026, 94 s for 037, 342 s for 043, 89 s for 20 s of 067 |
+
+All times are from a computer that others used at the same time, so they tell little more than the size: 3 to 10 s for a second of the clip. On 026 look360 was two to four times as fast.
+
+**Networks that follow**, one thing at a time: SAM 2.1 tiny kept a hiker in 68 of 74 looks and found them again after they were hidden; EdgeTAM, a third of the time, kept 42 and
+never found them again, and of another 10 of 77 instead of 38 of 89.
+
+## Where the time goes
+
+Measured on the user's laptop with nothing else running, on 026:
+
+| | |
+| --- | --- |
+| loading the networks and opening the clip | 1.5 s, once (8 s the very first time, when the networks are made ready for the chip) |
+| decoding one frame of both lenses | 1 to 1.5 s, once for a frame |
+| cutting out about 70 flat views | 2.5 s of processor time on three threads, beside the network |
+| the finder on them | 3 s |
+| **one frame altogether** | 3.4 s where the frame is known, else 5 to 6 s |
+| **everybody in 3 s of clip** | 16 s: 10 pictures decoded, two looks at the whole sphere, 5 looks for each thing |
+| everybody in 47 s of clip | 135 s |
+
+With others at work on the same computer it is two to four times that. The page's helper keeps the networks, the clip and the last frame until nobody has asked for five minutes,
+so what is left is the work itself. To make it faster still, `find(fine=False)` leaves out the 30 closer views of about 70 (not timed), and with them the people far away.
+
+## What it cannot do
+
+- **People who look alike** can be mixed up when one passes in front of the other, and are split into several objects when they were hidden for long.
+- It looks every 0.67 s on an X4. What crosses the picture faster may be missed, and in between the outline is only carried along. `track.finer` fills that in.
+- What is under 4 degrees tall is often missed, or lost early.
+- Animals are rare in the clips it was tried on: a dolphin under water was not found. A whale, dolphin or bear needs 0.7 to be believed, since rocks and jackets get 0.5.
+- Two people who hug, or the holder's arm in front of somebody, may get one outline.
+- A click on a small part gives the part: a second click or a box makes it the whole.
+
+## Where the networks come from
+
+| | licence | |
+| --- | --- | --- |
+| YOLOE-26s-seg, Ultralytics | AGPL-3.0 | for one's own use no matter; it would bind whoever passes insv on together with it |
+| SAM 2.1 Hiera tiny, Meta | Apache-2.0 | |
+| OpenVINO, Intel | Apache-2.0 | runs them, on the Iris Xe or the processor |

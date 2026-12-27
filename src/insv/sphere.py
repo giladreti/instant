@@ -80,44 +80,68 @@ class Look:
 
 # --- pictures
 
+STEP = 8                                 # pixels between the places that are worked out in full
+
+
 @numba.njit(cache=True, fastmath=True, nogil=True)
-def _view(out, m, half, table, planes_a, planes_b, colour):
-    """out: (n, n, 3) uint8. m: from the view's axes to the lens maps' sphere. table: (h, w, 5) u, v of both lenses and the left one's weight"""
-    n, (h, w) = out.shape[0], table.shape[:2]
-    t, c = np.empty(5, np.float32), np.empty(3, np.float32)
-    for i in range(n):
-        for j in range(n):
-            a, b = ((2 * j + 1) / n - 1) * half, (1 - (2 * i + 1) / n) * half
-            x, y, z = m[0, 0] * a + m[0, 1] * b - m[0, 2], m[1, 0] * a + m[1, 1] * b - m[1, 2], m[2, 0] * a + m[2, 1] * b - m[2, 2]
-            lon, lat = np.arctan2(-x, z) / (2 * np.pi), np.arccos(y / np.sqrt(x * x + y * y + z * z)) / np.pi
-            fx, fy = (lon % 1.) * w, min(max(lat * (h - 1), 0.), h - 1.001)
-            x0, y0 = int(fx), int(fy)
-            fx, fy, x0 = fx - x0, fy - y0, x0 % w
-            x1 = (x0 + 1) % w
-            for k in range(5):
-                t[k] = (table[y0, x0, k] * (1 - fx) + table[y0, x1, k] * fx) * (1 - fy) + (table[y0 + 1, x0, k] * (1 - fx) + table[y0 + 1, x1, k] * fx) * fy
-            c[:] = 0
-            for lens in range(2):
-                weight = t[4] if lens == 0 else 1 - t[4]
-                if weight <= .001:
-                    continue
-                for k in range(3):
-                    p = (planes_a if lens == 0 else planes_b)[k]
-                    ph, pw = p.shape
-                    u, v = min(max(t[2 * lens] * pw - .5, 0.), pw - 1.001), min(max(t[2 * lens + 1] * ph - .5, 0.), ph - 1.001)
-                    r, s = int(v), int(u)
-                    v, u = v - r, u - s
-                    c[k] += weight * ((p[r, s] * (1 - u) + p[r, s + 1] * u) * (1 - v) + (p[r + 1, s] * (1 - u) + p[r + 1, s + 1] * u) * v)
-            for k in range(3):
-                out[i, j, k] = min(max(colour[k, 0] * c[0] + colour[k, 1] * c[1] + colour[k, 2] * c[2] + colour[k, 3] + .5, 0.), 255.)
+def _where(t, a, b, m, table):
+    """What the table, (h, w, 5), has for the place (a, b) of the view: u, v of both lenses and the left one's weight"""
+    h, w = table.shape[:2]
+    x, y, z = m[0, 0] * a + m[0, 1] * b - m[0, 2], m[1, 0] * a + m[1, 1] * b - m[1, 2], m[2, 0] * a + m[2, 1] * b - m[2, 2]
+    lon, lat = np.arctan2(-x, z) / (2 * np.pi), np.arccos(y / np.sqrt(x * x + y * y + z * z)) / np.pi
+    fx, fy = (lon % 1.) * w, min(max(lat * (h - 1), 0.), h - 1.001)
+    x0, y0 = int(fx), int(fy)
+    fx, fy, x0 = fx - x0, fy - y0, x0 % w
+    x1 = (x0 + 1) % w
+    for k in range(5):
+        t[k] = (table[y0, x0, k] * (1 - fx) + table[y0, x1, k] * fx) * (1 - fy) + (table[y0 + 1, x0, k] * (1 - fx) + table[y0 + 1, x1, k] * fx) * fy
+
+
+@numba.njit(cache=True, fastmath=True, nogil=True)
+def _map(n, m, half, table):
+    """_where for every pixel of a view, (5, n, n). m: from the view's axes to the lens maps' sphere"""
+    out, cells = np.empty((5, n, n), np.float32), (n + STEP - 1) // STEP
+    t, place = np.empty(5, np.float32), lambda i: ((2 * i + 1) / n - 1) * half
+    grid = np.empty((cells + 1, cells + 1, 5), np.float32)
+    for i in range(cells + 1):
+        for j in range(cells + 1):
+            _where(grid[i, j], place(j * STEP), -place(i * STEP), m, table)
+    for i0 in range(cells):
+        for j0 in range(cells):
+            p, q, r, s = grid[i0, j0], grid[i0, j0 + 1], grid[i0 + 1, j0], grid[i0 + 1, j0 + 1]
+            even, i1, j1 = True, min(i0 * STEP + STEP, n), min(j0 * STEP + STEP, n)
+            for k in range(5):                         # in between it is a plane, but for the edges of what a lens sees, the poles and where the lenses meet
+                even &= abs(p[k] + s[k] - q[k] - r[k]) < (.0004 if k < 4 else .02) and abs(p[k] - s[k]) + abs(q[k] - r[k]) < .2
+            for i in range(i0 * STEP, i1):
+                if even:
+                    f = np.float32((i - i0 * STEP) / STEP)
+                    for k in range(5):
+                        first, last = p[k] * (1 - f) + r[k] * f, q[k] * (1 - f) + s[k] * f
+                        for j in range(j0 * STEP, j1):
+                            out[k, i, j] = first + (last - first) * np.float32((j - j0 * STEP) / STEP)
+                else:
+                    for j in range(j0 * STEP, j1):
+                        _where(t, place(j), -place(i), m, table)
+                        out[:, i, j] = t
     return out
+
+
+def _view(n, m, half, table, planes, colour):
+    """uint8 (n, n, 3)"""
+    maps, seen = _map(n, m, half, table), []
+    for lens, weight in ((0, maps[4]), (1, 1 - maps[4])):
+        if weight.max() > .001:
+            at = lambda p: cv2.remap(p, maps[2 * lens] * p.shape[1] - .5, maps[2 * lens + 1] * p.shape[0] - .5, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            seen.append((cv2.merge([at(p) for p in planes[lens]]), weight))
+    mixed = seen[0][0] if len(seen) == 1 else cv2.blendLinear(seen[0][0], seen[1][0], seen[0][1], seen[1][1])
+    return cv2.transform(mixed, colour)
 
 
 class Frame:
     """One moment of a clip, ready to be looked at from its middle"""
 
     def __init__(self, n, planes, table, turn, colour, sharp):
-        """planes: per lens three uint8 pictures. table: see _view. turn: from the stitched picture's sphere to the lens maps'. sharp: pixels per degree"""
+        """planes: per lens three uint8 pictures. table: (h, w, 5), see _where. turn: from the stitched picture's sphere to the lens maps'. sharp: pixels per degree"""
         self.n, self.levels, self.table, self.turn, self.colour, self.sharp = n, [planes], table, turn, colour, sharp
         self.lock = threading.Lock()
 
@@ -129,7 +153,7 @@ class Frame:
         with self.lock:
             while len(self.levels) <= k:
                 self.levels.append([tuple(cv2.resize(p, (p.shape[1] // 2, p.shape[0] // 2), interpolation=cv2.INTER_AREA) for p in lens) for lens in self.levels[-1]])
-        return _view(np.empty((look.size, look.size, 3), np.uint8), self.turn @ look.axes, look.half, self.table, *self.levels[k], self.colour)
+        return _view(look.size, self.turn @ look.axes, look.half, self.table, self.levels[k], self.colour)
 
     def panorama(self, width):
         """The whole sphere, uint8 (width / 2, width, 3), RGB: a picture to draw on, not a stitch"""

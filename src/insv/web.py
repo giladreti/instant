@@ -552,9 +552,9 @@ class App:
             if not (had[0] <= start + .05 and had[1] >= end - .05 if had else len(thing.sights) > 1):          # its path through this shot is not known yet
                 since = at if thing.at(at) else min((t for t, _ in thing.sights), key=lambda t: abs(t - at))
                 a, b = min(start, since, *had[:1] if had else ()), max(end, since, *had[1:] if had else ())
-                self._merge(n, name, steady, self._ask({**task, "do": "follow", "at": since, "start": a, "end": b, "objects": [thing.told()]}), thing.id)
-                self._about_things(n, **{thing.id: {"range": [a, b]}})
-                thing = next(t for t in known() if t.id == thing.id)
+                i, = self._merge(n, name, steady, self._ask({**task, "do": "follow", "at": since, "start": a, "end": b, "objects": [thing.told()]}), thing.id)
+                self._about_things(n, **{i: {"range": [a, b]}})
+                thing = next(t for t in known() if t.id == i)
             if do == "follow" or keep:
                 if not (stretch := next((s for s in thing.seen if s[0] - .5 / rate <= at <= s[1] + .5 / rate), None)):
                     raise ValueError(f"{thing.name} is out of sight at {at:.2f} s: press go, or move the playhead to where it is seen")
@@ -572,14 +572,10 @@ class App:
         """Puts what was found into the file; meanwhile somebody may have renamed or removed things there"""
         with self.keeping:
             things = self._things(n, name, steady)[0]
-            for t in map(objects.Object.of, new["objects"]):
-                old = next((i for i, k in enumerate(things) if k.id == t.id), None)
-                if old is not None:
-                    things[old] = dataclasses.replace(t, name=things[old].name)
-                elif t.id != was:
-                    things.append(t)
+            there = {t.id for t in things}
+            things, ids = objects.put(things, [t for t in map(objects.Object.of, new["objects"]) if t.id in there or t.id != was])
             self._keep_things(n, name, things, new["looked"])
-        return [d["id"] for d in new["objects"]]
+        return [ids.get(d["id"], d["id"]) for d in new["objects"]]
 
     def _ask(self, task):
         """The answer of finding.py, which stays for the next question; InterruptedError if it was stopped"""

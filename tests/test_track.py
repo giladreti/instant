@@ -1,5 +1,6 @@
 """Finding and following, without footage: a ball with a known way over a painted sphere, and networks that know it by its colour.
 At the end the real networks, where they are."""
+import dataclasses
 import json
 import math
 from dataclasses import replace
@@ -438,3 +439,37 @@ def test_what_is_believed_of_the_names():
     assert not track.find(Says(("car", .45)), ball(0, 4))                                                  # not sure enough for what is no person
     from_above, = track.find(Says(("kite", .85)), Frame(0, [((0, -1, 0), 20, (240, 40, 40))]))             # a helmet over the camera's handle
     assert from_above.name == "person" and from_above.holder
+
+
+def moving(start, end, speed=5., by="found", name="Person 6", step=.5, **about):
+    """Somebody who walks round, 10 degrees tall"""
+    at = lambda t: objects.Thing("person", .8, sphere.unit(sphere.direction(speed * t + np.array([-2, 2, 2, -2]), np.array([5, 5, -5, -5]))))
+    times = np.arange(start, end + 1e-6, step)
+    return objects.Object("person", [(float(t), at(t)) for t in times], [(float(start), float(end))], name=name, by=by, **about)
+
+
+def test_one_thing_is_in_the_list_once():
+    alone, red = moving(5.7, 5.7), moving(3, 14, name="Red helmet", by="marked")
+    (o,), ids = objects.put([alone], [red])                              # found in one frame, then marked and followed
+    assert (o.name, o.id, o.seen) == ("Red helmet", red.id, [(3, 14)]) and ids == {red.id: red.id}
+    (o,), ids = objects.put([red], [alone])                              # the other way round
+    assert (o.name, o.id, len(o.sights)) == ("Red helmet", red.id, len(red.sights)) and ids == {alone.id: red.id}
+    assert not objects.fresh([alone], [red]) and not objects.fresh([moving(4, 9)], [red])
+
+    longer, = objects.name(objects.fresh([moving(0, 20)], [red]), [red])                    # the longer path, the name somebody gave
+    assert (longer.name, longer.id, longer.seen) == ("Red helmet", red.id, [(0, 20)])
+    (o,), _ = objects.put([red], [longer])
+    assert o.seen == [(0, 20)] and o.name == "Red helmet"
+    o = objects.joined(red, moving(10, 18, name="Person 1"))                                # each has a part
+    assert o.seen == [(3, 18)] and [t for t, _ in o.sights] == sorted({t for t, _ in o.sights}) and o.sights[-1][0] == 18
+
+    others = [moving(3, 14, speed=-5, name="Person 1"), moving(3, 14, name="Somebody")]
+    assert len(objects.put([red], others)[0]) == 3                       # elsewhere, and two that were both given a name
+
+
+def test_an_outline_drawn_anew_leaves_the_path():
+    red = moving(3, 14, name="Red helmet")
+    again = dataclasses.replace(moving(7, 7, by="marked"), id=red.id)
+    again.sights[0][1].score = .33
+    (o,), _ = objects.put([red], [again])
+    assert o.seen == [(3, 14)] and len(o.sights) == len(red.sights) and dict(o.sights)[7].score == .33 and o.name == "Red helmet"
