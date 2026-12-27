@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, finder, fog, lampflicker, meta, objects, parallax, photodenoise, project, render, sdkdeflicker, sdkdefringe, sdknet, sphere, track, view, watch, web
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, view, web, watch
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -58,6 +59,12 @@ def span(text):
     if not (w and h and max(w, h) <= 120):
         raise argparse.ArgumentTypeError(f"WIDTHxHEIGHT in degrees, up to 120, not {text!r}")
     return w, h
+def whole(low, high):
+    def number(text):
+        if not text.isdecimal() or not low <= int(text) <= high:
+            raise argparse.ArgumentTypeError(f"a whole number from {low} to {high}, not {text!r}")
+        return int(text)
+    return number
 
 
 def picture(a):
@@ -246,6 +253,15 @@ def edit(a):
     project.save(project.new(a.clip, a.out.parent), a.out)
 
 
+def contact(a):
+    sheet.save(sheet.make(render.Clip.open(a.clip), a.rows, a.columns, a.up, a.start, a.end, counted), a.out)
+
+
+def counted(n, total):
+    if sys.stderr.isatty():
+        print(f"\r{n}/{total}", end="" if n < total else "\n", file=sys.stderr, flush=True)
+
+
 def plan(a, **how):
     return project.check(project.load(a.plan), a.plan.parent, **how)
 
@@ -257,10 +273,7 @@ def check(a):
 
 
 def draw(a):
-    def progress(n, total):
-        if sys.stderr.isatty():
-            print(f"\r{n}/{total}", end="" if n < total else "\n", file=sys.stderr, flush=True)
-    for f in project.render(plan(a, size=a.size, preview=a.preview, only=a.shot), a.out, a.join, progress, note):
+    for f in project.render(plan(a, size=a.size, preview=a.preview, only=a.shot), a.out, a.join, counted, note):
         print(f)
 
 
@@ -484,6 +497,16 @@ def parser():
     q.add_argument("--track", metavar="FILE", help="also write where the thing was, with outlines, as insv find -o does")
     looking_options(q)
     q.set_defaults(run=follow)
+    q = s.add_parser("sheet", help="a contact sheet: the whole clip in one picture, time down, directions across", description="Quick and rough, from the camera's small copy (.lrv) where there is one. "
+                     "The seconds and yaws it names are those of project files. A photo gives one row")
+    q.add_argument("clip", type=Path)
+    q.add_argument("out", type=Path, help="such as sheet.jpg")
+    q.add_argument("--rows", type=whole(1, 60), default=8, metavar="N", help="moments, 8 by default")
+    q.add_argument("--columns", type=whole(3, 16), default=6, metavar="N", help="directions round the circle, 6 by default")
+    q.add_argument("--up", type=float, default=0., metavar="DEGREES", help="look up, or with --up=-30 down")
+    q.add_argument("--start", type=float, default=0., metavar="SECONDS")
+    q.add_argument("--end", type=float, metavar="SECONDS")
+    q.set_defaults(run=contact)
     q = s.add_parser("web", help="the web UI, on this computer only")
     q.add_argument("path", type=Path, nargs="?", default=Path("."), help="a clip or a folder of clips; default: this folder")
     q.add_argument("--out", type=Path, default=Path("exports"), help="folder for exports, default ./exports")

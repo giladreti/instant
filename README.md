@@ -85,6 +85,14 @@ Only this computer can reach the page, and it loads nothing from the internet.
 - **Save** writes a [project file](docs/projects.md) to `projects` in the `--out` folder, the same as `insv render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.
 - Card pictures and small copies are kept in `~/.cache/insv`, small copies up to 1 GB; delete it whenever you like. Your clips are only read.
 
+### Small tools
+
+```bash
+uv run insv sheet clip.insv sheet.jpg                         # the clip in one picture: time down, directions across
+```
+
+[Small tools](docs/small-tools.md) says more.
+
 ### Options
 
 The SDK's colour sliders are `--exposure`, `--highlights`, `--shadows`, `--contrast`, `--brightness`, `--blackpoint`, `--saturation`, `--vibrance`,

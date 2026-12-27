@@ -88,7 +88,7 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **Render several clips:** the projects of all ticked clips, one after another.
 - [x] **Boundaries round objects** in the picture: outline, box or off.
 - [x] **Clip library:** a folder page with thumbnails.
-- [ ] **Small tools:** contact sheet; shot suggestions; recording date fix (the only one that writes to camera files: shows the change first and can undo it); standalone 360 player.
+- [x] **Contact sheet:** `insv sheet` ([small tools](docs/small-tools.md)). Not on the web page yet.
 
 Left out on purpose: `look360`'s seam options (several-band blending, colour matching between lenses, steady seam).
 

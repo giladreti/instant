@@ -154,15 +154,20 @@ def rays(look, size):
 def picture(both, table, turn, look, size):
     """A flat view, uint8, out of a picture with both lenses side by side"""
     way, ok = rays(look, size)
+    return (towards(both, table, turn, way) * ok[..., None] + F(.5)).astype(np.uint8)
+
+
+def towards(both, table, turn, way):
+    """float32 (h, w, channels): what is in these directions of the levelled picture, (h, w, 3)"""
     x, y, z = np.moveaxis(way @ np.asarray(turn, float).T, -1, 0)
     h, w = table.shape[:2]
     col, row = (np.arctan2(-x, z) / (2 * np.pi) % 1 * w).astype(F), (np.arccos(np.clip(y, -1, 1)) / np.pi * (h - 1)).astype(F)
     wide = np.concatenate([table, table[:, :1]], 1)
     at = np.dstack([cv2.remap(wide[..., i], col, row, cv2.INTER_LINEAR) for i in range(5)])
     H, W = both.shape[:2]
-    left, right = (cv2.remap(both, at[..., i] * W - F(.5), at[..., i + 1] * H - F(.5), cv2.INTER_LINEAR).astype(F) for i in (0, 2))
+    left, right = (cv2.remap(both, at[..., i] * W - F(.5), at[..., i + 1] * H - F(.5), cv2.INTER_LINEAR).astype(F).reshape(*col.shape, -1) for i in (0, 2))
     k = at[..., 4:]
-    return ((left * k + right * (1 - k)) * ok[..., None] + F(.5)).astype(np.uint8)
+    return left * k + right * (1 - k)
 
 
 def flat(sphere, look, size):
@@ -218,6 +223,18 @@ def about(clip):
             "date": f"{when[:4]}-{when[4:6]}-{when[6:8]}", "time": f"{when[8:10]}:{when[10:12]}:{when[12:]}"}
 
 
+def moment(clip, n, source):
+    """(both lenses side by side, the frame it is), at frame n or, without a small copy as `source`, a little before"""
+    if clip.photo:
+        return cv2.resize(cv2.imdecode(np.fromfile(clip.path, np.uint8), cv2.IMREAD_COLOR), (4 * LENS, 2 * LENS), interpolation=cv2.INTER_AREA), 0
+    t = n / float(Fraction(clip.rate))
+    if not source:
+        t = key_before(clip.path, t)
+        n = min(clip.frames - 1, round(t * Fraction(clip.rate)))
+    t = max(0., t - .3 / float(Fraction(clip.rate)))      # ffmpeg gives the first picture from then on
+    return frame(source, t) if source else np.hstack([cv2.resize(frame(clip.path, t, lens), (LENS, LENS), interpolation=cv2.INTER_AREA) for lens in (1, 0)]), n
+
+
 def strip(clip):
     """The card's pictures side by side in one JPEG: along the clip, looking where the front lens looks, or round a photo"""
     file = folder(clip.path) / f"strip-{THUMB[0]}.jpg"
@@ -226,16 +243,8 @@ def strip(clip):
     where, all_turns, source = table(clip), np.load(saved_turns(clip), mmap_mode="r"), small(clip)
     out = []
     for i in range(THUMBS):
-        n = 0 if clip.photo else int((i + .5) / THUMBS * clip.frames)
-        if clip.photo:
-            both = both if out else cv2.resize(cv2.imdecode(np.fromfile(clip.path, np.uint8), cv2.IMREAD_COLOR), (4 * LENS, 2 * LENS), interpolation=cv2.INTER_AREA)
-        else:
-            t = n / float(Fraction(clip.rate))
-            if not source:
-                t = key_before(clip.path, t)
-                n = min(clip.frames - 1, round(t * Fraction(clip.rate)))
-            t = max(0., t - .3 / float(Fraction(clip.rate)))      # ffmpeg gives the first picture from then on
-            both = frame(source, t) if source else np.hstack([cv2.resize(frame(clip.path, t, lens), (LENS, LENS), interpolation=cv2.INTER_AREA) for lens in (1, 0)])
+        if not (clip.photo and out):
+            both, n = moment(clip, 0 if clip.photo else int((i + .5) / THUMBS * clip.frames), source)
         yaw, pitch = front(all_turns[n])
         look = view.View(yaw=yaw + (360 / THUMBS * i if clip.photo else 0), pitch=float(np.clip(pitch, -45, 45)) if abs(pitch) <= 60 else 0., fov=75.)
         out.append(picture(both, where, all_turns[n], look, THUMB))
