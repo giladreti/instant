@@ -7,13 +7,13 @@ import numba
 import numpy as np
 
 from . import alpha, fdsflow, mask
-from .alpha import F, _turn, acosf, atan2f, cosf, sinf
+from .alpha import F, _turn, acosf, atan2f, c_atanf, c_fmodf, cosf, fmodf, sinf
 
 ROWS, COLS = 1080, 60                    # the strip: along the seam (400 degrees, so both ends overlap) and across it
 LON = F(-200), F(200)
 STEP = F(400) / F(ROWS - 1)
 SCALE = F(1) * (F(360) / STEP / F(6.2831855))      # columns per unit of tan(angle from the seam)
-_atanf, _fmodf = alpha._libm("atanf", 1), alpha._libm("fmodf", 2)
+_pool = ThreadPoolExecutor(2)            # one for each lens
 _RAD = F(0.017453292)
 
 # usable half field of view at each angle around the lens edge, `calcPhiRadiusTableV6`
@@ -64,23 +64,28 @@ def sample(m, x, y, valid=False):
     return r.astype(F)
 
 
-def _sample_around(m, x, y):
-    """Transform::slerpFloat: bilinear, wrapping at both edges"""
-    h, w = m.shape[:2]
+@numba.njit(cache=True, nogil=True)
+def _around(v, n):
+    """Position on an axis of n that goes round: index, next index and the first one's weight"""
+    if v < 0 or v >= n:
+        v = c_fmodf(v, np.float32(n)) + np.float32(n if v < 0 else 0)
+    i = int(v)
+    return i, (i + 1) % n, (np.float32(1) - v) + np.float32(i)
 
-    def into(v, n):
-        out = (v < 0) | (v >= n)
-        v = v.copy()
-        v[out] = _fmodf(v[out], F(n)) + np.where(v[out] < 0, F(n), F(0))
-        return v.astype(F)
-    x, y, one = into(x, w), into(y, h), F(1)
-    ix, iy = x.astype(int), y.astype(int)
-    jx, jy = (ix + 1) % w, (iy + 1) % h
-    a, b = (one - x) + ix.astype(F), (one - y) + iy.astype(F)
-    w00 = a * b
-    w01, w10, w11 = b - w00, a - w00, ((one - a) - b) + w00
-    e = lambda v: v[..., None]
-    return (((m[iy, ix] * e(w00) + m[iy, jx] * e(w01)) + m[jy, ix] * e(w10)) + m[jy, jx] * e(w11)).astype(F)
+
+@numba.njit(cache=True, nogil=True)
+def _sample_around(m, at):
+    """Transform::slerpFloat: bilinear, wrapping at both edges"""
+    h, w, n = m.shape
+    out = np.empty((*at.shape[:2], n), np.float32)
+    for r in range(at.shape[0]):
+        for c in range(at.shape[1]):
+            (i, i1, a), (j, j1, b) = _around(at[r, c, 0], w), _around(at[r, c, 1], h)
+            w00 = a * b
+            w01, w10, w11 = b - w00, a - w00, ((np.float32(1) - a) - b) + w00
+            for k in range(n):
+                out[r, c, k] = ((m[j, i, k] * w00 + m[j, i1, k] * w01) + m[j1, i, k] * w10) + m[j1, i1, k] * w11
+    return out
 
 
 # --- geometry, the same for every frame
@@ -104,7 +109,7 @@ def strip_to_sphere(right, size=(200, 100), cols=COLS):
     x, y, z = _apply(_yaw(-180. if right else -0.), x, s, np.repeat(c[:, None], cols, 1))
     n = np.sqrt((x * x + y * y) + z * z)
     lon, lat = atan2f(y / n, x / n), acosf(z / n)
-    u = _fmodf((pi2 + pi2) + (pi2 - lon), pi2) * F(w) / pi2
+    u = fmodf((pi2 + pi2) + (pi2 - lon), pi2) * F(w) / pi2
     v = ((F(h - 1) * lat).astype(float) / np.pi).astype(F)
     return np.stack([u, v], -1)
 
@@ -159,7 +164,7 @@ def edge_tables(lenses, camera, maps, shell=False):
 
 def lens_strip(m, at, left):
     """The lens map along the strip. From the first jump away from the middle column outwards it is invalid (filterFisheye2LineMap)."""
-    out = _sample_around(m, at[..., 0], at[..., 1])
+    out = _sample_around(m, at)
     u, mid = out[..., 0], out.shape[1] // 2
     if left:
         jump = np.abs(u[:, mid + 1:] - u[:, mid:-1]) > F(.005)
@@ -170,8 +175,8 @@ def lens_strip(m, at, left):
     return out
 
 
-@numba.njit(cache=True)
-def _trim(m, u, v, ang, cx, cy, a, r, slope, y0, y1, left, skip):
+@numba.njit(cache=True, error_model="numpy")
+def _trim(m, u, v, cx, cy, a, r, slope, y0, y1, left, skip):
     """Clear a row from `skip` columns off the lens's outer edge inwards while it is past the radius for its angle, and fill holes up to the first valid pixel."""
     w = m.shape[1]
     for y in range(y0, y1):
@@ -180,10 +185,10 @@ def _trim(m, u, v, ang, cx, cy, a, r, slope, y0, y1, left, skip):
             if v[y, x] <= 0 or u[y, x] > 1 or u[y, x] <= 0 or v[y, x] > 1:
                 continue
             dx, dy = u[y, x] - cx, v[y, x] - cy
-            lim = np.float32(1)
+            lim, ang = np.float32(1), np.float32(np.float64(c_atanf(abs(dx / dy)) * np.float32(180)) / np.pi)
             for k in range(len(a) - 1):
-                if ang[y, x] >= a[k] and a[k + 1] > ang[y, x]:
-                    q = (ang[y, x] - a[k]) * slope[k] + r[k]
+                if ang >= a[k] and a[k + 1] > ang:
+                    q = (ang - a[k]) * slope[k] + r[k]
                     lim = q * q
                     break
             if dx * dx + dy * dy > lim:
@@ -204,13 +209,10 @@ def trim(masks, lines, lenses, tables, skip=0):
     """erodeBeltMasksUsingFovTable: apply the usable field of view to the first and last fifth of the strip, in place"""
     ends = (0, int(F(.2) * F(ROWS))), (int(F(ROWS) * F(.8)), ROWS)
     for i, (m, line, l, t) in enumerate(zip(masks, lines, lenses, tables)):
-        u, v, full = line[..., 0].copy(), line[..., 1].copy(), F(l.size[0])
+        full = F(l.size[0])
         cx, cy = (F(l.c[0]) if i == 0 else (F(l.c[0]) + full) - full) / full, F(l.c[1]) / full
-        ang = np.zeros(u.shape, F)
         for a, b in ends:
-            with np.errstate(divide="ignore", invalid="ignore"):
-                ang[a:b] = ((_atanf(np.abs((u[a:b] - cx) / (v[a:b] - cy))) * F(180)).astype(float) / np.pi).astype(F)
-            _trim(m, u, v, ang, cx, cy, *t, a, b, i == 0, skip or margin(l.type))
+            _trim(m, line[..., 0], line[..., 1], cx, cy, *t, a, b, i == 0, skip or margin(l.type))
 
 
 def strip_masks(lines, lenses, tables, erode=0, skip=0):
@@ -478,8 +480,7 @@ class Seam:
 
     def _strips(self, lines, lumas, own):
         """own: the lines with both coordinates in each lens's own picture"""
-        with ThreadPoolExecutor(2) as both:
-            strips = list(both.map(lambda a, l: picture_strip(a, l[:, self.cols]), lumas, lines))
+        strips = list(_pool.map(lambda a, l: picture_strip(a, l[:, self.cols]), lumas, lines))
         if self.balanced and self.rects is None:
             self.rects = grids(strip_mask([l[:, self.cols] for l in own], self.lenses, self.tables, 0, self.skip))
         return balance(*strips, *self.rects) if self.balanced else strips
@@ -498,7 +499,7 @@ class Seam:
             self.reference = [follow(r, a) for r, a in zip(self.reference, strips)]
         left, right = strips
         for _ in range(passes):
-            flows = [f(a, b, self.mask, self.mask, moved, h) for f, a, b, h in zip(self.flows, (right, left), (left, right), self.held)]
+            flows = list(_pool.map(lambda f, a, b, h: f(a, b, self.mask, self.mask, moved, h), self.flows, (right, left), (left, right), self.held))
         a, b = self.flows
         if a.still is not None:
             a.still = b.still = a.still | b.still                    # mergeSmallDisparityRowsForFDS

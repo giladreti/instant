@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import coolingshell, fusion as fuser, jpeg, meta, parallax, photodenoise, render
+from . import coolingshell, fusion as fuser, jpeg, meta, parallax, photodenoise, programs, render
 
 F = np.float32
 
@@ -66,14 +66,14 @@ class Photo:
         (w, h), (sh, sw) = size, picture.shape[:2]
         with tempfile.TemporaryDirectory(prefix="instant-") as d, contextlib.ExitStack() as ends:
             d = Path(d)
-            (d / "photo.cl").write_text(render.kernels(flat=look is not None) + (render.KERNELS / "photo.cl").read_text())
+            program = programs.file(d, "photo", render.kernels(flat=look is not None) + (render.KERNELS / "photo.cl").read_text())
             for name, a in zip(("params", "maps"), tables):
                 a.astype("<f4").tofile(d / name)
             cv2.cvtColor(picture, cv2.COLOR_RGB2RGBA).tofile(d / "picture")
             chain, taps = render._chain(d, [p(size, False) for p in passes], size, "rgba")
             for t in taps:
                 ends.callback(t.close)
-            g = [f"[0:v]format=rgba,hwupload[p];[1:v]hwupload[a];[2:v]hwupload[b];[p][a][b]program_opencl=source={d}/photo.cl:kernel=photo:inputs=3:size={w}x{h}[rgb]",
+            g = [f"[0:v]format=rgba,hwupload[p];[1:v]hwupload[a];[2:v]hwupload[b];[p][a][b]program_opencl=source={program}:kernel=photo:inputs=3:size={w}x{h}[rgb]",
                  *chain, "[passed]hwdownload,format=rgba[out]"]
             cmd = ["ffmpeg", "-v", "error", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{sw}x{sh}", "-i", str(d / "picture"),
                    *render._raw(d / "params", tables[0].shape), *render._raw(d / "maps", tables[1].shape), *itertools.chain(*(t.input() for t in taps)),

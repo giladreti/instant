@@ -205,6 +205,8 @@ def coder(a, c, ten):
     """ffmpeg's options for the encoder"""
     if a.crf is None and a.preset is None:
         return export.encoder(c, a.codec, a.bitrate, ten)
+    if a.codec == export.GPU:
+        raise ValueError(f"--crf and --preset are not for {export.GPU}; it goes by --bitrate")
     codec = "libx265" if ten else a.codec                               # hardly anything plays 10 bit H.264
     return ["-c:v", codec, *(["-b:v", a.bitrate] if a.bitrate else ["-crf", str(18 if a.crf is None else a.crf)]), "-preset", a.preset or "fast",
             *(["-tag:v", "hvc1", "-x265-params", "log-level=error"] if codec == "libx265" else [])]
@@ -481,7 +483,7 @@ def parser():
     q.add_argument("out", type=Path, help="such as out.mp4")
     q.add_argument("--count", type=int, help="how many frames; all by default")
     clip_options(q)
-    q.add_argument("--codec", choices=("libx264", "libx265"), default="libx264")
+    q.add_argument("--codec", choices=("libx264", "libx265", export.GPU), default="libx264", help=f"{export.GPU}: H.265 made by the graphics chip, much faster for 10 bits; other pictures than the SDK's encoder gives")
     q.add_argument("--bitrate", help="such as 60M; default: that of the clip's first video track")
     q.add_argument("--10bit", dest="ten_bit", action="store_true", help="10 bit H.265, for a 10 bit clip")
     q.add_argument("--sound", choices=export.SOUND, default="sdk", help="sdk (default) encodes it as the SDK does, copy keeps the clip's")

@@ -1,20 +1,34 @@
 """Blend weights of the left lens on the equirect grid (TemplateBlenderImpl::getAlpha and RefineAlphaWithFishmask).
 The SDK computes these in float32 with glibc's float functions, so the same functions are called here."""
-import ctypes, ctypes.util
+import numba
 import numpy as np
 
-_m = ctypes.CDLL(ctypes.util.find_library("m") or "libm.so.6")
 F = np.float32
 
 
-def _libm(name, n):
-    f = getattr(_m, name)
-    f.restype, f.argtypes = ctypes.c_float, [ctypes.c_float] * n
-    v = np.frompyfunc(f, n, 1)
-    return lambda *a: np.asarray(v(*a), F)
+ONE, TWO = numba.float32(numba.float32), numba.float32(numba.float32, numba.float32)
+c_sinf, c_cosf, c_acosf, c_atanf = (numba.types.ExternalFunction(n, ONE) for n in ("sinf", "cosf", "acosf", "atanf"))          # for compiled code
+c_atan2f, c_fmodf = (numba.types.ExternalFunction(n, TWO) for n in ("atan2f", "fmodf"))
 
 
-sinf, cosf, acosf, atan2f = _libm("sinf", 1), _libm("cosf", 1), _libm("acosf", 1), _libm("atan2f", 2)
+@numba.njit(cache=True)
+def _each(which, out, x, y):
+    for i in range(len(out)):
+        a, b = x[i], y[i]
+        out[i] = c_sinf(a) if which == 0 else c_cosf(a) if which == 1 else c_acosf(a) if which == 2 else c_atan2f(a, b) if which == 3 else c_fmodf(a, b)
+
+
+def _whole(which):
+    """One of them for arrays"""
+    def f(x, y=0):
+        x, y = np.broadcast_arrays(np.asarray(x, F), np.asarray(y, F))
+        out = np.empty(x.size, F)
+        _each(which, out, x.ravel(), y.ravel())
+        return out.reshape(x.shape)
+    return f
+
+
+sinf, cosf, acosf, atan2f, fmodf = map(_whole, range(5))
 
 
 def sphere(w, h):

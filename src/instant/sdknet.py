@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import watch
+from . import keeper, watch
 
 LIBRARY = "lib/libMediaSDK.so"
 COLORPLUS = "colorplus_model.ins"
@@ -48,6 +48,9 @@ class Network:
 
     def __init__(self, sdk, model, size=(0, 0), iso=0):
         self.model, self.sizes = model, sizes(model, size)
+        self.kept = keeper.ask(self.sizes, str(sdk), model, size, iso)       # the web page keeps them for its previews
+        if self.kept:
+            return
         self.links = tempfile.TemporaryDirectory(prefix="instant-sdk-")
         tiff = Path("/usr/lib/x86_64-linux-gnu/libtiff.so.6")            # the SDK asks for 5, which newer systems do not have
         if tiff.exists() and not tiff.with_name("libtiff.so.5").exists():
@@ -71,12 +74,16 @@ class Network:
     def run(self, data):
         """bytes in, bytes out"""
         assert len(data) == self.sizes[0]
+        if self.kept:
+            return self.kept.run(data)
         with contextlib.suppress(BrokenPipeError), watch.answering(self.process):       # _read says why
             self.process.stdin.write(data)
             self.process.stdin.flush()
         return self._read(self.sizes[1])
 
     def close(self):
+        if self.kept:
+            return self.kept.close()
         self.process.kill()
         self.process.wait()
         for f in (self.process.stdin, self.process.stdout, self.said):

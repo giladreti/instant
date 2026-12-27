@@ -119,6 +119,13 @@ def similarity(weight):
 
 
 @njit(cache=True, nogil=True)
+def _mix(m, y0, y1, x0, x1, ty, tx, k):
+    """Between four entries of a table of vectors"""
+    one = np.float32(1)
+    return np.float32(m[y0, x0, k]) * ((one - tx) * (one - ty)) + np.float32(m[y0, x1, k]) * (tx * (one - ty)) + np.float32(m[y1, x0, k]) * ((one - tx) * ty) + np.float32(m[y1, x1, k]) * (tx * ty)
+
+
+@njit(cache=True, nogil=True)
 def _weights(flow, limits, bright, size):
     """Vectors and weights of the blocks: (rows, columns, 4: x, y, luma weight, chroma weight). limits: largest difference by brightness"""
     w, h = size
@@ -126,7 +133,6 @@ def _weights(flow, limits, bright, size):
     r, c = flow.shape[:2]
     down, right = np.float32(r) / np.float32(rows), np.float32(c) / np.float32(cols)
     out = np.empty((rows, cols, 4), np.int16)
-    one = np.float32(1)
     for y in range(rows):
         fy = np.float32(y) * down
         y0 = int(fy)
@@ -135,12 +141,11 @@ def _weights(flow, limits, bright, size):
             fx = np.float32(x) * right
             x0 = int(fx)
             x1, tx = min(x0 + 1, c - 1), fx - np.float32(x0)
-            a, b, d, e = (one - tx) * (one - ty), tx * (one - ty), (one - tx) * ty, tx * ty
-            v = [np.float32(flow[y0, x0, k]) * a + np.float32(flow[y0, x1, k]) * b + np.float32(flow[y1, x0, k]) * d + np.float32(flow[y1, x1, k]) * e for k in range(3)]
+            at = y0, y1, x0, x1, ty, tx
             px, py = x * BLOCK, y * BLOCK
-            out[y, x, 0] = max(min(px + int(v[0] / right), w - BLOCK), 0) - px
-            out[y, x, 1] = max(min(py + int(v[1] / down), h - BLOCK), 0) - py
-            s = int(v[2])
+            out[y, x, 0] = max(min(px + int(_mix(flow, *at, 0) / right), w - BLOCK), 0) - px
+            out[y, x, 1] = max(min(py + int(_mix(flow, *at, 1) / down), h - BLOCK), 0) - py
+            s = int(_mix(flow, *at, 2))
             for k in range(2):
                 t = limits[k, bright[y, x]]
                 out[y, x, 2 + k] = int((t * t - float(s) * s) * 256. / (t * t + float(s) * s)) if t > s else 0

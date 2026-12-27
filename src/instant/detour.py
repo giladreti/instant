@@ -7,6 +7,8 @@ import threading
 
 import numpy as np
 
+from . import programs
+
 # All on the CPU. step: a generator over the pictures, (rows, columns) arrays, that gives as many
 OnCpu = collections.namedtuple("OnCpu", "step")
 
@@ -28,8 +30,8 @@ def _graph(d, step, size, ten, count):
     down, up = f"hwdownload,format={gray}", f"[1:v]{clock},split[a][b];[b]crop=16:16:0:0[more];[a]hwupload"
     if isinstance(step, OnCpu):
         return [f"[y0]{down}[out]"], [f"{up}[y1]"]
-    (d / "step.cl").write_text(step.source)
-    cl = lambda k, i, w, h: f"program_opencl=source={d}/step.cl:kernel={k}:inputs={i}:size={w}x{h}"
+    program = programs.file(d, "step", step.source)
+    cl = lambda k, i, w, h: f"program_opencl=source={program}:kernel={k}:inputs={i}:size={w}x{h}"
     n, late = step.frames, step.frames // 2                        # program_opencl begins when every input has a frame, so late ones repeat the first
     return ([f"[y0]split[y][z];[y]{down}[out];[z]{cl('shrink', 1, w // 2, h // 2)},{down}[half]"],
             [f"{up},split={n}" + "".join(f"[now{k}]" for k in range(n)), *(f"[now{k}]loop={k}:1:0,setpts=N[late{k}]" for k in range(n)), f"[2:v]{clock},hwupload[numbers]",

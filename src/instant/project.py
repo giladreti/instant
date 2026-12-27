@@ -459,10 +459,12 @@ def _film(cli, clip, shots, path, step, note, alone):
         loud = any(s.options.sound != "none" for s in shots)
         if loud:
             export.apart(_sound, clip, shots, voice)
-        coder = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p10le" if ten else "yuv420p", "-s", "%dx%d" % size, "-r", clip.rate, "-i", "pipe:0",
+        options = cli.coder(first, clip, ten)
+        device, there = export.on_gpu(options, clip, ten)
+        coder = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-y", *device, *(["-filter_hw_device", "va"] if device else []), "-f", "rawvideo", "-pix_fmt", "yuv420p10le" if ten else "yuv420p", "-s", "%dx%d" % size, "-r", clip.rate, "-i", "pipe:0",
                                   *(["-i", str(voice), "-map", "0:v", "-map", "1:a", "-c:a", "copy"] if loud else []),
-                                  "-vf", f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={stitcher.color.tag(clip.space[0])},setsar=0",
-                                  *stitcher.tags(clip), *cli.coder(first, clip, ten), "-f", "mp4", str(new)], stdin=subprocess.PIPE)
+                                  "-vf", f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={stitcher.color.tag(clip.space[0])},setsar=0{there}",
+                                  *stitcher.tags(clip), *options, "-f", "mp4", str(new)], stdin=subprocess.PIPE)
         try:
             for s, start, count, shown, a, c in jobs:
                 _piece(c, size, fifo, coder.stdin, shown, ten, lambda _: step(), start, count, cli.pictures(a, c, start, count, s.look, ten))

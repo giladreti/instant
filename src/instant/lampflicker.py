@@ -9,7 +9,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from . import accessory, flowstate, gyro, lens, meta, render
+from . import accessory, flowstate, gyro, lens, meta, programs, render
 
 CHOICES = "auto", "50", "60"       # auto: only what is recognised; else the mains, removed without a test
 GRID = 64, 32                   # directions of the world, equirectangular
@@ -342,8 +342,7 @@ def filters(folder, clip, suffix="c"):
     """ffmpeg filters that take [ly] [lu] [lv] [ry] [ru] [rv] and [gains], all on the GPU, to the same names with `suffix`"""
     out = ["[gains]split=6" + "".join(f"[gains{l}{p}]" for l in "lr" for p in "yuv")]
     for i, l in enumerate("lr"):
-        file = folder / f"lampflicker{l}.cl"
-        file.write_text(kernels(clip, i))
+        file = programs.file(folder, f"lampflicker{l}", kernels(clip, i))
         out += [f"[{l}{p}]split=3" + "".join(f"[{l}{p}_{q}]" for q in "yuv") for p in "yuv"]
         for p, rest in (("y", "uv"), ("u", "yv"), ("v", "yu")):
             out.append("".join(f"[{l}{a}_{p}]" for a in (p, *rest)) + f"[gains{l}{p}]program_opencl=source={file}:kernel=flicker_{p}:inputs=4[{l}{p}{suffix}]")

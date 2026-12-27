@@ -111,7 +111,7 @@ Milliseconds a frame at 5760x2880, template stitch, X4 unless noted, i7-1165G7 w
 | Video | 1888 | 537 | 148 |
 | Video, X6, 10 bit | - | 716 | 145 |
 
-Of a video frame now: motion search and weights for six pairs of frames 221 on six threads (one pair 57 on one; 111 before),
+Since then the search and weights take less than a third of the processor time below ([speed](../speed.md)). At the time of the table: motion search and weights for six pairs of frames 221 on six threads (one pair 57 on one; 111 before),
 pyramid 56, averaging 21 (on the CPU, with the search, 791). The rest is copying between the ffmpegs.
 
 ## Checked

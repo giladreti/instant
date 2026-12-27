@@ -154,7 +154,9 @@ Without `--crf` or `--preset` the encoder's settings are the SDK's: x264 or x265
 sound encoded anew. `--10bit` makes 10 bit H.265 from a 10 bit clip. As in the SDK, the video has one frame more than the clip: the
 last picture comes twice. H.264 files depend on the number of processors, as the SDK's do.
 
-An export at 5760x2880 makes about two frames a second on an Intel laptop GPU.
+`--codec hevc_vaapi` has the graphics chip encode, in H.265. That is much faster for 10 bit clips, but its pictures are not the SDK's encoder's, and it goes by `--bitrate` only.
+
+An export at 5760x2880 makes about three frames a second on an Intel laptop GPU, and one of a 10 bit clip, or two with that encoder ([where the time goes](docs/speed.md)).
 
 ## Tests
 

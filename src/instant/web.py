@@ -28,7 +28,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, adjust, color, draft, finder, finding, fog, objects, parallax, photodenoise, player, project, redate, render, sdknet, view
+from . import accessory, adjust, color, draft, finder, finding, fog, keeper, objects, parallax, photodenoise, player, project, redate, render, sdknet, view
 
 PAGE = Path(__file__).with_name("page")
 FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
@@ -68,9 +68,9 @@ def _flat(o):
     return o
 
 
-def _spawn(args, module="instant"):
+def _spawn(args, module="instant", **env):
     return subprocess.Popen([sys.executable, "-m", module, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            text=True, errors="replace", start_new_session=True)
+                            text=True, errors="replace", start_new_session=True, env={**os.environ, **env})
 
 
 def _fog_file(path, node):
@@ -199,6 +199,7 @@ class App:
         self.jobs, self.ids, self.wake = collections.OrderedDict(), itertools.count(1), threading.Condition()
         self.batch = []                                    # what the last "render projects" was about, in its order
         self.cache = tempfile.TemporaryDirectory(prefix="instant-web-")
+        self.keeper = keeper.Keeper(Path(self.cache.name) / "networks", sdknet.Network)
         self.finder, self.finding, self.found, self.keeping = None, threading.Lock(), None, threading.Lock()
         self.sheeting, self.proposing, self.proposer = threading.Lock(), threading.Lock(), None
         self.writing, self.dating = threading.Lock(), None              # the camera file whose date is being changed
@@ -683,7 +684,7 @@ class App:
         with self.lock:
             if self.showing:
                 _stop(self.showing)
-            p = self.showing = _spawn(args, *module)
+            p = self.showing = _spawn(args, *module, **{keeper.SOCKET: self.keeper.path})
         errors = p.stderr.read()
         code = p.wait()
         with self.lock:
@@ -887,6 +888,7 @@ class App:
         with self.lock:
             if self.showing:
                 _stop(self.showing)
+        self.keeper.close()
         self.cache.cleanup()
 
 

@@ -1,6 +1,7 @@
-"""Dense flow between the two seam strips (bcv::flow::FDSFlow): inverse patch search, coarse to fine, with memory between frames"""
+"""Dense flow between the two seam strips (bcv::flow::FDSFlow): inverse patch search, coarse to fine, with memory between frames.
+One thread: the pictures are so small that sharing the work out costs more than it saves. Both directions run side by side (optflow)."""
 import cv2, numpy as np
-from numba import njit, prange
+from numba import njit
 from .refine import refine
 
 F = np.float32
@@ -10,18 +11,18 @@ INTERVAL, HISTORY = 10, 3                      # frames between full searches, l
 BANDS, OFTEN = ((.236, .083), (.685, .083)), 5  # behind some dive cases parts of the seam (start and length) are searched fully more often
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _at(v, hi):
     """Position in the bordered image, clamped: whole part and fraction"""
     v = min(F(hi), max(F(BORDER - PATCH) + F(1), v)); i = int(v); return i, F(v - F(i))
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _weights(fx, fy):
     a = F(F(1) - fx); b = F(F(1) - fy); return F(a * b), F(fx * b), F(a * fy), F(fy * fx)
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _cost(I0, I1, K0, K1, W, inv, i, j, sx, sy, ymax, xmax):
     """Squared difference of two patches less its mean, over the pixels valid in both"""
     y, fy = _at(F(F(sy + F(i)) + F(BORDER)), ymax); x, fx = _at(F(F(sx + F(j)) + F(BORDER)), xmax); w0, w1, w2, w3 = _weights(fx, fy)
@@ -35,7 +36,7 @@ def _cost(I0, I1, K0, K1, W, inv, i, j, sx, sy, ymax, xmax):
     return F(q - F(F(s * s) / F(n))) if n > PATCH else FAR
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _step(I0, I1, K0, K1, W, inv, gx, gy, mx, my, i, j, sx, sy, ymax, xmax):
     """The same difference with its gradient"""
     y, fy = _at(F(F(F(i) + sy) + F(BORDER)), ymax); x, fx = _at(F(F(F(j) + sx) + F(BORDER)), xmax); w0, w1, w2, w3 = _weights(fx, fy)
@@ -50,11 +51,11 @@ def _step(I0, I1, K0, K1, W, inv, gx, gy, mx, my, i, j, sx, sy, ymax, xmax):
     m = F(n); return F(q - F(F(s * s) / m)), F(a - F(F(mx * s) / m)), F(b - F(F(my * s) / m))
 
 
-@njit(parallel=True, cache=True)
+@njit(cache=True, nogil=True)
 def _search(I0, I1, K0, K1, W, gx, gy, T, U, V, HU, HV, heavy, full, lo, hi, Sx, Sy):
     """One displacement per patch: best of the coarser flow, the last frame's and the neighbours', then gradient descent"""
     h, w = I0.shape; hs, ws = Sx.shape; size = -(-hs // STRIPES); ymax = BORDER + h - 1; xmax = BORDER + w - 1; half = PATCH // 2
-    for stripe in prange(STRIPES):
+    for stripe in range(STRIPES):
         a, b = min(stripe * size, hs), min((stripe + 1) * size, hs)
         for sweep in range(2):
             way = -1 if sweep else 1; first = b - 1 if sweep else a; left = ws - 1 if sweep else 0
@@ -88,11 +89,11 @@ def _search(I0, I1, K0, K1, W, gx, gy, T, U, V, HU, HV, heavy, full, lo, hi, Sx,
                     if min(lo[0], hi[0]) < x < max(lo[0], hi[0]) and min(lo[1], hi[1]) < y < max(lo[1], hi[1]): Sx[p, q] = x; Sy[p, q] = y
 
 
-@njit(parallel=True, cache=True)
+@njit(cache=True, nogil=True)
 def _densify(I0, I1, Sx, Sy, mask, U, V):
     """Every pixel: mean of the patches that cover it, weighted by how well each explains the pixel"""
     h, w = I0.shape; hs, ws = Sx.shape; xm = F(F(F(w) - F(1)) - F(.001)); ym = F(F(F(h) - F(1)) - F(.001))
-    for i in prange(h):
+    for i in range(h):
         p1 = min(i // STRIDE, hs - 1); p0 = min(max(0, -((PATCH - 1 - i) // STRIDE)) if i >= PATCH else 0, p1)
         for j in range(w):
             if mask is not None and not mask[i, j]: continue
@@ -107,7 +108,7 @@ def _densify(I0, I1, Sx, Sy, mask, U, V):
             U[i, j] = F(su / sc); V[i, j] = F(sv / sc)
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _tensor(gx, gy, W):
     """Sums over each patch of xx, yy, xy, x, y and the weight, kept as running sums"""
     h, w = gx.shape; hs, ws = (h - PATCH) // STRIDE + 1, (w - PATCH) // STRIDE + 1; rows = np.zeros((6, h, ws), F); out = np.zeros((6, hs, ws), F); a = np.zeros(6, F)
@@ -129,7 +130,7 @@ def _tensor(gx, gy, W):
     return out
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _median(S, past, count, lo, scale, bins):
     """Temporal median of the horizontal displacements, in steps of 1/scale"""
     for p in range(S.shape[0]):
@@ -142,7 +143,7 @@ def _median(S, past, count, lo, scale, bins):
             S[p, q] = F(F(F(np.sort(((past[p, q, :n] - lo) * scale).astype(np.int64))[(n + 1) // 2 - 1]) / scale) + lo)
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _hint_masks(h, w):
     """Pixels whose flow is remembered for the next frame: patch centres and everything the coarser levels need"""
     fine = np.zeros((h, w), np.uint8); coarse = np.zeros((h // 2, w // 2), np.uint8); half = PATCH // 2

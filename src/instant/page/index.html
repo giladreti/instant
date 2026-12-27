@@ -160,7 +160,7 @@
    <div class="row"><button id="rshot" class="pri"><span class="video">Render this shot</span><span class="photo">Render this picture</span></button><button id="rall"><span class="video">Render all shots</span><span class="photo">Render all pictures</span></button><button id="rframe" class="video" title="The frame on the screen, as a render shows it, as a PNG">Frame as PNG</button></div>
    <details id="film" class="video"><summary id="filmsum">Codec, bit depth, sound</summary>
     <div class="row"><label for="make">Make</label><select id="make" class="fill"><option value="video">Video (MP4)</option><option value="frames">Single frames (PNG)</option></select></div>
-    <div class="row"><label for="codec">Codec</label><select id="codec" class="fill"><option value="libx264">H.264</option><option value="libx265">H.265</option></select></div>
+    <div class="row"><label for="codec">Codec</label><select id="codec" class="fill"><option value="libx264">H.264</option><option value="libx265">H.265</option><option value="hevc_vaapi" title="Much faster for 10 bits; goes by the bitrate only">H.265, by the graphics chip</option></select></div>
     <div class="row"><label for="encoder">Encoder</label><select id="encoder" class="fill"><option value="sdk">As the MediaSDK</option><option value="own">Own quality</option></select></div>
     <div class="row own"><label for="crf">Quality</label><input type="number" id="crf" min="0" max="51" title="CRF: lower is better"><select id="preset" class="fill" aria-label="Encoder speed"></select></div>
     <div class="row sdkrate"><label for="bitrate">Bitrate</label><input type="text" id="bitrate" class="fill" placeholder="as the clip, or such as 60M"></div>

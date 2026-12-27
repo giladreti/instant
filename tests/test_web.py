@@ -28,7 +28,7 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setattr(draft, "about", lambda c: {"date": "2026-01-02", "time": "03:04:05"})
     # stands in for the renderer: reports a frame and writes the files, or waits for ever for a shot named "slow"
     seen = []
-    def spawn(args, module="instant"):
+    def spawn(args, module="instant", **env):
         seen.append(args)
         out = str(Path(args[1]).with_name(f"{args[3] if len(args) > 3 else 'film'}.mp4")) if module != "instant" else args[2]
         return web.subprocess.Popen(["sh", "-c", 'case "$1" in *slow*) sleep 60;; esac; echo frame 3 >&2; echo instant: a note >&2; printf 0123456789 > "$1"', "sh", out],
@@ -177,7 +177,7 @@ def test_draft(film, monkeypatch, tmp_path):
 def test_colours_alone_are_not_stitched_again(film, monkeypatch, tmp_path):
     """The colour steps on the stitched picture give the very same as all steps in one go"""
     monkeypatch.setenv("INSTANT_DECODE", "cpu"); look = {"enhance": "vivid", "enhance-strength": 60, "exposure": 30, "definition": 40}; seen = []; spawn = web._spawn
-    monkeypatch.setattr(web, "_spawn", lambda args, *m: seen.append(args[0]) or spawn(args, *m))
+    monkeypatch.setattr(web, "_spawn", lambda args, *m, **env: seen.append(args[0]) or spawn(args, *m, **env))
     app = web.App(film, tmp_path / "out")
     try:
         one = app.picture(0, 3, 1024, {}); two = app.picture(0, 3, 1024, look); assert seen == ["frames", "colour"]

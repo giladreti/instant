@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, aistitch, alpha, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, tap, view, watch
+from . import accessory, aistitch, alpha, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, programs, tap, view, watch
 
 F = np.float32
 MAP = 200, 100
@@ -396,12 +396,12 @@ def video(clip, size, out, start=0, count=None, options=None, stabilise=True, wo
     _run(clip, size, out, start, count, [*tags(clip), *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, fusion, True, passes, progress, sound, ten, lock, look, [s for s in (blockdenoise.step(clip, size, start) if denoise else None, deflicker) if s], shell, last, lamp)
 
 
-def _export_graph(d, size, ten, ten_out, passes, cut):
+def _export_graph(d, program, size, ten, ten_out, passes, cut):
     """From [formats] and the picture [passed] on the GPU to [yuv], yuv420p or yuv420p10le. passes: on the picture that comes back from the first YUV.
-    In two parts: up to the first YUV picture [packed], one grey picture (see export.cl), and from it [y0] after the last passes. cut: something comes between, see
+    program: export_kernels. In two parts: up to the first YUV picture [packed], one grey picture (see export.cl), and from it [y0] after the last passes. cut: something comes between, see
     detour.graphs; the second part begins with [y1] and has another [more]"""
     w, h = size
-    cl = lambda k, h: f"program_opencl=source={d}/export.cl:kernel={k}:inputs=2:size={w}x{h}"
+    cl = lambda k, h: f"program_opencl=source={program}:kernel={k}:inputs=2:size={w}x{h}"
     deep = lambda t: "gray16le" if t else "gray"
     # ffmpeg narrows 16 bits to 10 without loss when the low bits repeat the high ones, as pack10 writes them
     plane = ",format=gray10le" if ten_out else ""
@@ -424,7 +424,7 @@ def _chain(d, passes, size, form, picture="rgb", last="passed", used=0):
     g, taps = [], []
     for n, (source, steps) in enumerate(passes):
         n = f"{last}{n}"
-        (d / f"{n}.cl").write_text(source)
+        program = programs.file(d, n, source)
         label = {"in": picture, "out": f"{n}out"}
         uses = collections.Counter(i for _, inputs, _, _ in steps for i in inputs)
         for i, many in uses.items():
@@ -441,7 +441,7 @@ def _chain(d, passes, size, form, picture="rgb", last="passed", used=0):
                 taps.append(tap.Tap(d / f"tap{used + len(taps)}", kernel, sizes[inputs[0]], (w, h), form))
                 g += taps[-1].graph(2 + used + len(taps), taken[1:-1], label[output])
                 continue
-            step = kernel if "," in kernel else f"program_opencl=source={d}/{n}.cl:kernel={kernel}:inputs={len(inputs)}:size={w}x{h}"
+            step = kernel if "," in kernel else f"program_opencl=source={program}:kernel={kernel}:inputs={len(inputs)}:size={w}x{h}"
             g.append(f"{taken}{step}[{label[output]}]")
         picture = label["out"]
     return [*g, f"[{picture}]null[{last}]"], taps
@@ -469,9 +469,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         ten_bit = video and clip.ten_bit
         stitched = ten_bit and (ten or not passes and not convert)      # with a pass after it the stitch has 10 bits only in a 10 bit export
         deep = stitched or ten_bit and bool(convert)                    # the pictures' format: the converter always gives 10
-        (d / "stitch.cl").write_text(kernels(stitched, look is not None))
-        if video:
-            (d / "export.cl").write_text(export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0]))
+        stitcher = programs.file(d, "stitch", kernels(stitched, look is not None))
         rgba = "rgba64le" if deep else "rgba"
         pipes, pictures = [d / "params", d / "maps", d / "gains"][:len(first)], d / "pictures"
         os.mkfifo(pictures)
@@ -495,14 +493,16 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             g += [f"[{name}{p}a]format={gray},hwupload[{name}{p}]" for p in "yuv"]
         g += [f"[1:v]{clock},hwupload[params]", f"[2:v]{clock},hwupload[maps]"]
         planes = "".join(f"[{l}{p}{'c' if lamp else ''}]" for l in "lr" for p in "yuv")
-        g.append(f"[main][params][maps]{planes}program_opencl=source={d}/stitch.cl:kernel=stitch:inputs=9:size={w}x{h}[rgb]")
+        g.append(f"[main][params][maps]{planes}program_opencl=source={stitcher}:kernel=stitch:inputs=9:size={w}x{h}[rgb]")
         chain, taps = _chain(d, [*(p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)], size, rgba)
         for t in taps:
             t.unit = 257 if deep and not stitched else 1              # 8 bits in a picture of 16
         before, after = chain, ["[passed]hwdownload,format=rgba[out]"]
+        device, there = export.on_gpu(options, clip, ten)
         inputs = []
         if video:
-            before, after = _export_graph(d, size, clip.ten_bit, ten, [p(size, ten) for p in color.passes(color.again(clip.space[0]))], bool(cuts))
+            program = programs.file(d, "export", export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0]))
+            before, after = _export_graph(d, program, size, clip.ten_bit, ten, [p(size, ten) for p in color.passes(color.again(clip.space[0]))], bool(cuts))
             more, late = _chain(d, [p(size, clip.ten_bit) for p in last], (w, h * 3 // 2), "gray16le" if clip.ten_bit else "gray", "packed", "y0", len(taps))
             before, taps = before + more, taps + late
             if cuts:
@@ -512,7 +512,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             rate = Fraction(clip.rate)
             total = export.length(clip) - start if count == left else count
             after.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,tpad=stop_mode=clone:stop={max(0, total - count)},"
-                     f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])},setsar=0[out]")
+                     f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])},setsar=0{there}[out]")
             if sound == "sdk":
                 export.sound(clip, start, total, d / "sound.m4a")
                 inputs, options = ["-i", str(d / "sound.m4a")], ["-map", f"{4 + len(taps) + bool(lamp) if not cuts else 2 if isinstance(cuts[-1], detour.OnCpu) else 3}:a", "-c:a", "copy", *options]
@@ -521,7 +521,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             options = [*options, "-t", f"{float(total / rate):.6f}"]
         for t in taps:
             ends.callback(t.close)
-        ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path)]
+        ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-y", *device, "-init_hw_device", "opencl=ocl@va" if device else "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path)]
         raws = [*_raw(pipes[0], first[0].shape), *_raw(pipes[1], map_shape), *itertools.chain(*(t.input() for t in taps)),
                 "-thread_queue_size", "1", "-f", "rawvideo", "-pix_fmt", clip.pix_fmt, "-s", f"{lw}x{2 * lh}", "-r", str(clip.rate), "-i", str(pictures)]          # the encoder goes by this rate
         g[0] = g[0].replace("PICTURES", str(3 + len(taps)))
@@ -566,13 +566,13 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends, shown.put)
             else:
                 jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
-            head = next(jobs)                                      # forks the workers before there is a thread
+            pool.submit(int).result()                              # forks the workers before there is a thread
             p, feeds, guard = go(pool)
             try:
                 shown.start()
                 if not looks:
                     threading.Thread(target=shown.follow, args=[_decoded(clip, start, count), p], daemon=True).start()
-                for i, tables in enumerate(itertools.chain([head], jobs)):
+                for i, tables in enumerate(jobs):
                     if progress:
                         progress(i)
                     if p.poll() is not None:

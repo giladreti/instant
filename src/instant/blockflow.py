@@ -1,5 +1,8 @@
 """The SDK's block motion search (bcv::BlockFlow), used by the video denoiser: MVTools' hierarchical search with 16x16 blocks,
 whole pixels and no overlap. See docs/sdk/denoise.md."""
+import functools
+import platform
+
 import numpy as np
 from llvmlite import ir
 from numba import njit, types
@@ -51,93 +54,109 @@ def pyramid(gray):
     return out
 
 
-@intrinsic
-def _row(typing, a, b):
-    """Sum of absolute differences of the 16 bytes at two addresses, written so that LLVM finds the instruction for it (numba's loops do not)"""
-    def code(context, builder, signature, args):
-        few, wide = ir.VectorType(ir.IntType(8), 16), ir.VectorType(ir.IntType(32), 16)
-        p, q = (builder.zext(builder.load(builder.inttoptr(v, few.as_pointer()), align=1), wide) for v in args)
-        d = builder.sub(p, q)
-        d = builder.select(builder.icmp_signed("<", d, ir.Constant(wide, [0] * 16)), builder.sub(q, p), d)
-        add = cgutils.get_or_insert_function(builder.module, ir.FunctionType(ir.IntType(32), [wide]), "llvm.vector.reduce.add.v16i32")
-        return builder.zext(builder.call(add, [d]), ir.IntType(64))
-    return types.int64(types.uintp, types.uintp), code
+def _row(module, builder, p, q):
+    """Sum of absolute differences of 16 bytes"""
+    if platform.machine() in ("x86_64", "AMD64"):          # one instruction for it, which LLVM does not always find by itself
+        few, half = p.type, ir.VectorType(ir.IntType(64), 2)
+        two = builder.call(cgutils.get_or_insert_function(module, ir.FunctionType(half, [few, few]), "llvm.x86.sse2.psad.bw"), [p, q])
+        return builder.add(*(builder.extract_element(two, ir.Constant(ir.IntType(32), i)) for i in (0, 1)))
+    wide = ir.VectorType(ir.IntType(32), 16)
+    p, q = builder.zext(p, wide), builder.zext(q, wide)
+    d = builder.select(builder.icmp_signed("<", p, q), builder.sub(q, p), builder.sub(p, q))
+    add = cgutils.get_or_insert_function(module, ir.FunctionType(ir.IntType(32), [wide]), "llvm.vector.reduce.add.v16i32")
+    return builder.zext(builder.call(add, [d]), ir.IntType(64))
 
+
+@intrinsic
+def _rows(typing, a, b, w):
+    """The same of four rows at two addresses in pictures w wide. Written for LLVM, as numba makes slow loops of it"""
+    def code(context, builder, signature, args):
+        (a, b, w), few, total = args, ir.VectorType(ir.IntType(8), 16), ir.Constant(ir.IntType(64), 0)
+        for _ in range(4):
+            total = builder.add(total, _row(builder.module, builder, *(builder.load(builder.inttoptr(v, few.as_pointer()), align=1) for v in (a, b))))
+            a, b = builder.add(a, w), builder.add(b, w)
+        return total
+    return types.int64(types.uintp, types.uintp, types.uintp), code
+
+
+# `at` is a block: the addresses of the two pictures, their width and height, and the block's x and y. Numbers and not arrays, as numba
+# counts the references to an array at every call, and the threads would wait for each other's counts.
 
 @njit(cache=True, nogil=True)
-def _sad(a, b, x, y, vx, vy, enough=1 << 30):
+def _sad(at, vx, vy, enough=1 << 30):
     """Sum of absolute differences of two blocks; if it reaches `enough`, some number from there up"""
-    s, w = 0, a.shape[1]
-    p, q = a.ctypes.data + y * w + x, b.ctypes.data + (y + vy) * w + x + vx
-    for j in range(BLOCK):
-        s += _row(np.uintp(p + j * w), np.uintp(q + j * w))
-        if j & 3 == 3 and s >= enough:
+    a, b, w, _, x, y = at
+    s, p, q = 0, a + y * w + x, b + (y + vy) * w + x + vx
+    for j in range(0, BLOCK, 4):
+        s += _rows(np.uintp(p + j * w), np.uintp(q + j * w), np.uintp(w))
+        if s >= enough:
             break
     return s
 
 
 @njit(cache=True, nogil=True)
-def _check(a, b, x, y, vx, vy, best, new):
+def _check(at, vx, vy, best, new):
     """Take the vector if it costs less. best: x, y, difference, cost"""
-    h, w = a.shape
+    _, _, w, h, x, y = at
     if not (-x <= vx < w - x - BLOCK and -y <= vy < h - y - BLOCK):
         return False
-    s = _sad(a, b, x, y, vx, vy, best[3])
+    s = best[2] if vx == best[0] and vy == best[1] else _sad(at, vx, vy, best[3])
     cost = s + (new * s >> 8)
     if cost < best[3]:
-        best[:] = vx, vy, s, cost
+        best[0], best[1], best[2], best[3] = vx, vy, s, cost
         return True
     return False
 
 
 @njit(cache=True, nogil=True)
-def _square(a, b, x, y, r, cx, cy, best):
+def _square(at, r, cx, cy, best):
     for i in range(1 - r, r):
-        _check(a, b, x, y, cx + i, cy - r, best, NEW)
-        _check(a, b, x, y, cx + i, cy + r, best, NEW)
+        _check(at, cx + i, cy - r, best, NEW)
+        _check(at, cx + i, cy + r, best, NEW)
     for j in range(1 - r, r):
-        _check(a, b, x, y, cx - r, cy + j, best, NEW)
-        _check(a, b, x, y, cx + r, cy + j, best, NEW)
+        _check(at, cx - r, cy + j, best, NEW)
+        _check(at, cx + r, cy + j, best, NEW)
     for i, j in ((-r, -r), (-r, r), (r, -r), (r, r)):
-        _check(a, b, x, y, cx + i, cy + j, best, NEW)
+        _check(at, cx + i, cy + j, best, NEW)
 
 
 @njit(cache=True, nogil=True)
-def _hexagon(a, b, x, y, reach, best):
+def _hexagon(at, reach, best):
+    _, _, w, h, x, y = at
     cx, cy = best[0], best[1]
     if reach > 1:
         side = -2
         for d in range(6):
-            if _check(a, b, x, y, cx + HEX[d + 1, 0], cy + HEX[d + 1, 1], best, NEW):
+            if _check(at, cx + HEX[d + 1, 0], cy + HEX[d + 1, 1], best, NEW):
                 side = d
         if side != -2:
             cx, cy = cx + HEX[side + 1, 0], cy + HEX[side + 1, 1]
             for _ in range(1, reach // 2):
-                if not (-x <= cx < a.shape[1] - x - BLOCK and -y <= cy < a.shape[0] - y - BLOCK):
+                if not (-x <= cx < w - x - BLOCK and -y <= cy < h - y - BLOCK):
                     break
                 turn, side = side % 6, -2
                 for k in range(3):
-                    if _check(a, b, x, y, cx + HEX[turn + k, 0], cy + HEX[turn + k, 1], best, NEW):
+                    if _check(at, cx + HEX[turn + k, 0], cy + HEX[turn + k, 1], best, NEW):
                         side = turn - 1 + k
                 if side == -2:
                     break
                 cx, cy = cx + HEX[side + 1, 0], cy + HEX[side + 1, 1]
         best[0], best[1] = cx, cy
-    _square(a, b, x, y, 1, cx, cy, best)
+    _square(at, 1, cx, cy, best)
 
 
 @njit(cache=True, nogil=True)
-def _wide(a, b, x, y, best):
+def _wide(at, best):
     """x264's uneven multi-hexagon search around the zero vector, for blocks that match badly"""
     for i in range(1, BAD_RANGE, 2):
-        _check(a, b, x, y, -i, 0, best, NEW)
-        _check(a, b, x, y, i, 0, best, NEW)
+        _check(at, -i, 0, best, NEW)
+        _check(at, i, 0, best, NEW)
     for i in range(1, BAD_RANGE, 2):
-        _check(a, b, x, y, 0, i, best, NEW)                # only downwards, as the SDK does
+        _check(at, 0, i, best, NEW)                # only downwards, as the SDK does
     for i in range(1, BAD_RANGE // 4 + 1):
         for k in range(16):
-            _check(a, b, x, y, HEX4[k, 0] * i, HEX4[k, 1] * i, best, NEW)
-    _hexagon(a, b, x, y, BAD_RANGE, best)
+            _check(at, HEX4[k, 0] * i, HEX4[k, 1] * i, best, NEW)
+    _hexagon(at, BAD_RANGE, best)
 
 
 @njit(cache=True, nogil=True)
@@ -150,6 +169,7 @@ def _median(a, b, c):
     return max(min(a, b), min(max(a, b), c))
 
 
+@functools.cache
 def _tiles(rows, cols):
     """The order in which TBB hands out the blocks on one core: ranges halved down to 4 rows by 8 columns, but only SPLITS times"""
     out = []
@@ -173,13 +193,15 @@ def _search(a, b, v, tiles, top, bottom, glob, bad):
     """Improve the vectors v (rows, columns, 3: x, y, difference) of a level in place. The order matters: neighbours done already are guesses."""
     h, w = a.shape
     rows, cols = v.shape[:2]
+    pa, pb = a.ctypes.data, b.ctypes.data
     count = 0
-    guess = np.zeros((4, 3), np.int64)
+    guess, best = np.zeros((4, 3), np.int64), np.zeros(4, np.int64)
     zero = (0, 0, 0)
     for t in range(len(tiles)):
         for by in range(tiles[t, 0], tiles[t, 1]):
             for bx in range(tiles[t, 2], tiles[t, 3]):
                 x, y = bx * BLOCK, by * BLOCK
+                at = pa, pb, w, h, x, y
                 own = _clip(v[by, bx], x, y, w, h)
                 guess[1] = _clip(v[by, bx - 1], x, y, w, h) if bx else zero
                 guess[2] = _clip(v[by - 1, bx], x, y, w, h) if by else zero
@@ -193,23 +215,23 @@ def _search(a, b, v, tiles, top, bottom, glob, bad):
                     guess[0] = guess[1]
                 if top:
                     own = (guess[0, 0], guess[0, 1], guess[0, 2])
-                s = _sad(a, b, x, y, 0, 0)
-                best = np.array([0, 0, s, s + (ZERO * s >> 8)])
+                s = _sad(at, 0, 0)
+                best[:] = 0, 0, s, s + (ZERO * s >> 8)
                 for g in (_clip(glob, x, y, w, h), own):
-                    s = _sad(a, b, x, y, g[0], g[1])
+                    s = best[2] if g[0] == best[0] and g[1] == best[1] else _sad(at, g[0], g[1])
                     if s < best[3]:
                         best[:] = g[0], g[1], s, s
                 for k in range(4):
-                    _check(a, b, x, y, guess[k, 0], guess[k, 1], best, 0)
+                    _check(at, guess[k, 0], guess[k, 1], best, 0)
                 if bottom:
-                    _hexagon(a, b, x, y, 1, best)
+                    _hexagon(at, 1, best)
                 else:
                     cx, cy = best[0], best[1]
                     for r in range(1, LEVEL_PARAM + 1):
-                        _square(a, b, x, y, r, cx, cy, best)
+                        _square(at, r, cx, cy, best)
                 if by * cols + bx > 1 and best[2] > bad + bad * count // 16:
                     count += 1
-                    _wide(a, b, x, y, best)
+                    _wide(at, best)
                 v[by, bx] = best[:3]
 
 
@@ -226,14 +248,20 @@ def _global(v):
     return *(int(2 * int(s) / len(near)) for s in near.sum(0)), 0
 
 
+@njit(cache=True, nogil=True)
 def _finer(v, rows, cols):
     """The guesses for the next level: 9:3:3:1 of the four nearest vectors"""
     r, c = v.shape[:2]
-    y, x = np.minimum(np.arange(rows), 2 * r - 1), np.minimum(np.arange(cols), 2 * c - 1)
-    other = lambda i, n: np.where((i == 0) | (i >= 2 * n - 1), i // 2, i // 2 - 1 + 2 * (i % 2))
-    y0, x0, y1, x1 = (y // 2)[:, None], (x // 2)[None], other(y, r)[:, None], other(x, c)[None]
-    s = 9 * v[y0, x0] + 3 * v[y0, x1] + 3 * v[y1, x0] + v[y1, x1]
-    return np.dstack([s[..., :2] >> 3, s[..., 2:] + 8 >> 4])
+    out = np.empty((rows, cols, 3), np.int64)
+    other = lambda i, n: i // 2 if i == 0 or i >= 2 * n - 1 else i // 2 - 1 + 2 * (i % 2)
+    for y in range(rows):
+        i = min(y, 2 * r - 1)
+        for x in range(cols):
+            j = min(x, 2 * c - 1)
+            for k in range(3):
+                s = 9 * v[i // 2, j // 2, k] + 3 * v[i // 2, other(j, c), k] + 3 * v[other(i, r), j // 2, k] + v[other(i, r), other(j, c), k]
+                out[y, x, k] = s >> 3 if k < 2 else s + 8 >> 4
+    return out
 
 
 def flow(cur, ref, bad=BAD):

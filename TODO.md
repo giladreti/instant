@@ -53,10 +53,12 @@ An export at 5760x2880 with optical flow made about 2 frames per second. Measure
 - [x] **Measured a full-size export with all defaults on** (X4, 5760x2880, busy computer): 0.52 s a frame after the start, 0.21 s with `--plain`. Fusion took about 0.18 s, denoise 0.16 s; our defringe did not show in the export's time. Starting takes about 6 to 10 s.
 - [x] **Decode on the GPU**, by default. The pictures are the CPU's. ffmpeg drops a picture the GPU fails on and still reports success, so any complaint makes `instant` go on from that picture on the CPU; one decoding thread avoided the "HW busy" failures of the X4 Air clips. `INSTANT_DECODE=cpu` turns it off.
 - [x] **Decode once.** The seam search and the stitch now get the same pictures.
-- [ ] **Denoise.** The averaging already runs in OpenCL; its motion search is on the CPU, four searches a frame. Its preparation is compiled now. Move the search to OpenCL only if it still holds up the export; every block starts from its neighbours' results, so the order has to be kept to stay exact.
-- [ ] **Seam search.** The largest step left on the CPU, about 0.17 s a frame, one frame after the other. Fusion now runs beside it and reads only the points it needs. Next: both directions of the flow at once.
-- [ ] **GPU encoder, opt-in.** The video differs from the SDK's, so never the default.
-- [ ] **Keep the SDK's networks running for the web preview.** Each preview picture now starts them afresh, which takes about 10 seconds.
+- [x] **Measured step by step**, 8 and 10 bits, before and after what follows ([speed](docs/speed.md)); `tools/times.py` measures again.
+- [x] **Denoise.** Its motion search takes less than a third of the processor time it took, with the same bits. It stays on the CPU.
+- [x] **Seam search.** A sixth of the processor time, with the same bits; both directions run at once.
+- [x] **Starting**: 3 to 4 s in place of 8 to 15 on a busy computer. The driver keeps the compiled OpenCL programs.
+- [x] **GPU encoder, opt-in**: `--codec hevc_vaapi`. Worth it for 10 bits, where x265 holds the export up. The video differs from the SDK's, so never the default.
+- [x] **The SDK's networks go on running for the web preview**, for five minutes. That saves about 1 s a preview with the AI stitch and hardly anything with the others; more (opening one took 7 s) when the SDK's library has left the memory.
 
 ## 4. Tests that do not force one look
 

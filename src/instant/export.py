@@ -3,10 +3,12 @@ import multiprocessing
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction
+from pathlib import Path
 
 import numpy as np
 
 SOUND = "sdk", "copy", "none"
+GPU, DEVICE = "hevc_vaapi", Path("/dev/dri/renderD128")     # an encoder in the graphics chip; its H.264 stops at 4096 pixels
 RATE, FRAME = 48000, 1024                                 # of the sound
 
 
@@ -25,11 +27,25 @@ def samples(clip, frames):
 def encoder(clip, codec="libx264", bitrate=None, ten=False):
     """The settings the SDK gives its software encoders, as ffmpeg options. bitrate: by default that of the clip's first track.
     libx264 makes a slice per processor, in the SDK too."""
+    rate, every = str(bitrate or clip.bitrate), str(int(float(Fraction(clip.rate)) + .5))
+    if codec == GPU:
+        if not DEVICE.exists():
+            raise ValueError(f"{GPU} needs a graphics chip that ffmpeg reaches through VAAPI, and there is no {DEVICE}")
+        return ["-c:v", GPU, "-profile:v", "main10" if ten else "main", "-tag:v", "hvc1", "-b:v", rate, "-g", every]
     if ten:
         codec = "libx265"
     own = ["-profile:v", "main10" if ten else "main", "-tag:v", "hvc1", "-x265-params", "log-level=error"] if codec == "libx265" else \
           ["-profile:v", "baseline", "-level", "41", "-x264-params", "force-cfr=1"]
-    return ["-c:v", codec, "-preset", "veryfast", "-tune", "zerolatency", "-b:v", str(bitrate or clip.bitrate), "-g", str(int(float(Fraction(clip.rate)) + .5)), *own]
+    return ["-c:v", codec, "-preset", "veryfast", "-tune", "zerolatency", "-b:v", rate, "-g", every, *own]
+
+
+def on_gpu(options, clip, ten):
+    """For ffmpeg, if these options are for the encoder in the graphics chip: the device, called va, and the end of the filters.
+    The range is named, as ffmpeg would make the smaller one of full range pictures"""
+    if GPU not in options:
+        return [], ""
+    span = "pc" if clip.full_range else "tv"
+    return ["-init_hw_device", f"vaapi=va:{DEVICE}"], f",scale=in_range={span}:out_range={span},format={'p010le' if ten else 'nv12'},hwupload=derive_device=vaapi"
 
 
 def sound(*a):
