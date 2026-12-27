@@ -147,18 +147,25 @@ def test_words_offered(line, offered, folder):
     subprocess.run([sys.executable, "-m", "instant"], env=ENV | e, cwd=folder, capture_output=True); assert sorted((folder / ".out").read_text().split("\n")) == sorted(offered or [""])
 
 
+@pytest.fixture
+def program(tmp_path_factory):
+    """The command as an install makes it, but of this code: the installed one may be older"""
+    f = tmp_path_factory.mktemp("bin") / "instant"; f.write_text(f"#!{sys.executable}\nfrom instant.start import run\nrun()\n"); f.chmod(0o755); return f
+
+
 @pytest.mark.skipif(not shutil.which("fish"), reason="no fish")
-def test_fish(folder):
+def test_fish(folder, program):
     script = subprocess.run([sys.executable, "-m", "instant", "completion", "fish"], env=ENV, capture_output=True, text=True).stdout
+    script, n = re.subn(r"^    \S*instant (?=8>&1)", f"    {program} ", script, flags=re.M); assert n == 1
     ask = lambda line: [x.split("\t") for x in subprocess.run(["fish", "--no-config", "-c", script + "\ncomplete -C $argv[1]", line], cwd=folder, env=ENV, capture_output=True, text=True).stdout.splitlines()]
     for line, offered in OFFERED: assert sorted(x[0] for x in ask(line)) == sorted(offered), line
     assert ask("uv run instant sh") == [["sheet", "the whole clip in one picture"]] == ask("echo a; instant sh") and ["my clip.insv"] in ask('instant video "my')
 
 
-@pytest.mark.skipif(not (shutil.which("bash") and Path(sys.executable).with_name("instant").exists()), reason="not installed")
-def test_bash(folder):
+@pytest.mark.skipif(not shutil.which("bash"), reason="no bash")
+def test_bash(folder, program):
     ask = lambda line, n: subprocess.run(["bash", "--norc", "-c", f"source <(instant completion bash); COMP_LINE='{line}' COMP_POINT={len(line)} COMP_TYPE=9 COMP_WORDS=({line}) COMP_CWORD={n}; _python_argcomplete instant; printf '%s\\n' \"${{COMPREPLY[@]}}\""],
-                                         cwd=folder, env=ENV | {"PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"}, capture_output=True, text=True).stdout.split("\n")[:-1]
+                                         cwd=folder, env=ENV | {"PATH": f"{program.parent}:{os.environ['PATH']}"}, capture_output=True, text=True).stdout.split("\n")[:-1]
     assert [x.strip() for x in ask("instant vi", 1)] == ["video"] and ask("instant video ", 2) == ["a.insv", "my\\ clip.insv", "sub\\ dir/"]
 
 

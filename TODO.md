@@ -95,7 +95,7 @@ Left out on purpose: `look360`'s seam options (several-band blending, colour mat
 
 Maybe later: **music**. The raw sound is already a stage of its own between decoding and encoding, so it has a place to go.
 - [x] **HDR, and black and white, stay buttons** with one strength slider (the user, 2026-12-28). Sliders and a preset were tried and dropped.
-- [ ] **A modern command line** (the user, 2026-12-28): colours, completion with Tab, a progress bar. Branch `modern-cli`.
+- [x] **A modern command line** (the user, 2026-12-28): grouped help in colour, Tab completion for fish, bash and zsh (`instant completion`; zsh untested), a progress bar, "did you mean". argparse kept, as projects and the page check their options with it.
 
 ## 6. Walkthrough film
 
@@ -128,3 +128,19 @@ Cannot be finished or checked without it; no hurry.
 ## Answered
 
 - **The X4 had standard lens guards on** (user, 2026-12-26), as its clips and photos say. The SDK ignores that unless told, and so did `instant`; the user then chose `--accessory auto` as the default (section 1).
+
+## Last of all, when everything above is done
+
+- [ ] **New README** (the user, 2026-12-28). About what the program can do, not about whether it matches the SDK: that stays in `docs/sdk/`, with one link. In this order:
+  1. The walkthrough film at the top: a picture out of it that opens the video. It needs the finished film.
+  2. What it does, in a few lines, with ordinary pictures, and how to start it.
+  3. The features people come for: the web editor (folder with moving previews, timeline, steering while it plays, live colours, before/after line), finding and following objects with outlines and names,
+     flat views and small world, looks and `enhance`, fog removal, denoise, defringe, deflicker, lens guards found by themselves, stitches, photos, project files, small tools.
+  4. Rendering on the graphics chip: what runs there (stitching through OpenCL, decoding) and `--codec hevc_vaapi`, with measured times and on what they were measured.
+  5. The command line: Tab, progress bar, examples. Then cameras, what has to be installed, what needs the SDK's folder, and links to the documents.
+  Say plainly what is experimental or untested. Every command in it is run once before it is called done. Pictures and film show the user's own clips and other people's faces: fine here (the user),
+  but to be looked at again before the project is ever put online. No pictures from the X5 and X6 test clips.
+- [x] **The skill for agents** (the user, 2026-12-28): `.claude/skills/edit-clip`, adapted from look360, so that an agent can edit footage with `instant`. Tried by an agent that knew nothing else; what it stumbled over is in it now.
+- [ ] **A private GitHub project, and `main` pushed to it** (the user, 2026-12-28). The very last step, after the README. Private, only `main`, no other branch. Before the push look through the whole history, not only the last
+  version: no clips, frames of the X5 and X6 test clips, SDK files, captures, networks, or keys. Say what footage is in it (film, pictures) and its size; GitHub refuses files above 100 MB.
+
