@@ -15,6 +15,7 @@ import numpy as np
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, finder, fog, lampflicker, meta, objects, parallax, photodenoise, project, render, sdkdeflicker, sdkdefringe, sdknet, sphere, track, view, watch, web
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, view, web, watch
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, suggest, view, web, watch
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, player, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, suggest, view, web, watch
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -354,6 +355,11 @@ def follow(a):
     note(f"{o.name}: seen in {sum(s is not None for s in way.sights)} of {len(way.sights)} frames looked at, {len(keys)} keyframes in {a.out}")
     for p, q in way.lost:
         note(f"lost from {p:.1f} to {q:.1f} s")
+def sphere(a):
+    page = player.make(a.video, a.out)
+    print(page)
+    if a.play:
+        player.play(page, a.video)
 
 
 def serve(a):
@@ -526,6 +532,12 @@ def parser():
     q.add_argument("--shots", type=whole(1, 100), default=6, metavar="N", help="at most this many, 6 by default")
     q.add_argument("--length", type=float, default=6., metavar="SECONDS", help="of a shot, about; 6 by default. Neighbours that look the same way become one")
     q.set_defaults(run=suggestions)
+    q = s.add_parser("player", help="a web page beside a 360 video that plays it as a sphere", description="Writes NAME.html beside NAME.mp4: drag to look around, wheel to zoom out to a small world. It needs only the "
+                     "video and a browser, and loads nothing from the internet. Opened by a double click, browsers want the video chosen once; --play shows it at once")
+    q.add_argument("video", type=Path, help="the whole sphere, as insv video makes it")
+    q.add_argument("-o", "--out", type=Path, metavar="FILE", help="another name, in the same folder")
+    q.add_argument("--play", action="store_true", help="show it in the browser now, from a small server for this computer only")
+    q.set_defaults(run=sphere)
     q = s.add_parser("web", help="the web UI, on this computer only")
     q.add_argument("path", type=Path, nargs="?", default=Path("."), help="a clip or a folder of clips; default: this folder")
     q.add_argument("--out", type=Path, default=Path("exports"), help="folder for exports, default ./exports")

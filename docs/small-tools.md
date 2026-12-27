@@ -35,3 +35,18 @@ How it decides, five pictures a second of the small copy (one is made if there i
 
 Tried on X4 clips by eye. In a canyon it chose the person at the rope, the waterfall and the group on the bank. On a walk along a rock wall it proposed the wall three times: beside a walking camera whatever is near does move past. There it is
 of no use.
+
+## 360 player
+
+```bash
+uv run insv video clip.insv film.mp4
+uv run insv player film.mp4 --play
+```
+
+Writes `film.html` beside `film.mp4`, a page that plays the video as a sphere: drag, or the arrow keys, to look around; wheel, two fingers or `+` `-` to zoom, out to a small world; space, `F` full screen, `M` sound, `R` ahead again. It is a
+single file, needs a browser with WebGL 2 and loads nothing but the video. Keep both together when you copy them.
+
+- **Opened by a double click, it asks for the video once.** Browsers do not let a page that is itself a file read another file, not even beside it. Choose the video in the dialog or drop it on the page; it stays on your computer. With `--play`,
+  or from any web server, it starts at once. `--play` serves these two files, to this computer only, until Ctrl-C.
+- Browsers play H.264. H.265 depends on browser and graphics chip, and 10 bit clips become H.265: the page says so when it cannot play one. `--no-denoise` gives H.264 (see [what to use when](what-to-use-when.md)).
+- Only the whole sphere, twice as wide as high. A flat view is an ordinary video already.

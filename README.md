@@ -90,6 +90,7 @@ Only this computer can reach the page, and it loads nothing from the internet.
 ```bash
 uv run insv sheet clip.insv sheet.jpg                         # the clip in one picture: time down, directions across
 uv run insv suggest clip.insv -o plan.json                    # a project with shots where something moves
+uv run insv player film.mp4 --play                            # a page beside a 360 video that plays it as a sphere
 ```
 
 [Small tools](docs/small-tools.md) says more.

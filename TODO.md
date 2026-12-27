@@ -90,6 +90,7 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **Clip library:** a folder page with thumbnails.
 - [x] **Contact sheet:** `insv sheet` ([small tools](docs/small-tools.md)). Not on the web page yet.
 - [x] **Shot suggestions:** `insv suggest` writes a project with shots where something moves. It finds movement, not what is interesting; beside a walking camera that is often only the nearest wall. Not on the web page yet.
+- [x] **Standalone 360 player:** `insv player`, a page beside an exported 360 video. Not on the web page yet.
 
 Left out on purpose: `look360`'s seam options (several-band blending, colour matching between lenses, steady seam).
 
