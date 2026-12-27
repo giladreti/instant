@@ -44,6 +44,8 @@ More: [parallax](own/aiflow.md), [AI stitch](sdk/ai-stitch.md).
 | Lens guards on an X4 | nothing, the clip says so and `insv` follows it |
 | Lens guards or a dive case on another camera | name it with `--accessory`; those clips are not read for it yet |
 | Flat or dull colours | `--enhance vivid`, or `natural` for less |
+| Dark ground under a bright sky, or a dramatic picture | `--look hdr`, with `--look-strength 50` for less |
+| Black and white | `--look bw` |
 | Violet rims at bright edges | nothing, `--defringe` is on; give a number above 50 for more |
 | Flickering lamps that you can see, and the SDK is installed | `--sdk FOLDER --sdk-deflicker`; it acts where the camera noted flicker. Off by default, as it smears whatever moves: a fan's five blades became ten pale ones |
 | A milky patch that stays put while the camera moves | `--defog 100`, less if shaded ground gets too dark; clips of 24 seconds or more ([how](own/fog.md)) |

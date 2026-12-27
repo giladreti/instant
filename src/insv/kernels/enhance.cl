@@ -1,20 +1,28 @@
 /* Automatic enhancement of our own, after insv/enhance.py; nothing of the SDK's is in it. The including program defines STRENGTH
- * and the values of the style. Pictures are 360 degrees wide and 180 high: columns wrap round, rows count by their area on the sphere. */
+ * and the values of the style. Pictures are 360 degrees wide and 180 high: columns wrap round, rows count by their area on the sphere.
+ * looks.py uses its smooth copy too, and may define FLAT 1 for an ordinary picture and WEIGHTS for another mix of the channels. */
+#ifndef FLAT
+#define FLAT 0
+#endif
+#ifndef WEIGHTS
+#define WEIGHTS 0.2126f, 0.7152f, 0.0722f
+#endif
 constant sampler_t PIX = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_CLAMP_TO_EDGE | CLK_FILTER_NEAREST;
 constant sampler_t SOFT = CLK_NORMALIZED_COORDS_TRUE | CLK_ADDRESS_REPEAT | CLK_FILTER_LINEAR;
 #define LEVELS 256
 #define RADIUS 16                         /* rows of the small picture, 11 degrees */
 #define EDGE 0.01f                        /* a contrast of 0.1 and more counts as an edge */
 
-float luma(float3 c) { return dot(c, (float3)(0.2126f, 0.7152f, 0.0722f)); }
+float luma(float3 c) { return dot(c, (float3)(WEIGHTS)); }
 float high(float3 c) { return max(c.x, max(c.y, c.z)); }
 float low(float3 c) { return min(c.x, min(c.y, c.z)); }
 float at(int i) { return i / (float)(LEVELS - 1); }
-float area(int y, int h) { return sinpi((y + 0.5f) / h); }
+float area(int y, int h) { return FLAT ? 1.0f : sinpi((y + 0.5f) / h); }
 
 /* bilinear; round the sides, but not over the poles */
 float4 soft(read_only image2d_t im, float2 p) {
-  float edge = 0.5f / get_image_height(im);
+  float edge = 0.5f / get_image_height(im), side = 0.5f / get_image_width(im);
+  if (FLAT) p.x = clamp(p.x, side, 1.0f - side);
   return read_imagef(im, SOFT, (float2)(p.x, clamp(p.y, edge, 1.0f - edge)));
 }
 
@@ -115,7 +123,7 @@ float2 across(read_only image2d_t im, int2 p, int first) {
   int r = min((int)(RADIUS / area(p.y, n.y)), n.x / 4);
   float2 s = 0;
   for (int i = -r; i <= r; i++) {
-    float4 c = read_imagef(im, PIX, (int2)((p.x + i + n.x) % n.x, p.y));
+    float4 c = read_imagef(im, PIX, (int2)(FLAT ? clamp(p.x + i, 0, n.x - 1) : (p.x + i + n.x) % n.x, p.y));
     float y = luma(c.xyz);
     s += first ? (float2)(y, y * y) : c.xy;
   }

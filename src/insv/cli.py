@@ -1,6 +1,5 @@
 """insv: stitch Insta360 clips with the MediaSDK's own arithmetic."""
 import argparse
-import itertools
 import json
 import os
 import signal
@@ -12,20 +11,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, finder, fog, lampflicker, meta, objects, parallax, photodenoise, project, render, sdkdeflicker, sdkdefringe, sdknet, sphere, track, view, watch, web
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, view, web, watch
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, suggest, view, web, watch
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, player, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, suggest, view, web, watch
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, player, project, redate, render, sdkdefringe, sdkdeflicker, sdknet, sheet, suggest, view, web, watch
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, finder, fog, lampflicker, looks, meta, objects, parallax, photodenoise, player, project, redate, render, sdkdeflicker, sdkdefringe, sdknet, sheet, sphere, suggest, track, view, watch, web
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
-
-
-def percent(text):
-    if not text.isdigit() or int(text) > 100:
-        raise argparse.ArgumentTypeError(f"a whole number from 0 to 100, not {text!r}")
-    return int(text)
 
 
 def size(text):
@@ -62,6 +51,8 @@ def span(text):
     if not (w and h and max(w, h) <= 120):
         raise argparse.ArgumentTypeError(f"WIDTHxHEIGHT in degrees, up to 120, not {text!r}")
     return w, h
+
+
 def whole(low, high):
     def number(text):
         if not text.isdecimal() or not low <= int(text) <= high:
@@ -186,7 +177,7 @@ def frames(a):
     if c.photo:
         return save(c, a, look, a.out / "0.png")
     c.fog = defog(a, c, a.start, a.count)
-    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a, c)[0], look=look, shell=a.cooling_shell, lamp=lamp(a, c, a.start, a.count))
+    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a, c, flat=bool(look))[0], look=look, shell=a.cooling_shell, lamp=lamp(a, c, a.start, a.count))
 
 
 def photo(a):
@@ -202,7 +193,7 @@ def photo(a):
 def save(c, a, look, out):
     if a.sdk_defringe:
         raise ValueError("the SDK has no defringe for photos")
-    c.save(a.size, out, a.flowstate, a.stitch, passes(a, c)[0], look, a.fusion, a.denoise, a.cooling_shell, a.sdk)
+    c.save(a.size, out, a.flowstate, a.stitch, passes(a, c, flat=bool(look))[0], look, a.fusion, a.denoise, a.cooling_shell, a.sdk)
 
 
 def deep(a, c):
@@ -221,7 +212,7 @@ def coder(a, c, ten):
 
 def pictures(a, c, start, count, look, ten):
     """What render.video is told about the pictures"""
-    before, last = passes(a, c, ten, True)
+    before, last = passes(a, c, ten, True, bool(look))
     steady = sdkdeflicker.step(c, start, count, lambda: sdknet.Motion(sdknet.folder(a.sdk))) if a.sdk_deflicker else None
     return dict(stabilise=a.flowstate, stitch=a.stitch, fusion=a.fusion, ten=ten, passes=before, last=last, lock=a.lock, look=look, denoise=a.denoise, shell=a.cooling_shell, deflicker=steady, lamp=lamp(a, c, start, count))
 
@@ -303,7 +294,7 @@ def looked(a):
     return {"flowstate": a.flowstate, "lock": a.lock, "accessory": a.accessory, "plain": a.plain}
 
 
-def counted(what):
+def part(what):
     """progress for `what`, on a terminal"""
     return (lambda n, of: print(f"\r{what} {100 * n // max(of, 1)} %", end="\n" if n == of else "", file=sys.stderr, flush=True)) if sys.stderr.isatty() else None
 
@@ -314,7 +305,7 @@ def find(a):
     if whole and c.clip.photo:
         raise ValueError("a photo has one moment only")
     if whole:
-        found = track.throughout(nets, c, a.first or 0, a.to, a.shapes, progress=counted("looking"))
+        found = track.throughout(nets, c, a.first or 0, a.to, a.shapes, progress=part("looking"))
     else:
         found = track.suggest(nets, c, a.at, a.shapes)
     if a.out:
@@ -347,7 +338,7 @@ def follow(a):
         x, y = a.box[0] / 2, a.box[1] / 2
         box = np.stack(sphere.angles(sphere.direction(np.array([-x, x, x, -x]), np.array([y, y, -y, -y])) @ sphere.axes(sphere.direction(a.yaw, a.pitch)).T), -1)
     thing = track.outline(nets, c.frame(round(a.at * float(c.rate))), box=box) if a.box else None
-    way = track.track(nets, c, a.at, a.yaw, a.pitch, a.first or 0, a.to, counted("following"), thing=thing)
+    way = track.track(nets, c, a.at, a.yaw, a.pitch, a.first or 0, a.to, part("following"), thing=thing)
     [o] = objects.name([way.object(by="marked")])
     keys = o.keys(way.frames[0] / way.rate, way.frames[-1] / way.rate, calm=a.calm, within=a.within, fill=a.fill and a.fill / 100, aspect=a.size[0] / a.size[1])
     Path(a.out).write_text("[" + ",\n ".join(map(json.dumps, keys)) + "]\n")
@@ -356,7 +347,9 @@ def follow(a):
     note(f"{o.name}: seen in {sum(s is not None for s in way.sights)} of {len(way.sights)} frames looked at, {len(keys)} keyframes in {a.out}")
     for p, q in way.lost:
         note(f"lost from {p:.1f} to {q:.1f} s")
-def sphere(a):
+
+
+def around(a):
     page = player.make(a.video, a.out)
     print(page)
     if a.play:
@@ -392,7 +385,7 @@ def serve(a):
     web.serve(a.path, a.out, a.port)
 
 
-def passes(a, clip, ten=False, video=False):
+def passes(a, clip, ten=False, video=False, flat=False):
     """What the pictures go through after the stitch, in the SDK's order, and what the first YUV form of a video does. A video has a
     denoiser of its own, see render.video, and so has a photo"""
     out, last, rate = [], [], float(Fraction(clip.rate))
@@ -412,12 +405,13 @@ def passes(a, clip, ten=False, video=False):
                 last = sdkdefringe.last(network, rate)
     if a.denoise and not video and not clip.photo:
         out += denoise.passes(a.size)
-    return out + defringe.passes(a.defringe) + colours(a), last            # defringe first: brightened things look like blown out light
+    return out + defringe.passes(a.defringe) + colours(a, flat), last            # defringe first: brightened things look like blown out light
 
 
-def colours(a):
-    """The last of the passes: all that --enhance and the sliders do"""
-    return (enhance.passes(a.enhance, a.enhance_strength) if a.enhance else []) + adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS})
+def colours(a, flat=False):
+    """The last of the passes: all that --enhance, --look and the sliders do. flat: on a flat view, not on the sphere"""
+    return (enhance.passes(a.enhance, a.enhance_strength) if a.enhance else []) + (looks.passes(a.look, a.look_strength, flat) if a.look else []) \
+        + adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS})
 
 
 def clip_options(q):
@@ -446,6 +440,8 @@ def stitch_options(q):
     g.add_argument("--defog", type=percent, default=0, metavar="N", help="off by default. Take off the grey veil that a fogged or smeared lens lays over the picture, 0 to 100: how much of it. Measures first where on each lens it sits, from half a minute or more of the clip, and changes nothing where the lenses are clear. Sharpness that the fog took does not come back. Not for photos")
     g.add_argument("--enhance", choices=tuple(enhance.STYLES), help="off by default. Set brightness, contrast and colour by what is in the picture, before the sliders: natural is restrained, vivid has more punch")
     g.add_argument("--enhance-strength", type=percent, default=100, metavar="N", help="0 to 100, the default")
+    g.add_argument("--look", choices=tuple(looks.LOOKS), help="off by default. A ready-made look, after --enhance and before the sliders: hdr opens shadows, holds bright skies back and brings out detail; bw is black and white. For more local contrast alone use --definition")
+    g.add_argument("--look-strength", type=percent, default=100, metavar="N", help="0 to 100, the default")
     g = q.add_argument_group("what needs the MediaSDK", "these and --stitch sdk-ai use networks that run in your own copy of it, see docs/sdk/defringe-colour-plus.md, deflicker.md and ai-stitch.md")
     g.add_argument("--sdk", metavar="FOLDER", help="the SDK's folder, the one with lib and bin/models; default: the environment's INSV_SDK")
     g.add_argument("--sdk-colorplus", action="store_true", help="the SDK's colour plus: colours set by what is in the picture, and local contrast")
@@ -537,6 +533,8 @@ def parser():
     q.add_argument("--track", metavar="FILE", help="also write where the thing was, with outlines, as insv find -o does")
     looking_options(q)
     q.set_defaults(run=follow)
+
+
     q = s.add_parser("sheet", help="a contact sheet: the whole clip in one picture, time down, directions across", description="Quick and rough, from the camera's small copy (.lrv) where there is one. "
                      "The seconds and yaws it names are those of project files. A photo gives one row")
     q.add_argument("clip", type=Path)
@@ -559,7 +557,7 @@ def parser():
     q.add_argument("video", type=Path, help="the whole sphere, as insv video makes it")
     q.add_argument("-o", "--out", type=Path, metavar="FILE", help="another name, in the same folder")
     q.add_argument("--play", action="store_true", help="show it in the browser now, from a small server for this computer only")
-    q.set_defaults(run=sphere)
+    q.set_defaults(run=around)
     q = s.add_parser("date", help="when clips and photos were recorded; corrects it after a wrong camera clock. The only command that writes to camera files",
                      description="Without --set: says when a file was recorded. With it: shows what would change, and writes only with --write. Changed are the dates inside the file, in place; "
                                  "not the pictures, the name or the file's own time. See docs/date.md")

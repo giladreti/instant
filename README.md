@@ -124,6 +124,8 @@ Our own, with networks that are fetched once: `uv sync --extra track`, then `uv 
 Not the SDK's but our own is `--enhance natural` or `--enhance vivid`, with `--enhance-strength` 0 to 100: it sets brightness, contrast and colour by what is in the
 picture ([how](docs/own/enhance.md)). It is off by default, and with it the pictures are no longer those of the SDK.
 
+`--look hdr` and `--look bw` are ready-made looks, our own as well, with `--look-strength` 0 to 100 ([how](docs/own/looks.md)). For clarity there is `--definition`.
+
 `--deflicker auto|50|60` is our own too: it takes away the bands that flickering lamps leave in short exposures, worked out from the clip's exposure times and gyro
 ([how](docs/own/deflicker.md)). **Tested on simulated light only**, as we have no clip with such lamps. Off by default; with it the SDK's deflicker is left out. `auto` changes only what it
 recognises. `50` and `60` (the mains' Hz) remove without asking, so use them only where you see bands: `60` at 30 or 60 frames a second and `50` at 25 or 50, where `auto` cannot tell bands from the scene.

@@ -1,4 +1,5 @@
 """What the command line does when nothing is asked for: on where it can work, off with --plain, and an error only for what was asked for by name"""
+import ast
 from pathlib import Path
 from types import SimpleNamespace as N
 
@@ -75,3 +76,13 @@ def test_photo_denoise_without_the_sdk(monkeypatch, tmp_path):
     monkeypatch.setattr(sdknet, "folder", none)
     for iso, on in ((100, True), (800, False)):
         monkeypatch.setattr(cli.photodenoise, "iso", lambda jpeg: iso); assert ask(monkeypatch, c=clip(photo=True, tmp=tmp_path))[0].denoise == on
+
+
+@pytest.mark.parametrize("path", sorted(Path(cli.__file__).parent.glob("*.py")), ids=lambda p: p.stem)
+def test_no_name_is_defined_twice(path):
+    """Two branches that each add a function of the same name merge without a conflict, and the later one silently wins"""
+    body = ast.parse(path.read_text()).body
+    made = [n.name for n in body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
+    brought = {a.asname or a.name.split(".")[0] for n in body if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    assert len(made) == len(set(made)) and not brought & set(made)
+

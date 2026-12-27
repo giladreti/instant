@@ -77,7 +77,7 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **Object tracking:** `insv find` and `insv track` ([how](docs/tracking.md)): finds people, animals, vehicles and boats, follows them or anything else, and writes keyframes. All of it is on the web page, too. The finder's network has an AGPL licence: no problem for personal use, but it matters if `insv` is ever distributed.
 - [x] **Fog removal:** `--defog` measures the grey veil of a fogged or smeared lens and subtracts it ([how](docs/own/fog.md)).
 - [x] **Clean-up for narrow views:** tried and left out, as it takes real detail and hardly any false texture ([why](docs/own/clean.md)).
-- [ ] **Looks:** ready-made HDR and black and white, clarity.
+- [x] **Looks:** `--look hdr` and `--look bw`; clarity is `--definition`, which does the same ([looks](docs/own/looks.md)). The strengths are the user's to judge; not on the web page yet.
 - [x] **Colours at once:** the page's shader does the sliders; changing only colours does not stitch again.
 - [x] **Pictures along the timeline**, above the shot's bar.
 - [x] **The panel follows the selection:** a keyframe clicked on the timeline is alone in it; the full list is folded.

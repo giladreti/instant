@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 import numpy as np, pytest
-from insv import adjust, cli, sdknet
+from insv import cli, sdknet
 
 def fake(d):
     for f in (sdknet.LIBRARY, *("bin/models/" + m for m in (sdknet.COLORPLUS, sdknet.DEFRINGE, sdknet.DEFRINGE_AIR, sdknet.DEFLICKER, sdknet.FLOW))):
@@ -31,14 +31,14 @@ def test_no_deflicker_model(tmp_path):
 
 def test_deflicker_needs_the_sdk_for_video_only(monkeypatch):
     monkeypatch.delenv("INSV_SDK", raising=False)
-    a = type("A", (), dict(dict.fromkeys(adjust.SLIDERS, 0), sdk=None, stitch="template", sdk_colorplus=False, sdk_defringe=False, sdk_deflicker=True, denoise=False, defringe=0, enhance=None))
+    a = cli.parser().parse_args(["frames", "a.insv", "x", "--plain", "--stitch", "template"]); a.defringe, a.denoise, a.sdk_deflicker = 0, False, True
     clip = type("C", (), {"rate": "30"})
     assert cli.passes(a, clip) == ([], [])
     with pytest.raises(ValueError, match="--sdk or INSV_SDK"): cli.passes(a, clip, video=True)
 
 def test_stitch_without_sdk(monkeypatch):
     monkeypatch.delenv("INSV_SDK", raising=False)
-    a = type("A", (), dict(dict.fromkeys(adjust.SLIDERS, 0), sdk=None, stitch="sdk-ai", sdk_colorplus=False, sdk_defringe=False, sdk_deflicker=False, denoise=False, defringe=0, enhance=None))
+    a = cli.parser().parse_args(["frames", "a.insv", "x", "--plain", "--stitch", "sdk-ai"]); a.defringe, a.denoise, a.sdk_deflicker = 0, False, False
     with pytest.raises(ValueError, match="--sdk or INSV_SDK"): cli.passes(a, type("C", (), {"rate": "30"}))
 
 def test_helper_ends_with_its_parent():
