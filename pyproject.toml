@@ -17,6 +17,9 @@ insv = "insv.cli:main"
 parallax = [
     "openvino>=2026.5.1",
 ]
+track = [
+    "openvino>=2026.5.1",
+]
 
 [dependency-groups]
 dev = ["pytest", "pillow", "pyopencl", "capstone", "scipy"]

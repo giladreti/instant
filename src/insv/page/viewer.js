@@ -113,6 +113,12 @@ function reachOf(v,r){const up=Math.tan(v.fov*RAD/2);if(!paniniOn(v,r))return[up
 function axesOf(v){                     // view.rotation, column by column
  const[sy,cy,sp,cp,sr,cr]=[-v.yaw,v.pitch,v.roll].flatMap(a=>[Math.sin(a*RAD),Math.cos(a*RAD)]);
  return[cy*cr+sy*sp*sr,cp*sr,cy*sp*sr-sy*cr,sy*sp*cr-cy*sr,cp*cr,sy*sr+cy*sp*cr,sy*cp,-sp,cy*cp]}
+function pointAt(v,r,x,y){               // the direction at a place of the picture, 0 to 1 from the left and the top; [yaw, pitch] in degrees
+ if(v.whole)return[(x-.5)*360,(.5-y)*180];
+ const m=axesOf(v),[rx,ry]=reachOf(v,r),d=v.distance,a=(2*x-1)*rx,b=(1-2*y)*ry;let c;
+ if(paniniOn(v,r)){const k=a/(d+1),f=Math.asin(clamp(k*d/Math.hypot(1,k),-1,1))+Math.atan(k),t=b*(d+Math.cos(f))/(d+1),n=Math.hypot(1,t);c=[Math.sin(f)/n,t/n,-Math.cos(f)/n]}
+ else{const q=a*a+b*b+1,u=(d+Math.sqrt(Math.max(0,d*d-q*(d*d-1))))/q;c=[a*u,b*u,d-u]}
+ const w=[0,1,2].map(i=>c[0]*m[i]+c[1]*m[3+i]+c[2]*m[6+i]);return[Math.atan2(w[0],-w[2])/RAD,Math.asin(clamp(w[1]/Math.hypot(...w),-1,1))/RAD]}
 const perPixel=(v,r,h)=>2*reachOf(v,r)[1]*(paniniOn(v,r)?1:1+v.distance)/h/RAD;       // degrees that one pixel is in the middle
 
 // ---- drawing

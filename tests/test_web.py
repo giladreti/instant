@@ -190,6 +190,16 @@ def test_colours_alone_are_not_stitched_again(film, monkeypatch, tmp_path):
     finally:
         app.close()
 
+def test_fog_is_measured_once(site, monkeypatch, tmp_path):
+    """Each map of a clip is kept, one that found nothing too; a render takes the same ones"""
+    a, asked = np.full((60, 60), .1, np.float32), []
+    monkeypatch.setattr(web.fog, "measure", lambda clip, nodes, progress=None: asked.append(list(nodes)) or {(k, i): a * k if i and k else None for k in nodes for i in (0, 1)}); web._keep_fog()
+    clip = render.Clip.open(0); first = web.fog.measure(clip, range(2)); again = web.fog.measure(clip, range(1, 3)); assert asked == [[0, 1], [2]]
+    assert first[0, 0] is first[0, 1] is again[1, 0] is None and (again[1, 1] == first[1, 1]).all() and (again[2, 1] == 2 * a).all()
+    assert json.loads(site("GET", "/api/clip/0")[1])["fog"].startswith("it takes a clip of") and site("GET", "/api/fog/0?n=3")[0] == 400                    # 100 frames are too short
+    monkeypatch.setattr(web.fog, "lacks", lambda c: None); assert json.loads(site("GET", "/api/fog/0?n=3")[1]) == {"state": "ready", "clear": False}
+    q = web.urllib.parse.urlencode({"n": 7, "options": json.dumps({"defog": 60})}); site("GET", "/api/frame/0?" + q); assert "--defog=60" in site.seen[0] and web._program({"defog": 60}) == "insv.web" and web._program({"defog": 0}) == "insv"
+
 def test_look(site):
     code, table = site("GET", "/api/look?values=%7B%22exposure%22:50%7D"); assert code == 200 and table == web.adjust.table({"exposure": 50}).tobytes() and len(table) == 2187
     for bad in ("[1]", "%7B%22exposure%22:101%7D", "x"): assert site("GET", "/api/look?values=" + bad)[0] == 400
@@ -211,6 +221,7 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             b.js("seek(.4)"); b.wait("!video.seeking&&seen===12"); b.click("#addk"); b.drag((400, 300), (300, 340)); assert b.js("[shot().keys.length,dirty]") == [2, True]
             b.key("ArrowLeft"); assert b.js("frameOf(T)") == 11
             for tab in ("flat", "color", "fix", "info", "help", "objects", "timeline"): b.click(f"[data-tab={tab}]"); assert b.js(f"$('tab-{tab}').offsetHeight") > 0
+            assert b.js("$('fognote').textContent").startswith("Not for this clip") and b.js("$('defogs').querySelector('input').disabled")
             path = [{"time": t, "yaw": y, "pitch": -y / 3, "roll": 0, "fov": 60 + y / 2, "distance": 0, "move": m} for t, y, m in ((0, 0, "ease"), (.1, 20, "smooth"), (.2, 50, "smooth"), (.35, 40, "smooth"), (.4, 70, "linear"), (.5, 10, "hold"), (.6, 0, "ease"))]
             move = view.path(path); times = [i / 90 for i in range(60)]
             for t, seen in zip(times, b.js(f"{json.dumps(times)}.map(t=>pathAt({json.dumps(path)},t))")): assert all(abs(seen[k] - getattr(move.at(t), k)) < 1e-9 for k in seen), t       # the page has view.Move once more
@@ -221,8 +232,8 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             x = r[0] + r[2] * b.js("(([a,b])=>(.4-a)/(b-a))(range())"); b.drag((x, r[1] + 76), (x, r[1] + 76), steps=1)                                               # a keyframe clicked there is alone in the panel
             assert b.js("[selK,$('onekey').offsetHeight>0,$('theshot').offsetHeight,$('onename').textContent]") == [1, True, 0, "Keyframe 2 of 2"]
             b.key("Escape"); assert b.js("[selK,$('onekey').offsetHeight,$('theshot').offsetHeight>0]") == [-1, 0, True]
-            b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.key("b"); time.sleep(.4); side = lambda x: b.js(f"(p=>(gl.readPixels(cv.width*{x},cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p[1]))(new Uint8Array(4))")
-            left = side(.4); b.js("setSplit(.2)"); time.sleep(.2); assert side(.4) < .7 * left and not b.js("$('line').hidden"); b.key("b"); b.click("#undo"); assert b.js("split===null&&$('line').hidden||null") is not None
+            b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.wait("lattice.includes('exposure')&&lookTable()"); b.key("b"); time.sleep(.4); side = lambda x: (f"(p=>(gl.readPixels(cv.width*{x},cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p[1]))(new Uint8Array(4))")
+            left = b.js(side(.4)); b.js("setSplit(.2)"); b.wait(f"{side(.4)}<{.7 * left}"); assert not b.js("$('line').hidden"); b.key("b"); b.click("#undo"); assert b.js("split===null&&$('line').hidden||null") is not None
             assert b.js("$('bar').clientHeight") < 50
             keys = b.js("JSON.stringify(toProject().shots[0].keys)")
             b.click("#lib"); b.wait("document.querySelector('.tag.warn')"); b.js("location.hash='#0'"); b.wait("C&&shots.length"); assert b.js("[dirty,shot().keys.length]") == [True, 2]     # left without saving
@@ -252,6 +263,46 @@ def test_objects_beside_a_project(site):
     file.write_text(json.dumps({**objects_of("a.insv"), "version": 2})); assert get()[0] == 400
     file.write_text(json.dumps(objects_of("other.insv"))); assert json.loads(get()[1]) == {"objects": []}
 
+class Networks:
+    """Stands in for finding.py: what it was asked, and answers"""
+    def __init__(self, *answers): self.asked, self.answers = [], list(answers)
+    def __call__(self, task):
+        self.asked.append(task); a = self.answers.pop(0)
+        if isinstance(a, type): raise a
+        return {"looked": {"flowstate": True, "lock": False, "accessory": None, "plain": False}, **a}
+
+def test_finding(site, monkeypatch):
+    """The file is written when a search ends; a path is worked out once; renamed and used ones are no suggestions"""
+    app = lambda name, *body: json.loads(site(*(("POST",) if body else ("GET",)), f"/api/{name}", *body, **(X if body else {}))[1])
+    a, b = thing("a", sight(1, 10, 0)), thing("b", sight(1, 50, 5)); path = {**a, "name": "old", "seen": [[0, 2]], "sights": [sight(0, 5, 0), sight(2, 20, 0)]}
+    key = [{"time": 0, "yaw": 5, "pitch": 0, "move": "smooth"}]; net = Networks({"objects": [a, b]}, {"objects": [path]}, {"keys": key}, {"keys": key}, web.Stopped)
+    monkeypatch.setattr(web.App, "_ask", net); stretch = {"at": 1, "start": 0, "end": 2, "id": "a"}
+    assert app("find/0/p", {"do": "suggest", "at": 1}) == {"objects": ["a", "b"]} and [o["suggested"] for o in app("objects/0/p")["objects"]] == [True, True]
+    app("objects/0/p", {"rename": "a", "name": " Mia "}); assert [(o["name"], o.get("suggested")) for o in app("objects/0/p")["objects"]] == [("Mia", None), ("b", True)]
+    r = app("find/0/p", {"do": "track", **stretch}); assert r["keys"] == key and [t["do"] for t in net.asked] == ["suggest", "follow", "keys"] and [o["name"] for o in app("objects/0/p")["objects"]] == ["Mia", "b"]
+    r = app("find/0/p", {"do": "follow", **stretch, "keep": {"yaw": 3, "fov": 80}}); assert (r["start"], r["end"]) == (1, 2) and net.asked[-1]["do"] == "keys" and net.asked[-1]["keep"]["yaw"] == 3       # known by now
+    assert app("find/0/p", {"do": "suggest", "at": 1}) == {"stopped": True} and app("find")["finding"] is None
+    gone = app("objects/0/p")["objects"][1]; assert len(app("objects/0/p", {"remove": ["b"]})["objects"]) == 1 and len(app("objects/0/p", {"add": [gone]})["objects"]) == 2
+    for body in ({"do": "x"}, {"do": "suggest", "at": 99}, {"do": "track", **stretch, "id": "none"}, {"do": "mark", "at": 1, "clicks": [["a", 1]]}): assert site("POST", "/api/find/0/p", body, **X)[0] == 400
+    (site.out / "projects/q.objects.json").write_text(json.dumps(objects_of("other.insv"))); assert site("POST", "/api/objects/0/q", {"remove": []}, **X)[0] == 400
+
+def test_finding_process(film, monkeypatch, tmp_path):
+    """The real process: it says what is missing, makes pictures without networks, and is started again when it has gone"""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_MODELS", str(tmp_path)); app = web.App(film, tmp_path / "out")
+    try:
+        with pytest.raises(ValueError, match="models.py|--extra track"): app.find(0, "p", {"do": "suggest", "at": 0})
+        assert app.found is None; app.change_things(0, "p", {"add": [thing("a", sight(0, 10, 0))]}); first = app.finder
+        f = app.thing_picture(0, "p", "a"); assert web.cv2.imread(str(f)).shape == (160, 160, 3) and app.finder is first
+        first.stdin.close(); first.wait(10); f.unlink(); assert app.thing_picture(0, "p", "a").is_file() and app.finder is not first
+    finally: app.close()
+
+def test_other_stabilisation():
+    """An object lands where the same place of the camera's picture is with the other stabilisation"""
+    from insv import finding, objects, sphere
+    turn = np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float); a, b = np.broadcast_to(np.eye(3), (9, 3, 3)), np.broadcast_to(turn, (9, 3, 3))
+    o = objects.Object.of(thing("a", sight(.1, 20, 10))); [t] = finding.turned([o], a, b, 30)
+    assert np.allclose(t.sights[0][1].aim @ turn.T, o.sights[0][1].aim, atol=1e-6) and np.allclose(finding.turned([t], b, a, 30)[0].sights[0][1].outline, o.sights[0][1].outline)
+
 @pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
 def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
     """The lines lie round the marks of the made-up clip in every view, whatever the stabilisation; a click selects"""
@@ -278,10 +329,36 @@ def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
             there = lambda t: b.js(f"(m=>m&&m.middle.map(x=>+x.toFixed(3)))(Objects.boundary({json.dumps(moving)},{t}))"); assert there(.05) is None and there(.5) is None and there(.9) is None and there(.7) == there(.65) == [-.087, .087, -.992]
             half = np.array(there(.2)); assert 25 < np.degrees(np.arctan2(half[0], -half[2])) < 33 and 9 < np.degrees(np.arcsin(half[1])) < 12                                         # half the way, on the sphere
             middle = b.middle("#gl"); keys = b.js("JSON.stringify(shot().keys)"); b.drag(middle, middle, 0); assert b.js("Objects.picked") == "red" and b.js("JSON.stringify(shot().keys)") == keys
-            b.click("[data-tab=objects]"); assert b.js("document.querySelector('.thing.sel b').textContent") == "red" and b.js("document.querySelectorAll('.thing').length") == 5
+            b.click("[data-tab=objects]"); assert b.js("document.querySelector('.thing.sel input').value") == "red" and b.js("document.querySelectorAll('.thing').length") == 5
             b.drag(middle, (middle[0] + 60, middle[1])); assert b.js("shot().keys.length") == 2 and b.js("Objects.picked") == "red"                                                   # a drag that begins on an object steers
             b.click(".thing:nth-child(2) button"); assert b.js("Objects.picked") == "yellow"; b.click("[data-style=off]"); b.wait("$('marks').hidden&&!Objects.marks.length&&store.get('marks')==='off'"); b.click("[data-style=box]")
             b.click("#play"); time.sleep(.4); assert b.js("Objects.marks.length") >= 0 and not b.errors
+    finally:
+        s.shutdown(); s.server_close(); app.close()
+
+
+@pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
+def test_objects_tab(film, monkeypatch, tmp_path):
+    """Marking by clicks and a box, aiming, tracking, undo; only the networks are stood in for"""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); at = synthetic.MARKS["red"][:2]
+    made = {**thing("m", sight(.5, *at), seen=((.5, .5),)), "by": "marked"}; path = {**made, "seen": [[0, 1]], "sights": [sight(0, *at), sight(1, *at)]}; real, asked = web.App._ask, []
+    def ask(app, task):
+        asked.append(task); done = {"mark": [made], "follow": [path]}.get(task["do"])
+        return real(app, task) if not done else {"objects": done, "looked": {"flowstate": True, "lock": False, "accessory": None, "plain": False}}
+    monkeypatch.setattr(web.App, "_ask", ask); monkeypatch.setattr(web.finder, "missing", lambda: "")
+    s, app = web.server(film, tmp_path / "out", 0); app.prepare(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/") as b:
+            b.wait("C&&haveSmall&&tableReady&&turns&&seen>=0", 40); b.choose("#pq", "0"); b.js("seek(.5)"); b.wait("!video.seeking&&seen===15"); b.click("[data-tab=objects]"); b.wait("!$('omark').disabled")
+            b.js(f"change(()=>Object.assign(shot().keys[0],{{yaw:{at[0] - 15},pitch:{at[1] + 5}}}))"); time.sleep(.3); before = b.js("JSON.stringify(shot().keys)")
+            x, y = b.js(f"(p=>{{const r=cv.getBoundingClientRect();return[r.left+p[0]*r.width,r.top+p[1]*r.height]}})(Objects.place(viewAt(T),ratio(),{at[0]},{at[1]}))"); idle = "!$('osuggest').disabled"
+            b.click("#omark"); b.drag((x, y), (x, y), 0); b.wait(f"document.querySelectorAll('.thing').length===1&&{idle}"); [c] = asked[0]["clicks"]; assert abs(c[0] - at[0]) < .3 and abs(c[1] - at[1]) < .3 and c[2] is True and asked[0]["id"] is None
+            b.click("#oadds button:nth-child(2)"); b.drag((x + 90, y), (x + 90, y), 0); time.sleep(.3); b.wait(idle); assert [c[2] for c in asked[-1]["clicks"]] == [True, False] and asked[-1]["id"] == "m"
+            b.click("#onext"); b.drag((x - 50, y - 50), (x + 50, y + 50)); time.sleep(.3); b.wait(idle); assert len(asked[-1]["box"]) == 4 and not asked[-1]["clicks"]; b.click("#odone"); assert b.js("JSON.stringify(shot().keys)") == before
+            press = lambda what: b.js(f"[...document.querySelectorAll('.thing button')].find(b=>b.textContent==='{what}').click()"); off = lambda: b.js(f"(k=>Math.hypot(k.yaw-{at[0]},k.pitch-{at[1]}))(viewAt(T))")
+            assert off() > 10; press("aim"); assert off() < .2 and b.js("shot().keys.length") == 2; b.click("#undo"); assert b.js("JSON.stringify(shot().keys)") == before
+            press("track shot"); b.wait(f"$('thingnote').textContent.startsWith('The camera keeps')&&{idle}"); assert [t["do"] for t in asked if t["do"] in ("follow", "keys")] == ["follow", "keys"] and off() < 1
+            b.wait("[...document.querySelectorAll('.thing img')].every(i=>!i.hidden)"); b.click("#undo"); assert b.js("JSON.stringify(shot().keys)") == before; press("x"); b.wait("!document.querySelector('.thing')"); b.click("#oback"); b.wait("document.querySelector('.thing')"); assert not b.errors
     finally:
         s.shutdown(); s.server_close(); app.close()
 

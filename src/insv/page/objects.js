@@ -10,7 +10,7 @@ function way(a,b,k){                     // the part k of the way from a to b, a
 function carry(v,a,b){                   // v turned as a is to get to b
  const c=cross(a,b),d=dot(a,b),e=dot(c,v)/(1+d),f=cross(c,v);return d<-.999?v:v.map((x,i)=>d*x+f[i]+e*c[i])}
 function boundary(o,t){                  // {middle, pieces: [[direction, ...], ...]}, or null while it is out of sight
- const s=o.seen.find(s=>s[0]<=t&&t<=s[1]);if(!s)return null;
+ const near=1e-3+.5/(typeof C!=="undefined"&&C?C.fps:1e3),s=o.seen.find(s=>s[0]-near<=t&&t<=s[1]+near);if(!s)return null;
  const there=o.sights.filter(x=>s[0]<=x.time&&x.time<=s[1]);if(!there.length)return null;
  let p=there.filter(x=>x.time<=t).pop(),q=there.find(x=>x.time>t);p=p||q;q=q||p;
  const k=p===q?0:(t-p.time)/(q.time-p.time),n=k<.5?p:q,size=x=>Math.max(x.width,x.height);
@@ -58,16 +58,20 @@ function marked(t,v,r,f,W,H){             // [{o, lines: [[x, y], ...] in pixels
  return out}
 let drawn="";
 function draw(t,v,r,f){
- const W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1,on=style!=="off"&&file.objects.length>0;page.hidden=!on;if(!on){marks=[];return}
- const sig=[t,W,H,cv.offsetLeft,cv.offsetTop,style,picked,from,r,v.whole,v.panini,!!other,turns?turns[9*f]:0,steadyOf(shot()),...TURNS.map(n=>v[n])].join();if(sig===drawn)return;drawn=sig;
+ const W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1,on=style!=="off"&&file.objects.length>0||!!marking;if(!on){page.hidden=true;drawn="";marks=[];return}
+ const sig=[!!marking,marking&&marking.clicks.length,t,W,H,cv.offsetLeft,cv.offsetTop,style,picked,from,r,v.whole,v.panini,!!other,turns?turns[9*f]:0,steadyOf(shot()),...TURNS.map(n=>v[n])].join();if(sig===drawn)return;drawn=sig;
  if(page.width!==Math.round(W*dpr)||page.height!==Math.round(H*dpr)){page.width=Math.round(W*dpr);page.height=Math.round(H*dpr)}
  Object.assign(page.style,{left:cv.offsetLeft+"px",top:cv.offsetTop+"px",width:W+"px",height:H+"px"});
  pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,W,H);pen.lineJoin=pen.lineCap="round";pen.font="600 12px system-ui,sans-serif";
- marks=marked(t,v,r,f,W,H).sort((a,b)=>(a.o.id===picked)-(b.o.id===picked));const taken=[];
+ marks=(style==="off"?marked(t,v,r,f,W,H).filter(m=>m.o.id===marking.id):marked(t,v,r,f,W,H)).sort((a,b)=>(a.o.id===picked)-(b.o.id===picked));const taken=[];
+ page.hidden=!marks.length&&!marking;                     // Chrome may show a canvas that was only cleared as it was before
  for(const m of marks){
   const mine=m.o.id===picked,p=m.path=new Path2D(),[x0,y0,x1,y1]=m.box;
   if(style==="box")p.rect(x0,y0,x1-x0,y1-y0);else for(const l of m.lines)l.forEach(([x,y],i)=>i?p.lineTo(x,y):p.moveTo(x,y));
   pen.strokeStyle="rgba(0,0,0,.55)";pen.lineWidth=mine?5.5:4;pen.stroke(p);pen.strokeStyle=mine?"#fff3b0":"#e0a83a";pen.lineWidth=mine?3:1.8;pen.stroke(p)}
+ if(marking){
+  const place=placer(v,r);if(frameOf(t)===marking.frame)for(const[yaw,pitch,on]of marking.clicks){const p=place(dir(yaw,pitch));if(!p)continue;pen.beginPath();pen.arc(p[0]*W,p[1]*H,5,0,7);pen.fillStyle=on?"#7ee081":"#ff7a6b";pen.fill();pen.strokeStyle="#000";pen.lineWidth=1.5;pen.stroke()}
+  if(marking.drag){const[[a,b],[c,d]]=marking.drag;pen.setLineDash([6,4]);pen.strokeStyle="#fff";pen.lineWidth=1.5;pen.strokeRect(Math.min(a,c)*W,Math.min(b,d)*H,Math.abs(c-a)*W,Math.abs(d-b)*H);pen.setLineDash([])}}
  for(const m of[...marks].reverse()){     // names last, the selected one first; each moves up until it covers none before it
   const mine=m.o.id===picked,w=pen.measureText(m.o.name).width+12,x=clamp((m.box[0]+m.box[2]-w)/2,0,Math.max(0,W-w));let y=Math.max(0,m.box[1]-25);
   for(let i=0;i<8;i++){const o=taken.find(o=>x<o[0]+o[2]&&o[0]<x+w&&y<o[1]+22&&o[1]<y+22);if(!o)break;y=o[1]>=24?o[1]-23:o[1]+23}
@@ -79,17 +83,105 @@ function hit(e){                          // the object at the mouse: its name, 
 function pick(id,show){picked=id===picked&&!show?"":id;rows();const r=$("things").querySelector(".thing.sel");if(r)r.scrollIntoView({block:"nearest"})}
 
 // ---- the list in the tab
-const span=([a,b])=>`${a.toFixed(1)} to ${b.toFixed(1)} s`;
+const span=([a,b])=>b-a<.3?`${a.toFixed(1)} s`:`${a.toFixed(1)}-${b.toFixed(1)} s`,name=()=>encodeURIComponent(projectName||C.name.replace(/\.\w+$/,"")),byId=id=>file.objects.find(o=>o.id===id);
+let busy=null,missing="",removed=[],faces=new Map(),facing=false;
+const tell=t=>{$("thingnote").textContent=t};
 function rows(){
  for(const b of $("markstyle").children)b.className=b.dataset.style===style?"on":"";
- $("things").replaceChildren(...file.objects.map(o=>el("div",{className:"thing"+(o.id===picked?" sel":"")},
-  el("button",{className:"fill",onclick:()=>pick(o.id),title:"Show it brighter in the picture"},el("b",{textContent:o.name}),el("small",{textContent:C.photo?o.kind:`${o.kind}, in sight ${o.seen.slice(0,3).map(span).join(", ")}${o.seen.length>3?" …":""}`})),
-  ...(C.photo?[]:[el("button",{textContent:"go",title:"To where it is seen first",onclick:()=>{video.pause();seek(o.sights[0].time);pick(o.id,true)}})]))));
- $("nothings").hidden=file.objects.length>0}
+ $("oclear").disabled=!file.objects.some(o=>o.suggested);$("oback").hidden=!removed.length;
+ for(const b of["osuggest","oshot","omark"])$(b).disabled=!!busy||!!missing;$("omark").className=marking?"on":"";$("omarking").hidden=!marking;$("obusy").hidden=!busy||busy.do==="mark";
+ $("things").replaceChildren(...file.objects.map(o=>{
+  const b=(t,title,f)=>el("button",{textContent:t,title,onclick:f,disabled:!!busy&&t!=="go"&&t!=="aim"}),field=el("input",{type:"text",value:o.name,maxLength:80,title:"Name"});field.setAttribute("aria-label","Name");
+  field.onchange=()=>field.value.trim()?edit({rename:o.id,name:field.value}):field.value=o.name;field.onkeydown=e=>{if(e.key==="Enter")field.blur()};
+  const img=el("img",{alt:"",hidden:true}),url=faces.get(faceKey(o));if(url){img.src=url;img.hidden=false}
+  const all=o.seen.map(span).join(", "),face=el("button",{className:"face",title:"Show it brighter in the picture",onclick:()=>pick(o.id)},img);face.setAttribute("aria-label",o.name);
+  return el("div",{className:"thing"+(o.id===picked?" sel":"")},face,el("div",{},
+   el("div",{className:"kl"},field,...(C.photo?[]:[el("span",{className:"dim",title:"In sight "+all,textContent:o.seen.length>1?`${span([o.seen[0][0],o.seen[o.seen.length-1][1]])} *`:all})])),
+   el("div",{className:"kl"},...(C.photo?[]:[b("go","To where it is seen",()=>{video.pause();if(!boundary(o,T))seek(o.sights[0].time);pick(o.id,true)})]),b("aim","Point the camera at it here: one keyframe",()=>aim(o)),
+    ...(C.photo?[]:[b("follow","Keep the camera on it from the playhead until it goes out of sight",()=>steer(o,"follow")),b("track shot","Keep the camera on it for the whole shot",()=>steer(o,"track"))]),b("x","Remove it from this list",()=>edit({remove:[o.id]})))))}));
+ nextFace()}
+const faceKey=o=>C.id+o.id+o.sights.length+","+o.sights[0].yaw+","+o.sights[0].width;
+async function nextFace(){                 // one after the other, and none while something is looked for
+ if(facing||busy||!C)return;const o=file.objects.find(o=>!faces.has(faceKey(o)));if(!o)return;
+ facing=true;const key=faceKey(o),c=C;let url="";
+ try{const r=await fetch(`/api/thing/${c.id}/${name()}/${encodeURIComponent(o.id)}`);if(r.ok)url=URL.createObjectURL(await r.blob());else if(r.status===409)url=null}catch{}
+ facing=false;if(url===null){setTimeout(nextFace,1000);return}
+ faces.set(key,url);if(C===c){const i=file.objects.findIndex(o=>faceKey(o)===key),img=i>=0&&$("things").children[i]&&$("things").children[i].querySelector("img");if(img&&url){img.src=url;img.hidden=false}nextFace()}}
 async function load(){
- const c=C,name=projectName||C.name.replace(/\.\w+$/,"");let j;
- try{j=await api(`/api/objects/${c.id}/${encodeURIComponent(name)}`);j.objects.forEach(o=>o.seen.length&&boundary(o,o.seen[0][0]))}catch(e){j={objects:[],error:"The file of objects cannot be used: "+e.message}}
- if(C!==c)return;const now=JSON.stringify(j);if(now===from)return;from=now;file=j;if(!file.objects.some(o=>o.id===picked))picked="";$("thingnote").textContent=j.error||"";rows()}
-function clear(){file={objects:[]};from=picked=drawn="";marks=[];page.hidden=true;$("thingnote").textContent=""}
+ const c=C;let j;
+ try{j=await api(`/api/objects/${c.id}/${name()}`);j.objects.forEach(o=>o.seen.length&&boundary(o,o.seen[0][0]))}catch(e){j={objects:[],error:"The file of objects cannot be used: "+e.message}}
+ if(C!==c)return;take(j);if(j.error)tell(j.error);
+ try{const s=await api("/api/find");if(C!==c)return;missing=s.missing;if(missing&&!j.error)tell("Finding is not set up: "+missing[0].toUpperCase()+missing.slice(1)+".");
+  if(s.finding&&!busy){busy={...s.finding,other:s.finding.clip!==c.id};watch()}rows()}catch{}}
+function take(j){const now=JSON.stringify(j);if(now===from)return;from=now;file=j;if(!byId(picked))picked="";rows()}
+async function edit(o){
+ const c=C,gone=o.remove?file.objects.filter(x=>o.remove.includes(x.id)):[];
+ try{const j=await api(`/api/objects/${c.id}/${name()}`,o);if(C!==c)return;removed=gone;tell(gone.length?`Removed ${gone.map(x=>x.name).join(", ")}.`:"");take(j)}catch(e){if(C===c)tell(e.message)}rows()}
+$("oclear").onclick=()=>edit({remove:file.objects.filter(o=>o.suggested).map(o=>o.id)});
+$("oback").onclick=()=>edit({add:removed});
+
+// ---- looking for things. The answer to the request comes when it is done; how far it is is asked meanwhile
+const DOING={suggest:"Looking in this frame",shot:"Looking through the shot",mark:"Finding its outline",follow:"Working out its path",track:"Working out its path"};
+async function watch(){
+ const me=busy,bar=$("obusy");
+ while(busy===me){
+  const n=me.of?Math.round(100*me.done/me.of):0,what=me.other?"Looking in another clip":DOING[me.do];bar.querySelector("i").style.width=n+"%";bar.querySelector("span").textContent=what+(me.of?` … ${n} %`:" …");
+  await new Promise(r=>setTimeout(r,400));if(busy!==me)return;
+  try{const s=(await api("/api/find")).finding;if(s)Object.assign(me,{done:s.done,of:s.of});else if(!me.mine){busy=null;load();return}}catch{}}}
+async function find(o){                   // null if it failed or was stopped, which is said
+ if(busy)return null;const c=C,s=shot(),me=busy={...o,done:0,of:0,mine:true};tell("");rows();watch();let j=null;
+ try{j=await api(`/api/find/${c.id}/${name()}`,{at:T,start:s.start,end:s.end,steady:steadyOf(s),accessory:opt(s,"accessory"),...o});if(j.stopped){j=null;if(C===c)tell("Stopped.")}}catch(e){if(C===c)tell(e.message)}
+ if(busy===me)busy=null;if(C!==c)return null;const said=$("thingnote").textContent;await load();if(said)tell(said);return j}
+$("ostop").onclick=()=>api("/api/find/stop",{}).catch(e=>tell(e.message));
+const names=ids=>ids.map(byId).filter(Boolean).map(o=>o.name).join(", ");
+$("osuggest").onclick=async()=>{video.pause();endMarking();removed=[];const j=await find({do:"suggest"});if(j)tell(j.objects.length?`Found ${j.objects.length}: ${names(j.objects)}.`:"Nothing new in this frame. Mark it yourself if something is missing.")};
+$("oshot").onclick=async()=>{endMarking();removed=[];const j=await find({do:"shot"});if(j)tell(j.objects.length?`Found ${j.objects.length}, each with its path through the shot: ${names(j.objects)}.`:"Nothing new in this shot.")};
+
+// ---- marking: clicks, or a box
+let marking=null,belongs=true;             // {frame, clicks, box, id, drag}
+const fresh=()=>({frame:-1,clicks:[],box:null,id:null,drag:null});
+function endMarking(){marking=null;cv.classList.remove("pick");rows()}
+$("omark").onclick=()=>{if(marking){endMarking();return}video.pause();marking=fresh();belongs=true;cv.classList.add("pick");cv.classList.remove("over");adds();tell("");rows()};
+$("odone").onclick=endMarking;$("onext").onclick=()=>{marking=fresh();belongs=true;adds();tell("");picked="";rows()};
+function adds(){for(const b of $("oadds").children)b.className=!!b.dataset.on===belongs?"on":""}
+for(const b of $("oadds").children)b.onclick=()=>{belongs=!!b.dataset.on;adds()};
+const placeOf=e=>{const r=cv.getBoundingClientRect();return[clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1)]};
+function down(e){if(!marking)return false;if(playing())video.pause();if(!busy){marking.drag=[placeOf(e),placeOf(e)];cv.setPointerCapture(e.pointerId)}return true}
+function move(e){if(!marking)return false;if(marking.drag){marking.drag[1]=placeOf(e);drawn=""}return true}
+async function up(e){
+ const m=marking;if(!m||!m.drag)return;const[[x0,y0],[x1,y1]]=m.drag;m.drag=null;drawn="";if(e.type==="pointercancel")return;
+ const f=frameOf(T),v=viewAt(T),at=(x,y)=>pointAt(v,ratio(),x,y),big=Math.hypot((x1-x0)*cv.clientWidth,(y1-y0)*cv.clientHeight)>8;
+ if(m.frame!==f&&m.frame>=0)Object.assign(m,fresh());m.frame=f;                          // another picture, another thing
+ const before={clicks:m.clicks,box:m.box};
+ if(big){m.box=[at(x0,y0),at(x1,y0),at(x1,y1),at(x0,y1)];m.clicks=[]}
+ else{const on=belongs&&!e.altKey;if(!on&&!m.id){tell("First click the thing itself, then what does not belong to it.");return}m.clicks=[...m.clicks,[...at(x1,y1),on]]}
+ const j=await find({do:"mark",clicks:m.clicks,box:m.box,id:m.id});
+ if(!j){Object.assign(m,before);if(m.frame===f&&!m.id)m.frame=-1;return}
+ m.id=j.objects[0];if(marking===m){picked=m.id;drawn="";rows();const o=byId(m.id);if(o)tell(`${o.name} is marked. Click more of it, or what does not belong to it; Done keeps it.`)}}
+
+// ---- the camera
+function spot(o){                          // [yaw, pitch] to aim at, as this shot is stabilised: the middle, or the head of whoever holds the camera
+ const b=boundary(o,T),turn=turner(frameOf(T));if(!b||!turn)return null;
+ let c=b.middle;if(o.holder){const p=o.sights.reduce((a,x)=>Math.abs(x.time-T)<Math.abs(a.time-T)?x:a),h=Math.asin(clamp(c[1],-1,1))+.36*p.height*RAD,a=Math.atan2(c[0],-c[2]);c=[Math.sin(a)*Math.cos(h),Math.sin(h),-Math.cos(a)*Math.cos(h)]}
+ c=turn(c);return[Math.atan2(c[0],-c[2])/RAD,Math.asin(clamp(c[1],-1,1))/RAD]}
+const about=(yaw,by)=>yaw+360*Math.round((by-yaw)/360);
+function flat(){if(shot().sphere){tell("A whole sphere has no camera to aim. Choose a flat view under View first.");return false}setFree(false);return true}
+function aim(o){
+ if(!flat())return;video.pause();const a=spot(o);if(!a){tell(`${o.name} is out of sight here: press go first.`);return}
+ change(()=>{const k=keyAt(T,true);if(k<0)return;selK=k;const q=shot().keys[k];q.yaw=about(a[0],q.yaw);q.pitch=a[1]});picked=o.id;refreshKeys();rows()}
+async function steer(o,how){
+ if(!flat())return;video.pause();const s=shot(),v=viewAt(T),keep=$("ocentre").checked?null:{...Object.fromEntries(TURNS.map(n=>[n,v[n]])),panini:v.panini};
+ if(how==="follow"&&(T<s.start-1e-6||T>s.end+1e-6)){tell("The playhead is outside this shot.");return}
+ picked=o.id;endMarking();const j=await find({do:how,id:o.id,keep});if(!j)return;
+ if(!shots.includes(s)){tell("The shot was changed meanwhile: its keyframes are as they were.");return}
+ change(()=>{
+  const old=s.keys.map(k=>({...k})),e=.5/C.fps,whole=how==="track",speed=t=>{let v=1;for(const k of old)if(k.time<=t+1e-6)v=k.speed;return v};
+  const first=pathAt(old,j.start),by=360*Math.round((first.yaw-j.keys[0].yaw)/360),made=j.keys.map(k=>({...pathAt(old,k.time),yaw:k.yaw+by,pitch:k.pitch,time:round3(clamp(k.time,s.start,s.end)),move:"smooth",speed:speed(k.time)}));
+  const kept=whole?[]:old.filter(k=>k.time<j.start-e||k.time>j.end+e);
+  // where the clip runs at another speed from there on stays where it is
+  const way=[...made];for(const k of old)if(!kept.includes(k)&&speed(k.time-e)!==k.speed&&!made.some(m=>Math.abs(m.time-k.time)<e))made.push({...k,...Object.fromEntries(TURNS.map(n=>[n,pathAt(way,k.time)[n]])),move:"smooth"});
+  s.keys=[...kept,...made].sort((a,b)=>a.time-b.time);selK=-1});
+ refresh();const n=byId(o.id)||o;tell(`The camera keeps ${n.name} in view from ${j.start.toFixed(1)} to ${j.end.toFixed(1)} s, with ${j.keys.length} keyframes.${how==="follow"&&j.end<s.end-.1?" There it goes out of sight.":""}`)}
+function clear(){file={objects:[]};from=picked=drawn="";marks=[];removed=[];busy=null;marking=null;cv.classList.remove("pick");page.hidden=true;tell("")}
 for(const[k,t]of[["outline","Outline"],["box","Box"],["off","Off"]]){const b=el("button",{textContent:t,onclick:()=>{style=k;store.set("marks",k);rows()}});b.dataset.style=k;$("markstyle").append(b)}
-return{draw,hit,pick,load,clear,boundary,marked,get marks(){return marks},get picked(){return picked}}})();
+return{place:(v,r,yaw,pitch)=>placer(v,r)(dir(yaw,pitch)),down,move,up,endMarking,get marking(){return!!marking},aim,draw,hit,pick,load,clear,boundary,marked,get marks(){return marks},get picked(){return picked}}})();

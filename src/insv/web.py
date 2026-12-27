@@ -22,11 +22,13 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import zipfile
+from fractions import Fraction
 from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, adjust, color, draft, parallax, photodenoise, project, render, sdknet, view
+from . import accessory, adjust, color, draft, finder, finding, fog, objects, parallax, photodenoise, project, render, sdknet, view
 
 PAGE = Path(__file__).with_name("page")
 FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
@@ -36,7 +38,7 @@ PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
 COLOURS = *adjust.SLIDERS, "enhance", "enhance-strength"          # what comes after everything else, but for a photo's denoiser
 STEADY = "flowstate", "lock", "unstabilised"
 FILM = *project.FILM, "sound", "deflicker"           # options without a meaning for one picture; our deflicker first has to read seconds of the clip
-OBJECTS = ".objects.json"                         # what was found in a clip, beside its project
+OBJECTS = objects.SUFFIX                           # what was found in a clip, beside its project
 KEPT = 600e6                                     # bytes of preview pictures on disk
 
 
@@ -71,9 +73,45 @@ def _spawn(args, module="insv"):
                             text=True, errors="replace", start_new_session=True)
 
 
-def _helper(args, stdin=subprocess.DEVNULL):
-    """draft.py in a process of its own, with less claim to the processor than what the user waits for"""
-    return subprocess.Popen([sys.executable, "-m", "insv.draft", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, preexec_fn=lambda: os.nice(5), stdin=stdin)
+def _fog_file(path, node):
+    """Where the map of a clip's fogged lenses near second node * fog.NODE is kept; another way of measuring has other files"""
+    return draft.folder(path) / f"fog-{hashlib.sha256(Path(fog.__file__).read_bytes()).hexdigest()[:8]}-{node}.npz"
+
+
+def _keep_fog():
+    """Lets this process take fog.py's maps from the cache, and put new ones there: a map depends on the clip and the time only"""
+    measure = fog.measure
+
+    def kept(clip, nodes, progress=None):
+        nodes, out = list(nodes), {}
+        for k in nodes:
+            with contextlib.suppress(OSError, ValueError, KeyError, zipfile.BadZipFile), np.load(_fog_file(clip.path, k)) as f:
+                out.update({(k, i): f[str(i)] if str(i) in f else None for i in (0, 1)})
+        new = measure(clip, [k for k in nodes if (k, 0) not in out], progress) if any((k, 0) not in out for k in nodes) else {}
+        for k in {k for k, _ in new}:
+            file = _fog_file(clip.path, k)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            part = file.with_name(f"{os.getpid()}.npz")
+            np.savez(part, **{str(i): new[k, i] for i in (0, 1) if new[k, i] is not None})
+            part.replace(file)
+        return {**out, **new}
+    fog.measure = kept
+
+
+def _fog_nodes(clip, frame):
+    """The maps that fog.find wants for one frame"""
+    k = int(frame / (float(Fraction(clip.rate)) * fog.NODE))
+    return [k, k + 1]
+
+
+def _program(options):
+    """The program that makes a picture or film with these options"""
+    return "insv.web" if options.get("defog") else "insv"
+
+
+def _helper(args, stdin=subprocess.DEVNULL, module="insv.draft"):
+    """draft.py, or another part, in a process of its own, with less claim to the processor than what the user waits for"""
+    return subprocess.Popen([sys.executable, "-m", module, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, preexec_fn=lambda: os.nice(5), stdin=stdin)
 
 
 def _number(o, key, low, high, default=None):
@@ -109,6 +147,26 @@ def _has(find):
         return False
 
 
+def _steady(looked):
+    """The stabilisation that directions belong to, from the options of docs/tracking.md"""
+    looked = looked or {}
+    return "unstabilised" if looked.get("flowstate") is False else "lock" if looked.get("lock") else "flowstate"
+
+
+def _second(o, key, last):
+    v = o.get(key)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= last + 1:
+        raise ValueError(f"{key} must be a second of the clip")
+    return min(float(v), last)
+
+
+def _places(v):
+    """Clicks and corners: directions in degrees, a click with whether it belongs to the thing"""
+    if v is not None and not (isinstance(v, list) and len(v) <= 200 and all(isinstance(c, list) and 2 <= len(c) <= 3 and all(isinstance(x, (int, float)) and abs(x) <= 1e6 for x in c) for c in v)):
+        raise ValueError("expected directions")
+    return v
+
+
 def _marks():
     """The user's favourites: not a cache, and never in the clips' folder"""
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "insv" / "favourites.json"
@@ -126,17 +184,23 @@ def _mark(path):
     return f"{path.name} {path.stat().st_size}"
 
 
+class Stopped(Exception):
+    """The user has stopped a search"""
+
+
 class App:
     def __init__(self, target, out):
         self.clips, self.out = find(target), Path(out).expanduser().resolve()
         self.one = Path(target).expanduser().is_file()
         self.cards, self.helpers, self.closing, self.carding = {}, set(), False, None
         self.copies = {}                                   # clip -> {"state", "done", "error"} of a small copy that is made here
+        self.fogs = {}                                     # (clip, first map) -> how far its measuring is
         self.opened, self.lock = {}, threading.Lock()
         self.jobs, self.ids, self.wake = collections.OrderedDict(), itertools.count(1), threading.Condition()
         self.batch = []                                    # what the last "render projects" was about, in its order
         self.cache = tempfile.TemporaryDirectory(prefix="insv-web-")
-        self.showing, self.preview = None, threading.Lock()
+        self.finder, self.finding, self.found, self.keeping = None, threading.Lock(), None, threading.Lock()
+        self.showing, self.measuring = None, threading.Lock()
         threading.Thread(target=self._work, daemon=True).start()
 
     def prepare(self):
@@ -153,7 +217,7 @@ class App:
     def about(self, n):
         c = self.clip(n)
         return {"name": c.path.name, "camera": c.camera, "lens": list(c.size), "rate": c.rate, "frames": c.frames, "bits": 10 if c.ten_bit else 8, "photo": c.photo,
-                "firmware": c.meta.get("fw_version", ""), "path": str(c.path), "mb": round(c.path.stat().st_size / 1e6), "date": draft.about(c)["date"], "time": draft.about(c)["time"], "cache": draft.used(), "cached": str(draft.home()), "small": "the camera's, .lrv" if not c.photo and draft.beside(c.path) else "made here" if draft.small(c) else "", "sound": bool(getattr(c, "channels", 0)), "projects": [self._summary(p, d) for p, d in self.projects(n)], "noted": accessory.noted(c), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
+                "firmware": c.meta.get("fw_version", ""), "path": str(c.path), "mb": round(c.path.stat().st_size / 1e6), "date": draft.about(c)["date"], "time": draft.about(c)["time"], "cache": draft.used(), "cached": str(draft.home()), "small": "the camera's, .lrv" if not c.photo and draft.beside(c.path) else "made here" if draft.small(c) else "", "sound": bool(getattr(c, "channels", 0)), "projects": [self._summary(p, d) for p, d in self.projects(n)], "noted": accessory.noted(c), "fog": None if c.photo else fog.lacks(c), "accessories": [k for k in accessory.TYPES if _fits(k, c.camera)]}
 
     def listing(self):
         projects, stars = self.projects(), _favourites()
@@ -194,11 +258,11 @@ class App:
                 self.carding.stdin.write(json.dumps(clips) + "\n")
                 self.carding.stdin.flush()
 
-    def _help(self, args, stdin=subprocess.DEVNULL):
+    def _help(self, args, stdin=subprocess.DEVNULL, module="insv.draft"):
         with self.lock:
             if self.closing:
                 return None
-            p = _helper(args, stdin)
+            p = _helper(args, stdin, module)
             self.helpers.add(p)
             return p
 
@@ -238,6 +302,31 @@ class App:
         error = self._done(p)
         j.update(state="failed", error=error) if error else j.update(state="ready")
 
+    def fog(self, n, frame):
+        """Whether the lenses have been measured round this frame: begins it. {"state", "done", "count"}, or when it is ready whether both are "clear" """
+        c = self.clip(n)
+        if c.photo or fog.lacks(c):
+            raise ValueError("a photo cannot tell a fogged lens from mist" if c.photo else fog.lacks(c))
+        nodes = _fog_nodes(c, frame)
+        files = [_fog_file(c.path, k) for k in nodes]
+        with self.lock:
+            j = self.fogs.get((n, nodes[0]))
+            if not (j and j["state"] == "running") and all(f.is_file() for f in files):
+                self.fogs.pop((n, nodes[0]), None)
+                return {"state": "ready", "clear": not any(np.load(f).files for f in files)}
+            if not j or j["state"] != "running":
+                j = self.fogs[n, nodes[0]] = {"state": "running", "done": 0, "count": 0}
+                threading.Thread(target=self._fog, args=(c, nodes, j), daemon=True).start()
+            return dict(j)
+
+    def _fog(self, c, nodes, j):
+        with self.measuring:                               # one after the other: it decodes with all it can get
+            p = self._help(["fog", str(c.path), *map(str, nodes)], module="insv.web")
+            for line in p.stdout if p else ():
+                j["done"], j["count"] = json.loads(line)
+            error = self._done(p)
+        j.update(state="failed", error=error) if error else j.update(state="ready", clear=False)
+
     # --- projects ----------------------------------------------------------------------------------------------------
     def projects(self, n=None):
         """[(file, what is in it), ...], the newest first; n: of that clip"""
@@ -263,18 +352,180 @@ class App:
     def project(self, n, name):
         return next(d for f, d in self.projects(n) if f.stem == name)
 
-    def objects(self, n, name):
-        """What was found in the clip, as docs/tracking.md has it: beside this project, else beside the newest other one of the clip"""
+    def _things_file(self, n, name):
+        """The file of what was found in the clip: beside this project, else beside the newest other one of the clip, else None"""
         self.title(name)
-        files = sorted((self.out / "projects").glob("*" + OBJECTS), key=lambda f: (f.name != name + OBJECTS, -f.stat().st_mtime))
-        for f in files:
+        for f in sorted((self.out / "projects").glob("*" + OBJECTS), key=lambda f: (f.name != name + OBJECTS, -f.stat().st_mtime)):
             d = json.loads(f.read_text())
-            if not isinstance(d, dict) or Path(str(d.get("clip"))).name != self.clips[n].name:
-                continue
-            if d.get("version") != 1 or not isinstance(d.get("objects"), list):
-                raise ValueError(f"{f.name} is from another version of insv")
-            return {"file": f.name, "looked": d.get("looked"), "objects": d["objects"]}
-        return {"objects": []}
+            if isinstance(d, dict) and Path(str(d.get("clip"))).name == self.clips[n].name:
+                if d.get("version") != objects.VERSION or not isinstance(d.get("objects"), list):
+                    raise ValueError(f"{f.name} is from another version of insv")
+                return f, d
+        return None, {"objects": []}
+
+    def objects(self, n, name):
+        """What was found in the clip, as docs/tracking.md has it. suggested: found, and neither renamed nor used since"""
+        f, d = self._things_file(n, name)
+        if not f:
+            return d
+        about = self._about_things(n)
+        new = lambda o: o.get("by") == "found" and not about.get(o["id"], {}).get("used")
+        return {"file": f.name, "looked": d.get("looked"), "objects": [{**o, "suggested": True} if new(o) else o for o in d["objects"]]}
+
+    def _about_things(self, n, **more):
+        """What the format has no place for, by id: the stretch in which a thing was looked for, and whether it was used. Only a cache"""
+        file = draft.folder(self.clip(n).path) / "things.json"
+        about = {}
+        with contextlib.suppress(OSError, ValueError):
+            about = json.loads(file.read_text())
+        if more:
+            for i, d in more.items():
+                about[i] = {**about.get(i, {}), **d}
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(json.dumps(about))
+        return about
+
+    def _things(self, n, name, steady=None):
+        """(the Objects, the options they were found with), as the stabilisation `steady` shows them"""
+        _, d = self._things_file(n, name)
+        things, was = [objects.Object.of(o) for o in d["objects"]], _steady(d.get("looked"))
+        if things and steady and steady != was:
+            a, b = (np.frombuffer(self.turns(n, k), "<f4").reshape(-1, 3, 3) for k in (was, steady))
+            things = finding.turned(things, a, b, float(Fraction(self.clip(n).rate)))
+        return things, d.get("looked")
+
+    def _keep_things(self, n, name, things, looked):
+        file = self.out / "projects" / (name + OBJECTS)
+        if file.exists() and self._things_file(n, name)[0] != file:
+            raise ValueError(f"{name} is the name of another clip's project: save this one under a name of its own first")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        objects.save(file, things, self.clips[n].name, looked)
+
+    def change_things(self, n, name, o):
+        """{"rename": id, "name"}, {"remove": [id, ...]} or {"add": what was removed}"""
+        with self.keeping:
+            things, looked = self._things(n, name)
+            if "rename" in o:
+                new = str(o.get("name")).strip()[:80]
+                thing = next(t for t in things if t.id == o["rename"])
+                if new and new != thing.name:
+                    thing.name = new
+                    self._about_things(n, **{thing.id: {"used": True}})
+            if isinstance(o.get("remove"), list):
+                things = [t for t in things if t.id not in o["remove"]]
+            if isinstance(o.get("add"), list):
+                things += [t for d in o["add"] if (t := objects.Object.of(d)).id not in {t.id for t in things}]
+            self._keep_things(n, name, things, looked)
+        return self.objects(n, name)
+
+    def find(self, n, name, o):
+        """One press of a button of the Objects tab; the answer comes when it is done, and the file is written then. {"objects": ids, "keys": keyframes}"""
+        c = self.clip(n)
+        rate = float(Fraction(c.rate)) if not c.photo else 1.
+        last = 0. if c.photo else (c.frames - 1) / rate
+        do, steady = _choice(o, "do", ("suggest", "shot", "mark", "follow", "track"), None), _choice(o, "steady", STEADY, "flowstate")
+        front, at = _choice(o, "accessory", ("auto", "none", *accessory.TYPES), "auto"), _second(o, "at", last)
+        start, end = (_second(o, k, last) if do in ("shot", "follow", "track") else 0. for k in ("start", "end"))
+        if c.photo and do in ("shot", "follow", "track"):
+            raise ValueError("a photo has one moment only")
+        keep = o.get("keep") and view.check(view.View(**o["keep"]))
+        task = {"clip": str(c.path), "steady": steady, "accessory": front, "at": at, "start": start, "end": end, "id": o.get("id"), "clicks": _places(o.get("clicks") or []), "box": _places(o.get("box")),
+                "keep": dataclasses.asdict(keep) if keep else None}
+        if self.found or not self.finding.acquire(timeout=30):
+            raise ValueError("something is being looked for already: wait for it, or stop it")
+        try:
+            self.found = {"clip": n, "do": do, "id": o.get("id"), "done": 0, "of": 0}
+            known = lambda: self._things(n, name, steady)[0]
+            if do in ("suggest", "shot", "mark"):
+                new = self._ask({**task, "do": do, "objects": [t.told() for t in known()]})
+                ids = self._merge(n, name, steady, new, o.get("id"))
+                if do == "shot":
+                    self._about_things(n, **{i: {"range": [start, end]} for i in ids})
+                return {"objects": ids}
+            thing = next((t for t in known() if t.id == o.get("id")), None)
+            if not thing:
+                raise ValueError("that object is no longer there")
+            had = self._about_things(n).get(thing.id, {}).get("range")
+            if not (had[0] <= start + .05 and had[1] >= end - .05 if had else len(thing.sights) > 1):          # its path through this shot is not known yet
+                since = at if thing.at(at) else min((t for t, _ in thing.sights), key=lambda t: abs(t - at))
+                a, b = min(start, since, *had[:1] if had else ()), max(end, since, *had[1:] if had else ())
+                self._merge(n, name, steady, self._ask({**task, "do": "follow", "at": since, "start": a, "end": b, "objects": [thing.told()]}), thing.id)
+                self._about_things(n, **{thing.id: {"range": [a, b]}})
+                thing = next(t for t in known() if t.id == thing.id)
+            if do == "follow" or keep:
+                if not (stretch := next((s for s in thing.seen if s[0] - .5 / rate <= at <= s[1] + .5 / rate), None)):
+                    raise ValueError(f"{thing.name} is out of sight at {at:.2f} s: press go, or move the playhead to where it is seen")
+                task["at"] = at = min(max(at, stretch[0]), stretch[1])
+                if do == "follow":
+                    task["start"], task["end"] = at, max(at, min(end, stretch[1]))
+            keys = self._ask({**task, "do": "keys", "objects": [thing.told()]})["keys"]
+            self._about_things(n, **{thing.id: {"used": True}})
+            return {"objects": [thing.id], "keys": keys, "start": task["start"], "end": task["end"], "seen": thing.seen}
+        finally:
+            self.found = None
+            self.finding.release()
+
+    def _merge(self, n, name, steady, new, was=None):
+        """Puts what was found into the file; meanwhile somebody may have renamed or removed things there"""
+        with self.keeping:
+            things = self._things(n, name, steady)[0]
+            for t in map(objects.Object.of, new["objects"]):
+                old = next((i for i, k in enumerate(things) if k.id == t.id), None)
+                if old is not None:
+                    things[old] = dataclasses.replace(t, name=things[old].name)
+                elif t.id != was:
+                    things.append(t)
+            self._keep_things(n, name, things, new["looked"])
+        return [d["id"] for d in new["objects"]]
+
+    def _ask(self, task):
+        """The answer of finding.py, which stays for the next question; InterruptedError if it was stopped"""
+        for again in (True, False):
+            if not self.finder or self.finder.poll() is not None:
+                self.finder = self._help([], subprocess.PIPE, "insv.finding")
+            if not (p := self.finder):
+                raise ValueError("the server ends")
+            with contextlib.suppress(OSError):
+                p.stdin.write(json.dumps(task) + "\n")
+                p.stdin.flush()
+                for line in p.stdout:
+                    d = json.loads(line)
+                    if "done" in d:
+                        if self.found:
+                            self.found.update(d)
+                    elif "error" in d:
+                        raise ValueError(d["error"])
+                    elif "stopped" in d:
+                        raise Stopped
+                    else:
+                        return d
+            self._done(p)
+            self.finder = None
+            if p.returncode:                               # else it had just gone because nobody asked
+                break
+        raise RuntimeError("the search ended unexpectedly; the computer may be short of memory")
+
+    def stop_finding(self):
+        if self.found and (p := self.finder):
+            with contextlib.suppress(OSError, ValueError):
+                p.stdin.write('{"do":"stop"}\n')
+                p.stdin.flush()
+
+    def thing_picture(self, n, name, i):
+        """A small picture of an object, from the camera's file"""
+        c, (_, d) = self.clip(n), self._things_file(n, name)
+        thing = next(o for o in d["objects"] if o["id"] == i)
+        key = hashlib.sha256(json.dumps([thing["sights"], d.get("looked")]).encode()).hexdigest()[:16]
+        file = draft.folder(c.path) / f"thing-{key}.jpg"
+        if not file.is_file():
+            if self.found or not self.finding.acquire(timeout=20):
+                raise InterruptedError
+            try:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                self._ask({"do": "picture", "clip": str(c.path), "steady": _steady(d.get("looked")), "accessory": (d.get("looked") or {}).get("accessory") or "auto", "objects": [thing], "id": i, "file": str(file)})
+            finally:
+                self.finding.release()
+        return file
 
     def save(self, n, name, data):
         """Writes the project file; a name that belongs to another clip is refused"""
@@ -327,7 +578,7 @@ class App:
         if file.exists():
             os.utime(file)
             return file
-        return self._show(file, ["frames", str(self.clip(n).path), str(file.parent), "--size", f"{width}x{width // 2}", "--start", str(frame), *_words(options)])
+        return self._show(file, ["frames", str(self.clip(n).path), str(file.parent), "--size", f"{width}x{width // 2}", "--start", str(frame), *_words(options)], _program(options))
 
     def _show(self, file, args, *module):
         with self.lock:
@@ -387,6 +638,7 @@ class App:
                     options = {**data.get("options", {}), **raw.get("options", {})}
                     options = {k: v for k, v in options.items() if make == "shots" and k != "sound" or k not in FILM}
                     flat = ["--view", raw.get("view") or "perspective", "--keys", json.dumps([{k: v for k, v in x.items() if k != "speed"} for x in raw.get("keys", [])] or [{"time": 0}])] if s.look else []
+                    job["program"] = _program(options)
                     job["words"] = ["video" if make == "shots" else "frames", str(c.path), s.name + (f"_{first}" if make == "picture" else "") + (".mp4" if make == "shots" else ""),
                                     "--size", "%dx%d" % s.size, "--start", str(first), "--count", str(count), *_words(options), *flat, *(["--sound", "copy", "--progress"] if make == "shots" else [])]
                 self.jobs[job["id"]] = job
@@ -458,7 +710,7 @@ class App:
             file.write_text(json.dumps(j["plan"]))
             return _spawn(["render", str(file), *j["words"]], "insv.web")
         kind, clip, out, *more = j["words"]
-        return _spawn([kind, clip, str(j["temporary"] / out), *more])
+        return _spawn([kind, clip, str(j["temporary"] / out), *more], j["program"])
 
     def _keep(self, j):
         """Moves what was made to a name that is free"""
@@ -626,6 +878,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.file(draft.small(c) or Path("/nowhere"), "image/jpeg" if c.photo else "video/mp4")
         if len(parts) == 3 and parts[:2] == ["api", "copy"]:
             return self.reply(app.copy(self.index(parts[2])))
+        if len(parts) == 3 and parts[:2] == ["api", "fog"]:
+            return self.reply(app.fog(self.index(parts[2]), int(q.get("n", 0))))
         if len(parts) == 3 and parts[:2] == ["api", "table"]:
             c = app.clip(self.index(parts[2]))
             return self.reply(draft.table(c, q.get("accessory", "auto")).astype("<f4").tobytes(), "application/octet-stream")
@@ -635,6 +889,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.project(self.index(parts[2]), urllib.parse.unquote(parts[3])))
         if len(parts) == 4 and parts[:2] == ["api", "objects"]:
             return self.reply(app.objects(self.index(parts[2]), urllib.parse.unquote(parts[3])))
+        if len(parts) == 5 and parts[:2] == ["api", "thing"]:
+            return self.reply(app.thing_picture(self.index(parts[2]), urllib.parse.unquote(parts[3]), urllib.parse.unquote(parts[4])).read_bytes(), "image/jpeg")
+        if parts == ["api", "find"]:
+            return self.reply({"finding": app.found, "missing": finder.missing()})
         if len(parts) == 3 and parts[:2] == ["api", "frame"]:
             f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice({"width": int(q.get("width", 1920))}, "width", SIZES, 1920), json.loads(q.get("options", "{}")), _flat(json.loads(q.get("flat", "null"))))
             return self.reply(f.read_bytes(), f"image/{f.suffix[1:]}")
@@ -682,6 +940,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply({})
         if m := re.fullmatch(r"/api/project/(\d+)", self.path):
             return self.reply(self.app.save(self.index(m[1]), o.get("name"), o.get("project")))
+        if self.path == "/api/find/stop":
+            self.app.stop_finding()
+            return self.reply({})
+        if m := re.fullmatch(r"/api/(find|objects)/(\d+)/([^/]+)", self.path):
+            n, name = self.index(m[2]), urllib.parse.unquote(m[3])
+            try:
+                return self.reply(self.app.find(n, name, o) if m[1] == "find" else self.app.change_things(n, name, o))
+            except Stopped:
+                return self.reply({"stopped": True})
         if m := re.fullmatch(r"/api/copy/(\d+)", self.path):
             return self.reply(self.app.copy(self.index(m[1]), True))
         if m := re.fullmatch(r"/api/jobs/(\d+)/cancel", self.path):
@@ -749,6 +1016,11 @@ def colour(words):
     _write(Path(out), picture)
 
 
+def measure(words):
+    """`fog CLIP NODE...`: only fills the cache, with a line [done, of] for every picture"""
+    fog.measure(render.Clip.open(words[1]), [int(k) for k in words[2:]], lambda *done: print(json.dumps(done), flush=True))
+
+
 def _write(path, picture):
     new = path.with_name(f".{os.getpid()}{path.suffix}")
     cv2.imwrite(str(new), picture)
@@ -761,7 +1033,11 @@ def _title(plan):
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    _keep_fog()
     try:
-        (colour if sys.argv[1] == "colour" else draw)(sys.argv[1:])
+        if sys.argv[1] in ("frames", "video"):
+            from . import cli
+            sys.exit(cli.main())
+        {"colour": colour, "fog": measure, "render": draw}[sys.argv[1]](sys.argv[1:])
     except (ValueError, NotImplementedError, OSError, subprocess.CalledProcessError) as e:
         sys.exit(f"insv: {e}")

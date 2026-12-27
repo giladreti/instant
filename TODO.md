@@ -74,8 +74,8 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 
 - [x] **Project file with shots:** cuts, 0.5x to 20x speed with matching sound, fades, joining shots into one film. Readable and writable by scripts. Includes several pictures from one photo. `insv edit`, `check` and `render` ([projects](docs/projects.md)), and on the web page.
 - [x] **Playing preview:** steer the view by dragging while it plays and record that as keyframes.
-- [ ] **Object tracking:** find and follow people, animals and vehicles, or a chosen shape, and aim the view at them. The older project's people finder has an AGPL licence: no problem for personal use, but it matters if `insv` is ever distributed.
-- [x] **Fog removal:** `--defog` measures the grey veil of a fogged or smeared lens and subtracts it ([how](docs/own/fog.md)). Not on the web page yet.
+- [x] **Object tracking:** `insv find` and `insv track` ([how](docs/tracking.md)): finds people, animals, vehicles and boats, follows them or anything else, and writes keyframes. All of it is on the web page, too. The finder's network has an AGPL licence: no problem for personal use, but it matters if `insv` is ever distributed.
+- [x] **Fog removal:** `--defog` measures the grey veil of a fogged or smeared lens and subtracts it ([how](docs/own/fog.md)).
 - [x] **Clean-up for narrow views:** tried and left out, as it takes real detail and hardly any false texture ([why](docs/own/clean.md)).
 - [ ] **Looks:** ready-made HDR and black and white, clarity.
 - [x] **Colours at once:** the page's shader does the sliders; changing only colours does not stitch again.
@@ -86,7 +86,7 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **Plainer words on the page:** View, full quality, left/right and up/down.
 - [x] **Folder page:** larger cards, sorting by date or length, favourites.
 - [x] **Render several clips:** the projects of all ticked clips, one after another.
-- [x] **Boundaries round objects** in the picture: outline, box or off. Drawn from the file of `insv find` and `insv track`, once branch `track` is merged.
+- [x] **Boundaries round objects** in the picture: outline, box or off.
 - [x] **Clip library:** a folder page with thumbnails.
 - [ ] **Small tools:** contact sheet; shot suggestions; recording date fix (the only one that writes to camera files: shows the change first and can undo it); standalone 360 player.
 
@@ -97,6 +97,7 @@ Maybe later: **music**. The raw sound is already a stage of its own between deco
 ## 6. Walkthrough film
 
 - [ ] A film in the style of `~/projects/insta360/clips/_walkthrough/`: one frame's way through the pipeline, showing every feature, why and when it is used and how it works, with real maps, flow and masks. Last, so that it can show everything. Uses the user's own clips where possible; scenes with the X5 and X6 test clips are marked, as those may not be published.
+  Scene plan, waiting for the user's yes: [docs/walkthrough-plan.md](docs/walkthrough-plan.md). Produce nothing before that.
 
 ## 7. SDK parts that are read but not rebuilt
 

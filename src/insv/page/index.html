@@ -93,13 +93,18 @@
     <div class="dim para video">A choice applies at the playhead; a keyframe is added there if there is none. Give two keyframes different views and the picture changes smoothly from one into the other, for instance from Flat into a Small world.</div>
    </div>
    <div class="tab" id="tab-objects">
-    <h3>Objects <span>(what was found in this <span class="video low">clip</span><span class="photo low">photo</span>)</span></h3>
-    <div class="row"><label title="Only on this page, never in a render">In the picture</label><span id="markstyle" class="row"></span></div>
+    <h3>Objects <span>(things to aim at and follow)</span></h3>
+    <div class="row wrap"><button id="osuggest" class="pri" title="Looks for people, animals, vehicles and boats in the picture on the screen and all round it, and for shapes that stand apart">Suggest in this frame</button><button id="oshot" class="video" title="Follows everybody and everything it knows through the selected shot. Each comes with its whole path, also across some seconds out of sight">Find everyone in this shot</button><button id="omark" title="Then click it in the picture, or draw a box round it">Mark one myself</button></div>
+    <div id="omarking" hidden><p class="para">Click the thing in the picture, or drag a box round it. More clicks make the outline better.</p>
+     <div class="row"><span id="oadds" class="row two"><button data-on="1">Belongs to it</button><button data-on="" title="Or hold Alt and click">Does not</button></span><button id="onext">Mark another</button><button id="odone" class="pri">Done</button></div></div>
+    <div id="ostate"><div id="obusy" class="row" hidden><div class="pbar"><i></i><span></span></div><button id="ostop">Stop</button></div>
+    <p id="thingnote" class="para" role="status"></p></div>
     <div id="things"></div>
-    <p id="thingnote" class="para" role="status"></p>
-    <div id="nothings"><p class="para">Nothing yet. Finding people, animals and things from this page, and letting the camera follow one, is being built.</p>
-    <p class="para dim">Until then: play the clip and drag the picture to keep something in view; the way is recorded as keyframes.</p></div>
-    <p class="para dim">Click an object in the picture or in the list to see it brighter. The lines are only on this page, never in a render.</p>
+    <div class="row wrap"><label class="ck video" title="Unchecked: it stays where it is in the picture now"><input type="checkbox" id="ocentre" checked> bring it to the middle</label><button id="oclear" title="Removes what was found and neither renamed nor used since">Clear suggestions</button><button id="oback" hidden>Put back</button></div>
+    <div class="row"><label title="Only on this page, never in a render">Lines</label><span id="markstyle" class="row two"></span></div>
+    <p class="para dim video"><b>go</b> moves the playhead to where the object is seen. <b>aim</b> points the camera at it here, with one keyframe. <b>follow</b> keeps the camera on it from the playhead until it goes out of sight. <b>track shot</b> does that for the whole shot; while the object is out of sight the camera travels on to where it comes back. Both replace the keyframes of that stretch, and Undo brings them back. The first time, an object's path has to be worked out.</p>
+    <p class="para dim photo"><b>aim</b> points the camera at the object.</p>
+    <p class="para dim">Click an object in the picture or its small picture in the list to see it brighter. The lines are only on this page, never in a render.</p>
    </div>
    <div class="tab" id="tab-color">
     <h3>Look <span>(our own, not the SDK's)</span></h3>
@@ -122,6 +127,7 @@
     <label class="ck"><input type="checkbox" data-opt="denoise"> Denoise</label>
     <label class="ck"><input type="checkbox" id="defringe"> Remove blue and violet fringes</label>
     <div id="defringes"></div>
+    <div class="video"><div id="defogs"></div><p id="fognote" class="dim para" role="status" hidden></p></div>
     <div class="row"><button id="fixall">Use for all <span class="video low">shots</span><span class="photo low">pictures</span></button></div>
     <details id="rare"><summary>More: flickering lamps, cooling shell, the MediaSDK's own</summary>
      <div class="video"><div class="row"><label for="deflicker" title="Takes away the bands that flickering lamps leave">Lamps</label><select id="deflicker" class="fill"><option value="">leave as filmed</option><option value="auto">our own: what it recognises</option><option value="50">our own: 50 Hz mains</option><option value="60">our own: 60 Hz mains</option></select></div>
@@ -131,7 +137,6 @@
      <label class="ck"><input type="checkbox" data-opt="cooling-shell"> Look for a cooling shell (X4, X5)</label>
      <p class="dim para nosdk">The AI stitch and the MediaSDK's own filters need the MediaSDK: start insv web with --sdk and its folder.</p>
     </details>
-    <p class="dim para">Not there yet: fog removal and clean-up of grain in narrow views.</p>
    </div>
    <div class="tab" id="tab-info"><div id="info"></div></div>
    <div class="tab" id="tab-help">
@@ -139,7 +144,7 @@
     <p class="para">Drag the picture to aim the camera; the wheel changes the field of view. <span class="video">Paused, this sets a keyframe at the playhead. Playing, it steers: the clip runs on and the way is recorded until you let go. With "dragging sets keyframes" unchecked you only look around.</span></p>
     <p class="para video">On the timeline, click a diamond to see that keyframe alone in the panel, and drag it to move it. Drag the ends of the shot's bar or of a cut to trim. A click anywhere else goes there and shows the shot again.</p>
     <h3>Keys</h3>
-    <dl class="keys"><dt class="video"><kbd>Space</kbd></dt><dd class="video">play or stop</dd><dt class="video"><kbd>←</kbd> <kbd>→</kbd></dt><dd class="video">one frame; with Shift one second</dd><dt class="video"><kbd>[</kbd> <kbd>]</kbd></dt><dd class="video">to the keyframe before or after</dd><dt class="video"><kbd>K</kbd></dt><dd class="video">add a keyframe</dd><dt class="video"><kbd>Del</kbd></dt><dd class="video">remove the keyframe</dd><dt class="video"><kbd>I</kbd> <kbd>O</kbd> <kbd>X</kbd></dt><dd class="video">mark where a cut begins and ends, and cut it out</dd><dt><kbd>L</kbd></dt><dd>look around without changing anything</dd><dt><kbd>B</kbd></dt><dd>before and after, with a line to drag</dd><dt class="video"><kbd>Esc</kbd></dt><dd class="video">from a keyframe back to the shot</dd><dt><kbd>Ctrl</kbd> <kbd>S</kbd></dt><dd>save</dd><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>undo; with Shift redo</dd></dl>
+    <dl class="keys"><dt class="video"><kbd>Space</kbd></dt><dd class="video">play or stop</dd><dt class="video"><kbd>←</kbd> <kbd>→</kbd></dt><dd class="video">one frame; with Shift one second</dd><dt class="video"><kbd>[</kbd> <kbd>]</kbd></dt><dd class="video">to the keyframe before or after</dd><dt class="video"><kbd>K</kbd></dt><dd class="video">add a keyframe</dd><dt class="video"><kbd>Del</kbd></dt><dd class="video">remove the keyframe</dd><dt class="video"><kbd>I</kbd> <kbd>O</kbd> <kbd>X</kbd></dt><dd class="video">mark where a cut begins and ends, and cut it out</dd><dt><kbd>L</kbd></dt><dd>look around without changing anything</dd><dt><kbd>B</kbd></dt><dd>before and after, with a line to drag</dd><dt class="video"><kbd>Esc</kbd></dt><dd class="video">from a keyframe back to the shot; ends marking</dd><dt><kbd>Ctrl</kbd> <kbd>S</kbd></dt><dd>save</dd><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>undo; with Shift redo</dd></dl>
     <h3>Draft and full quality</h3>
     <p class="para">What plays and what you see first is a draft: the camera's small copy of the clip, laid out quickly. The top right corner of the picture says which one you see. When the picture stands still, full quality with your settings takes its place after some seconds: that is the stitch a render has. Renders are always made from the camera's file, never from the draft.</p>
     <h3>Projects</h3>

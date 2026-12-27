@@ -1,5 +1,7 @@
 """insv: stitch Insta360 clips with the MediaSDK's own arithmetic."""
 import argparse
+import itertools
+import json
 import os
 import signal
 import subprocess
@@ -7,7 +9,10 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, view, web, watch
+import cv2
+import numpy as np
+
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, finder, fog, lampflicker, meta, objects, parallax, photodenoise, project, render, sdkdeflicker, sdkdefringe, sdknet, sphere, track, view, watch, web
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -33,6 +38,26 @@ def percent(text):
     if not text.isdecimal() or int(text) > 100:
         raise argparse.ArgumentTypeError(f"a whole number from 0 to 100, not {text!r}")
     return int(text)
+
+
+def seconds(text):
+    try:
+        v = float(text)
+    except ValueError:
+        v = -1
+    if not 0 <= v < 1e6:
+        raise argparse.ArgumentTypeError(f"a number from 0 on, not {text!r}")
+    return v
+
+
+def span(text):
+    try:
+        w, h = (seconds(v) for v in text.lower().split("x"))
+    except ValueError:
+        w = 0
+    if not (w and h and max(w, h) <= 120):
+        raise argparse.ArgumentTypeError(f"WIDTHxHEIGHT in degrees, up to 120, not {text!r}")
+    return w, h
 
 
 def picture(a):
@@ -239,6 +264,73 @@ def draw(a):
         print(f)
 
 
+def looking(a, at):
+    """(the networks, the clip to look at). Its directions are those of a stitch with the same options"""
+    nets, c = finder.Networks(), opened(a.clip, a)
+    if c.frames and not 0 <= at * Fraction(c.rate) < c.frames:
+        raise ValueError(f"the clip has {float(c.frames / Fraction(c.rate)):.2f} seconds")
+    return nets, sphere.Clip(c, a.flowstate, a.lock and not c.photo)
+
+
+def looked(a):
+    return {"flowstate": a.flowstate, "lock": a.lock, "accessory": a.accessory, "plain": a.plain}
+
+
+def counted(what):
+    """progress for `what`, on a terminal"""
+    return (lambda n, of: print(f"\r{what} {100 * n // max(of, 1)} %", end="\n" if n == of else "", file=sys.stderr, flush=True)) if sys.stderr.isatty() else None
+
+
+def find(a):
+    whole = a.first is not None or a.to is not None
+    nets, c = looking(a, a.first or 0 if whole else a.at)
+    if whole and c.clip.photo:
+        raise ValueError("a photo has one moment only")
+    if whole:
+        found = track.throughout(nets, c, a.first or 0, a.to, a.shapes, progress=counted("looking"))
+    else:
+        found = track.suggest(nets, c, a.at, a.shapes)
+    if a.out:
+        objects.save(a.out, found, a.clip.name, looked(a))
+    if a.picture:
+        times = [a.at]
+        if whole:                                          # the moments with most of them in sight, one from each quarter
+            end = max((t for o in found for t, _ in o.sights), default=a.first or 0)
+            times = [max(q, key=lambda t: len(objects.at(found, t))) for q in np.array_split(np.linspace(a.first or 0, end, 40), 4)]
+        rows = []
+        for t in times:
+            f = c.frame(int(t * float(c.rate)))
+            rows.append(objects.drawn(f.panorama(a.width), [(o.name, x) for o in found if (x := o.at(t) if whole else o.sights[0][1])]))
+        if not cv2.imwrite(a.picture, np.vstack(rows)[..., ::-1]):
+            raise ValueError(f"could not write {a.picture}")
+    if a.json:
+        return print(json.dumps([o.told() for o in found]))
+    print(f"{'':16} sure   yaw pitch   size in degrees" + "   in sight, seconds" * whole if found else "nothing found; insv track can follow other things, too, by --yaw and --pitch")
+    for o in found:
+        t = o.sights[0][1].told()
+        print(f"{o.name:16} {o.score:4.2f} {t['yaw']:5.0f} {t['pitch']:5.0f}   {t['width']:3.0f} x {t['height']:3.0f}" + ("         " + ", ".join(f"{p:.1f}-{q:.1f}" for p, q in o.seen)) * whole)
+
+
+def follow(a):
+    nets, c = looking(a, a.at)
+    if c.clip.photo:
+        raise ValueError("a photo has nothing to follow")
+    box = None
+    if a.box:
+        x, y = a.box[0] / 2, a.box[1] / 2
+        box = np.stack(sphere.angles(sphere.direction(np.array([-x, x, x, -x]), np.array([y, y, -y, -y])) @ sphere.axes(sphere.direction(a.yaw, a.pitch)).T), -1)
+    thing = track.outline(nets, c.frame(round(a.at * float(c.rate))), box=box) if a.box else None
+    way = track.track(nets, c, a.at, a.yaw, a.pitch, a.first or 0, a.to, counted("following"), thing=thing)
+    [o] = objects.name([way.object(by="marked")])
+    keys = o.keys(way.frames[0] / way.rate, way.frames[-1] / way.rate, calm=a.calm, within=a.within, fill=a.fill and a.fill / 100, aspect=a.size[0] / a.size[1])
+    Path(a.out).write_text("[" + ",\n ".join(map(json.dumps, keys)) + "]\n")
+    if a.track:
+        objects.save(a.track, [o], a.clip.name, looked(a))
+    note(f"{o.name}: seen in {sum(s is not None for s in way.sights)} of {len(way.sights)} frames looked at, {len(keys)} keyframes in {a.out}")
+    for p, q in way.lost:
+        note(f"lost from {p:.1f} to {q:.1f} s")
+
+
 def serve(a):
     if a.sdk:
         os.environ["INSV_SDK"] = str(sdknet.folder(a.sdk))          # the exports are programs of their own and get it from there
@@ -309,6 +401,14 @@ def stitch_options(q):
     view.options(q)
 
 
+def looking_options(q):
+    g = q.add_argument_group("as for the video", "these change where things are in the stitched picture")
+    g.add_argument("--no-flowstate", dest="flowstate", action="store_false")
+    g.add_argument("--direction-lock", dest="lock", action="store_true")
+    g.add_argument("--accessory", choices=("auto", "none", *accessory.TYPES))
+    g.add_argument("--plain", action="store_true")
+
+
 def parser():
     p = argparse.ArgumentParser(prog="insv", description=__doc__)
     s = p.add_subparsers(dest="command", required=True)
@@ -356,6 +456,34 @@ def parser():
     q.add_argument("--size", type=size, help="in place of the project's")
     q.add_argument("--preview", action="store_true", help="small and quick: template stitch, without what is on by default")
     q.set_defaults(run=draw)
+    q = s.add_parser("find", help="list the people, animals, vehicles and boats in a frame or a stretch, wherever they are")
+    q.add_argument("clip", type=Path)
+    q.add_argument("--at", type=float, default=0, metavar="S", help="second of the clip, for one frame")
+    q.add_argument("--from", dest="first", type=float, metavar="S", help="first second of a stretch; each thing is followed all through it")
+    q.add_argument("--to", type=float, metavar="S", help="its last second, default: the clip's end")
+    q.add_argument("--no-shapes", dest="shapes", action="store_false", help="leave out what only stands apart from its surroundings, such as a rock in the sea")
+    q.add_argument("--json", action="store_true", help="for programs, with outlines; docs/tracking.md has the format")
+    q.add_argument("-o", "--out", metavar="FILE", help=f"keep them in a file, by custom NAME{objects.SUFFIX}")
+    q.add_argument("--picture", metavar="FILE", help="a JPEG or PNG of the whole sphere with boxes, outlines and names; of a stretch, four moments")
+    q.add_argument("--width", type=int, default=3840, help=argparse.SUPPRESS)
+    looking_options(q)
+    q.set_defaults(run=find)
+    q = s.add_parser("track", help="follow a thing and write keyframes that keep a flat view on it")
+    q.add_argument("clip", type=Path)
+    q.add_argument("--at", type=float, required=True, metavar="S", help="second of the clip at which it is where --yaw and --pitch say; it is followed both ways from there")
+    q.add_argument("--yaw", type=float, required=True, metavar="N", help="to the right, as insv find says")
+    q.add_argument("--pitch", type=float, required=True, metavar="N", help="up")
+    q.add_argument("--box", type=span, metavar="WxH", help="width and height in degrees of a box round it, for what a single point leaves unclear")
+    q.add_argument("--from", dest="first", type=float, default=0, metavar="S", help="first second, default: the clip's start")
+    q.add_argument("--to", type=float, metavar="S", help="last second, default: the clip's end")
+    q.add_argument("-o", "--out", required=True, help="the keyframes, for insv video --view perspective --keys FILE")
+    q.add_argument("--fill", type=percent, metavar="N", help="zoom, so that the thing takes this much of the picture's height, or of its width; percent")
+    q.add_argument("--size", type=size, default=(1920, 1080), help="of the picture, for --fill")
+    q.add_argument("--calm", type=seconds, default=1, metavar="S", help="seconds over which the camera's way is evened out, default 1")
+    q.add_argument("--within", type=seconds, default=6, metavar="N", help="how far off the middle that may leave the thing, in degrees, default 6")
+    q.add_argument("--track", metavar="FILE", help="also write where the thing was, with outlines, as insv find -o does")
+    looking_options(q)
+    q.set_defaults(run=follow)
     q = s.add_parser("web", help="the web UI, on this computer only")
     q.add_argument("path", type=Path, nargs="?", default=Path("."), help="a clip or a folder of clips; default: this folder")
     q.add_argument("--out", type=Path, default=Path("exports"), help="folder for exports, default ./exports")

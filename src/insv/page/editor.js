@@ -39,7 +39,7 @@ function fresh(){
  return fromProject({size:"1920x1080",shots:[{name:C.photo?"picture1":"shot1",start:0,end:C.length,view:"perspective",keys:[{time:0,yaw:k.yaw,pitch:k.pitch}]}]})}
 
 // what project.py finds wrong has its place in front, "shots[0].keys[1].time: ...": go there and mark the control
-const CONTROLS={name:"sname",start:"sstart",end:"send",cuts:"cuts",fade:"fin",view:"flatbtns",size:"size",codec:"codec",bitrate:"bitrate",crf:"crf",preset:"preset","10bit":"ten",stitch:"stitch",accessory:"accessory",flowstate:"steady","direction-lock":"steady",deflicker:"deflicker",defringe:"defringe",sound:"sound"};
+const CONTROLS={name:"sname",start:"sstart",end:"send",cuts:"cuts",fade:"fin",view:"flatbtns",size:"size",codec:"codec",bitrate:"bitrate",crf:"crf",preset:"preset","10bit":"ten",stitch:"stitch",accessory:"accessory",flowstate:"steady","direction-lock":"steady",deflicker:"deflicker",defringe:"defringe",defog:"defogs",sound:"sound"};
 function showFaults(error,list,before){
  const lines=error.split("\n").map(l=>{const m=/^(?:shots\[(\d+)\])?\.?([^:]*): (.*)$/s.exec(l);return m?{shot:m[1]===undefined?null:list[+m[1]],place:m[2],text:m[3]}:{text:l}}),f=lines[0];
  if(f.shot){sel=shots.indexOf(f.shot);selK=-1;refresh();fitCanvas()}
@@ -173,7 +173,7 @@ function note(text,kind=""){const w=$("which");if(w.textContent!==text)w.textCon
 const NONE={sig:""},COLOURS=()=>[...L.sliders,"enhance","enhance-strength"];
 let clean=NONE,more=NONE,exact=NONE,original=NONE,split=null,wanted=null,stillTimer=null,failed={sig:"",text:""},stoodAt=0,lastSig="",sliding=false;
 function wants(){                                        // which pictures these settings need
- const o=Object.fromEntries(Object.entries(shot().options).filter(([k])=>!UNSEEN.includes(k)).sort()),out=(o,flat=null)=>({options:o,flat,sig:JSON.stringify([C.id,frameOf(T),+$("pq").value,o,flat])});
+ const o=Object.fromEntries(Object.entries(shot().options).filter(([k])=>!UNSEEN.includes(k)&&!(k==="defog"&&(C.photo||C.fog||fog.sig===fogAt()&&fog.clear))).sort()),out=(o,flat=null)=>({options:o,flat,sig:JSON.stringify([C.id,frameOf(T),+$("pq").value,o,flat])});
  const base=Object.fromEntries(Object.entries(o).filter(([k])=>!COLOURS().includes(k))),strength=o["enhance-strength"]??100,style=strength?o.enhance:"";
  const all={...base,...Object.fromEntries(Object.entries(o).filter(([k,v])=>L.sliders.includes(k)&&v)),...(style?{enhance:style,...(strength<100?{"enhance-strength":strength}:{})}:{})};
  // natural, vivid and definition go by what is in the picture that is rendered: a flat shot needs them made for its own view
@@ -188,6 +188,7 @@ function wantStill(){
  const kind=["clean","more","exact","before"].find(k=>w[k]&&!loaded(k,w[k].sig));
  if(wanted&&(!kind||wanted.sig!==w[wanted.kind]?.sig)){wanted.stop.abort();wanted=null}
  if(!kind||wanted||failed.sig===w[kind].sig||kind==="exact"&&sliding||performance.now()-stoodAt<350)return;
+ if(kind!=="before"&&!fogReady())return;
  const{sig,options,flat}=w[kind],me=wanted={kind,sig,stop:new AbortController(),since:performance.now()},id=C.id,frame=frameOf(T);
  (async()=>{
   try{
@@ -197,6 +198,19 @@ function wantStill(){
    put({clean:texClean,more:texMore,exact:texExact,before:texBefore}[kind],b);b.close();const p={sig,flat,id,frame,width,seconds:(performance.now()-me.since)/1000};if(kind==="clean")clean=p;else if(kind==="more")more=p;else if(kind==="before")original=p;else exact=p
   }catch(e){if(e.name!=="AbortError"&&wanted===me)failed={sig,text:e.message}}
   finally{if(wanted===me)wanted=null}})()}
+// the lenses are measured for fog once for every ten seconds of a clip, before the picture that shows it is asked for
+let fog={sig:"",state:""};
+const fogAt=()=>C.id+":"+Math.floor(frameOf(T)/C.fps/10),fogOn=()=>!C.photo&&!C.fog&&opt(shot(),"defog")>0,fogBusy=()=>fogOn()&&fog.sig===fogAt()&&fog.state==="running",fogPart=()=>fog.count?` ${Math.round(100*fog.done/fog.count)} %`:"";
+function fogReady(){
+ if(!fogOn())return true;const sig=fogAt();if(fog.sig===sig)return fog.state!=="running";
+ fog={sig,state:"running"};const id=C.id,n=frameOf(T);
+ (async()=>{while(fog.sig===sig){
+  let j;try{j=await api(`/api/fog/${id}?n=${n}`)}catch(e){j={state:"failed",error:e.message}}
+  if(fog.sig!==sig)return;fog={sig,...j};fogNote();if(j.state!=="running")return;await new Promise(r=>setTimeout(r,500))}})();
+ return false}
+function fogNote(){
+ const here=C&&fog.sig===fogAt(),t=C.fog?`Not for this clip: ${C.fog}.`:!fogOn()||!here?"":fog.state==="running"?`Measuring where fog sits on the lenses …${fogPart()}`:fog.state==="failed"?"Measuring failed: "+fog.error:fog.clear?"Both lenses are clear around this moment: nothing changes here.":"";
+ if($("fognote").textContent!==t)$("fognote").textContent=t;$("fognote").hidden=!t}
 for(const e of["pointerup","keyup","blur"])addEventListener(e,()=>sliding=false);          // a slider that is back where it was sends no change
 // the sliders in the shader: the table of adjust.py comes from the server, the newest settings first
 let lattice="",asking=false;
@@ -216,7 +230,7 @@ function draw(){
  wantStill();
  const w=wants(),still=!playing()&&!video.seeking&&+$("pq").value>0,secs=wanted?` ${Math.round((performance.now()-wanted.since)/1000)} s`:"",mine=still&&clean.id===C.id&&clean.frame===frameOf(T);
  const done=mine&&!sliding&&[[exact,texExact],[more,texMore],[clean,texClean]].find(([p])=>p.sig===w.exact.sig),mix=w.more&&more.sig===w.more.sig,def=opt(sh,"definition");
- const look={part:mine&&mix?w.strength/100:0,up:mine?def*.003:0,down:mine?def*.006:0,table:lookTable(),screen:!!w.flat},lacks=[!mine&&def&&"definition",w.style&&!(mine&&mix)&&w.style].filter(Boolean).join(" and "),coloured=w.exact.sig!==w.clean.sig;
+ const look={part:mine&&mix?w.strength/100:0,up:mine?def*.003:0,down:mine?def*.006:0,table:lookTable(),screen:!!w.flat},lacks=[!mine&&def&&"definition",!mine&&fogOn()&&"fog removal",w.style&&!(mine&&mix)&&w.style].filter(Boolean).join(" and "),coloured=w.exact.sig!==w.clean.sig;
  if(mine&&!done&&def){
   const[W,H]=w.flat?P.size.split("x").map(Number):[clean.width,clean.width/2],blur=blurOf(Math.floor(Math.min(W,H)/80));
   if(blur)putSoft([w.flat?{sig:clean.sig+JSON.stringify(w.flat),draw:()=>flatPicture(texClean,v,W,H)}:{sig:clean.sig,tex:texClean},...(mix?[{sig:more.sig,tex:texMore}]:[])],W,H,blur);else look.up=look.down=0}
@@ -230,11 +244,12 @@ function draw(){
   const x=Math.round(split*cv.width);gl.enable(gl.SCISSOR_TEST);gl.scissor(0,0,x,cv.height);
   if(mine)paint(b4?texBefore:texClean,true,v,ratio(),f,$("grid").checked);else if(haveSmall&&tableReady&&turns)paint(texSmall,false,v,ratio(),C.photo?0:seen,$("grid").checked);
   gl.disable(gl.SCISSOR_TEST);const left=cv.offsetLeft+split*cv.clientWidth+"px";if($("line").style.left!==left)$("line").style.left=left}
+ fogNote();const coming=fogBusy()?`measuring the lenses for fog …${fogPart()}`:"";
  const bad=!playing()&&[w.clean,w.more,w.exact,w.before].some(k=>k&&k.sig===failed.sig),less=lacks?`, without ${lacks} yet`:"",old=clean.sig!==w.clean.sig;
  if(done)note(`full quality, ${clean.width} wide`,"real");
  else if(bad)note((mine?"full quality with quick colours; the exact picture":"draft: full quality")+" failed. "+failed.text,"bad");
- else if(mine)note(old?`full quality with the settings from before; the new one is coming …${secs}`:`full quality, quick colours${less}`+(sliding?"":`; the exact ones are coming …${secs}`),"draft");
- else note((haveSmall?"draft":copying!==null?`making a small copy for playing, ${copying}%`:"reading")+(haveSmall&&coloured?", quick colours"+(less&&playing()?`, without ${lacks}`:less):"")+(still?`; full quality is coming …${secs}`:""),"draft");
+ else if(mine)note(old?"full quality with the settings from before; "+(coming||`the new one is coming …${secs}`):`full quality, quick colours${less}`+(sliding?"":"; "+(coming||`the exact ones are coming …${secs}`)),"draft");
+ else note((haveSmall?"draft":copying!==null?`making a small copy for playing, ${copying}%`:"reading")+(haveSmall&&coloured?", quick colours"+(less&&playing()?`, without ${lacks}`:less):haveSmall&&fogOn()?", without fog removal":"")+(still?"; "+(coming||`full quality is coming …${secs}`):""),"draft");
  if(split!==null&&!b4)$("which").textContent+=still?"\nbefore | after: colours only so far, corrections follow":"\nbefore | after: colours only";
  const inside=C.photo||f>=frameOf(sh.start)&&f<Math.round(sh.end*C.fps);
  Objects.draw(t,v,ratio(),f);
@@ -256,13 +271,14 @@ function stepKey(d){const f=frameOf(T),ks=shot().keys,k=d>0?ks.find(k=>frameOf(k
 
 // ---- aiming with the mouse
 let drag=null,press=null,wheelAt=0;                       // press: on an object, which is a click until the mouse moves
-cv.onpointerdown=e=>{if(!C||!shot()||e.button)return;const id=Objects.hit(e);if(id){press={id,e};cv.setPointerCapture(e.pointerId)}else grab(e)};
+cv.onpointerdown=e=>{if(!C||!shot()||e.button||Objects.down(e))return;const id=Objects.hit(e);if(id){press={id,e};cv.setPointerCapture(e.pointerId)}else grab(e)};
 function grab(e){
  if(shot().sphere)return;cv.setPointerCapture(e.pointerId);cv.classList.add("drag");drag={x:e.clientX,y:e.clientY};
  if(free)return;
  if(playing()){if(startRec()){rec.held=true;drag.rec=true}else drag=null;return}
  drag.before=snapshot();drag.k=null}
 cv.onpointermove=e=>{
+ if(Objects.move(e))return;
  if(press){if(Math.hypot(e.clientX-press.e.clientX,e.clientY-press.e.clientY)<5)return;const p=press;press=null;grab(p.e)}
  else if(!e.buttons)cv.classList.toggle("over",!!C&&!!shot()&&!!Objects.hit(e));
  if(!drag||!C)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!dx&&!dy)return;drag.x=e.clientX;drag.y=e.clientY;
@@ -271,7 +287,7 @@ cv.onpointermove=e=>{
  if(drag.rec){if(rec){turn(rec.v);rec.moved=true}return}
  if(drag.k===null){drag.k=keyAt(T,true);if(drag.k<0){drag=null;cv.classList.remove("drag");return}selK=drag.k;refreshKeys()}
  turn(shot().keys[drag.k]);keyRow(drag.k)};
-cv.onpointerup=cv.onpointercancel=()=>{if(press){Objects.pick(press.id);press=null;return}const d=drag;drag=null;cv.classList.remove("drag");if(!d)return;if(d.rec){if(rec)rec.held=false}else if(d.before&&d.k!==null){undoTo(d.before);refreshKeys()}};
+cv.onpointerup=cv.onpointercancel=e=>{if(Objects.marking){Objects.up(e);return}if(press){Objects.pick(press.id);press=null;return}const d=drag;drag=null;cv.classList.remove("drag");if(!d)return;if(d.rec){if(rec)rec.held=false}else if(d.before&&d.k!==null){undoTo(d.before);refreshKeys()}};
 cv.addEventListener("wheel",e=>{
  e.preventDefault();if(!C||!shot()||shot().sphere)return;const f=Math.exp(clamp(e.deltaY,-100,100)*.0004);
  if(free){const v=viewAt(T);looking.fov=(looking.fov||0)+clamp(v.fov*f,10,170)-v.fov;return}
@@ -479,7 +495,7 @@ $("sphere").onchange=()=>{change(()=>shot().sphere=$("sphere").checked);buildSiz
 $("panini").onchange=()=>change(()=>{const s=shot(),m=mode($("panini").checked?"panini":"perspective");s.panini=$("panini").checked;for(const k of s.keys){k.distance=m.distance;k.fov=m.fov}});
 
 // ---- side panel: colour and corrections
-let colourSet={},colourRow={},strengthSet,defringeSet;
+let colourSet={},colourRow={},strengthSet,defringeSet,defogSet;
 function steadyOf(s){return!opt(s,"flowstate")?"unstabilised":opt(s,"direction-lock")?"lock":"flowstate"}
 const forAll=(keys,what)=>()=>{if(shots.length<2){say("There is only one.");return}change(()=>{for(const s of shots)for(const k of keys)setOpt(s,k,opt(shot(),k))});say(`All ${shots.length} now have these ${what}.`)};
 function buildLook(){
@@ -488,7 +504,7 @@ function buildLook(){
 function buildFix(){
  const s=shot(),d=opt(s,"defringe");$("stitch").value=opt(s,"stitch");$("accessory").value=opt(s,"accessory");$("steady").value=steadyOf(s);$("deflicker").value=opt(s,"deflicker");
  for(const i of document.querySelectorAll("[data-opt]"))i.checked=!!opt(s,i.dataset.opt)&&!(i.dataset.opt==="sdk-deflicker"&&(opt(s,"deflicker")||!L.sdk));
- const sdks=opt(s,"sdk-defringe")&&!("defringe"in s.options);$("defringe").checked=!!d&&!sdks;$("defringes").hidden=!d||sdks;defringeSet(+d||0);
+ const sdks=opt(s,"sdk-defringe")&&!("defringe"in s.options);$("defringe").checked=!!d&&!sdks;$("defringes").hidden=!d||sdks;defringeSet(+d||0);defogSet(opt(s,"defog"));for(const i of $("defogs").querySelectorAll("input"))i.disabled=!!C.fog;fogNote();
  for(const i of document.querySelectorAll(".sdk"))i.disabled=!L.sdk||i.dataset.opt==="sdk-deflicker"&&!!opt(s,"deflicker")}
 const choose=(id,k)=>$(id).onchange=()=>change(()=>setOpt(shot(),k,$(id).value));choose("stitch","stitch");choose("accessory","accessory");choose("deflicker","deflicker");
 $("steady").onchange=()=>change(()=>{const v=$("steady").value;setOpt(shot(),"flowstate",v!=="unstabilised");setOpt(shot(),"direction-lock",v==="lock")});
@@ -571,7 +587,8 @@ function buildEditor(){
  const shown=k=>({blackpoint:"Black point"})[k]||k[0].toUpperCase()+k.slice(1);
  for(const k of L.sliders)colourSet[k]=slider($("sliders"),shown(k),[k==="definition"?0:-100,100,1],v=>setOpt(shot(),k,v),k==="definition"?"Local contrast":"",()=>setOpt(shot(),k,0)),colourRow[k]=$("sliders").lastChild;
  defringeSet=slider($("defringes"),"Strength",[1,100,1],v=>setOpt(shot(),"defringe",v),"50 is the usual one",()=>setOpt(shot(),"defringe",50));
- $("lookall").onclick=forAll([...L.sliders,"enhance","enhance-strength","sdk-colorplus"],"colours");$("fixall").onclick=forAll(["stitch","accessory","fusion","flowstate","direction-lock","denoise","defringe","deflicker","sdk-deflicker","sdk-defringe","cooling-shell"],"corrections");
+ defogSet=slider($("defogs"),"Lens fog",[0,100,1],v=>setOpt(shot(),"defog",v),"Takes off the grey veil of a fogged or smeared lens: a milky patch that stays put while the camera moves. Try 100 and compare, take less if shaded ground gets too dark. Not a default: a clear lens can be taken for a fogged one. In project files: defog",()=>setOpt(shot(),"defog",0));
+ $("lookall").onclick=forAll([...L.sliders,"enhance","enhance-strength","sdk-colorplus"],"colours");$("fixall").onclick=forAll(["stitch","accessory","fusion","flowstate","direction-lock","denoise","defringe","defog","deflicker","sdk-deflicker","sdk-defringe","cooling-shell"],"corrections");
  $("preset").append(...L.presets.map(p=>new Option("speed: "+p,p)));for(const o of document.querySelectorAll(".nosdk"))o.hidden=L.sdk;
  $("stitch").querySelector("[value=sdk-ai]").disabled=!L.sdk;$("stitch").querySelector("[value=parallax]").disabled=!L.parallax;
  const q=store.get("pq");if(q&&[...$("pq").options].some(o=>o.value===q))$("pq").value=q;$("pq").onchange=()=>{store.set("pq",$("pq").value);failed={sig:""}};
@@ -585,7 +602,7 @@ addEventListener("keydown",e=>{
  if(k==="l")setFree(!free);else if(k==="b"){if(!e.repeat)$("ba").click()}else if(C.photo)return;
  else if(k===" "){if(t.tagName!=="SUMMARY"){e.preventDefault();if(!e.repeat)play()}}
  else if(k==="arrowleft"||k==="arrowright"){if(t.type==="range")return;e.preventDefault();video.pause();seek(T+(k==="arrowleft"?-1:1)*(e.shiftKey?1:1/C.fps))}
- else if(k==="escape"){if($("menu").open)$("menu").open=false;else if(selK>=0){selK=-1;refreshKeys()}}
+ else if(k==="escape"){if($("menu").open)$("menu").open=false;else if(Objects.marking)Objects.endMarking();else if(selK>=0){selK=-1;refreshKeys()}}
  else if(k==="[")stepKey(-1);else if(k==="]")stepKey(1);else if(k==="k")addKey();else if(k==="i")setMark(0);else if(k==="o")setMark(1);else if(k==="x")cutOut();
  else if(k==="delete"||k==="backspace"){const i=selK>=0?selK:keyAt(T,false);if(i>=0)removeKey(i)}});
 addEventListener("keyup",e=>{if(e.key===" "&&e.target.tagName==="BUTTON"&&C&&!C.photo)e.preventDefault()});

@@ -74,9 +74,11 @@ Only this computer can reach the page, and it loads nothing from the internet.
 - What plays is a **draft** from the camera's small copy (`.lrv`; without one, a copy is made when you open the clip). When the picture stands still, **full quality** replaces it after some seconds: the same
   stitch as a render, with your settings. The corner of the picture says which one you see. Renders never use the draft.
 - **Colours show at once** while you move a slider; the exact picture follows when you let go. "Before | after" (key B) puts a line across the picture: the original on the left, colours and corrections on the right.
+- **Lens fog** (Corrections) takes off the veil of a fogged lens. The page first measures the lenses, some seconds for every ten seconds of a clip, and keeps the result. The draft does not show it, full quality does.
 - Click a keyframe on the timeline and the panel shows that one alone; click beside it and the shot is back.
-- **Objects** that were found in a clip ([tracking](docs/tracking.md), `NAME.objects.json` beside the project) have an outline or a box and their name in the picture, playing or paused. A click selects one. The lines are
-  only on the page, never in a render. Finding objects from the page is still to come.
+- **Objects** ([tracking](docs/tracking.md)): "Suggest in this frame" and "Find everyone in this shot" look for people, animals, vehicles and boats; "Mark one myself" takes clicks (with Alt for what does not belong to it) or a box.
+  Then *aim* points the camera at an object, *follow* keeps it in the picture from the playhead on, and *track shot* does so for the whole shot, as keyframes that can be changed and undone. Objects are kept in `NAME.objects.json` beside the project.
+  Outlines or boxes with their names are only on the page, never in a render. The search needs the networks: `uv sync --extra track`, then `uv run tools/track/models.py`. It is slow on a busy computer; everything else works meanwhile.
 - Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
   "Whole sphere" under View. Help lists the keys.
 - The page says left / right and up / down where project files and the command line say `yaw` and `pitch`; the tooltips name both.
@@ -95,7 +97,15 @@ and `--distance` (how far the camera is behind the centre) change it. `--keys mo
 [{"time": 0, "yaw": 0}, {"time": 4, "yaw": 90, "fov": 60}]
 ```
 
+A key can also say how the view gets to the next one: `"move": "ease"` (the default), `"linear"`, `"smooth"` (without stopping at the keys between) or `"hold"`.
+
 The times are seconds of the clip. All of this works for photos too, but for the movement. On the web page, aim with the mouse.
+
+`insv find clip.insv --at 12.5` lists the people, animals, vehicles and boats of a frame, wherever on the sphere, with direction and size, and shapes that stand apart, such as a rock in the sea.
+With `--from 5 --to 40` it follows each of them all through that stretch, also when it is hidden for a while. `--picture all.jpg` draws them in with boxes, outlines and names, `-o NAME.objects.json` keeps them.
+`insv track clip.insv --at 12.5 --yaw -58 --pitch -8 -o keys.json` follows what is in that direction, a bag or a kite as well (`--box 10x20` where a point leaves unclear what is meant), and writes the keyframes that keep a view on it:
+`insv video clip.insv out.mp4 --view perspective --keys keys.json`. It says when it lost it.
+Our own, with networks that are fetched once: `uv sync --extra track`, then `uv run tools/track/models.py` ([how](docs/tracking.md)).
 
 `--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
 `auto` takes what an X4 noted in the clip. Without the option nothing is assumed, as in the SDK.
