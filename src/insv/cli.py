@@ -14,6 +14,7 @@ import numpy as np
 
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, enhance, export, finder, fog, lampflicker, meta, objects, parallax, photodenoise, project, render, sdkdeflicker, sdkdefringe, sdknet, sphere, track, view, watch, web
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, view, web, watch
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, fog, lampflicker, meta, parallax, photodenoise, project, render, sdkdefringe, sdkdeflicker, sdknet, sheet, suggest, view, web, watch
 
 
 DEFRINGE = 50                                  # strength of our own defringe when none is given
@@ -255,6 +256,17 @@ def edit(a):
 
 def contact(a):
     sheet.save(sheet.make(render.Clip.open(a.clip), a.rows, a.columns, a.up, a.start, a.end, counted), a.out)
+
+
+def suggestions(a):
+    if a.out.exists():
+        raise ValueError(f"{a.out} is there already")
+    c = render.Clip.open(a.clip)
+    data, times = suggest.make(c, a.out.parent, a.length, a.shots, lambda t: counted(round(t), round(float(c.frames / Fraction(c.rate)))))
+    project.save(data, a.out)
+    print(f"{a.out}: movement only, look at it before you render")
+    for s, k in zip(data["shots"], times):
+        print(f"{s['name']}: {s['start']:g} to {s['end']:g} s, {k:.1f} times the usual movement")
 
 
 def counted(n, total):
@@ -507,6 +519,13 @@ def parser():
     q.add_argument("--start", type=float, default=0., metavar="SECONDS")
     q.add_argument("--end", type=float, metavar="SECONDS")
     q.set_defaults(run=contact)
+    q = s.add_parser("suggest", help="a project file with shots where something moves", description="Looks through the clip for directions in which more moves than elsewhere, and writes them as shots of a project "
+                     "file. It finds movement, not what is interesting: a flag in the wind counts, a view or a person standing still does not, and beside a walking camera whatever is near seems to move. A start to change by hand")
+    q.add_argument("clip", type=Path)
+    q.add_argument("-o", "--out", type=Path, required=True, metavar="FILE", help="such as plan.json; see docs/projects.md")
+    q.add_argument("--shots", type=whole(1, 100), default=6, metavar="N", help="at most this many, 6 by default")
+    q.add_argument("--length", type=float, default=6., metavar="SECONDS", help="of a shot, about; 6 by default. Neighbours that look the same way become one")
+    q.set_defaults(run=suggestions)
     q = s.add_parser("web", help="the web UI, on this computer only")
     q.add_argument("path", type=Path, nargs="?", default=Path("."), help="a clip or a folder of clips; default: this folder")
     q.add_argument("--out", type=Path, default=Path("exports"), help="folder for exports, default ./exports")
