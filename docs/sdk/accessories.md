@@ -21,7 +21,7 @@ Ours: `accessory`, `lens.fov`, tables in `mask`, `optflow` and `radial`.
 | 21 | X4 Air's ND filter | – | 196 | – | – | `nd-filter` (X4 Air) |
 
 The numbers are lens types (`ins::Lens::LENSTYPE`); the bare lenses are 71 (X4), 131 and 142 (X4 Air), 113 (X5) and 193 (X6).
-With an ND type on the wrong camera the SDK warns and still uses 115, X5's lens; `insv` refuses. When the clip's `offset_state`
+With an ND type on the wrong camera the SDK warns and still uses 115, X5's lens; `instant` refuses. When the clip's `offset_state`
 (field 68) is 10 or 11 both dive case types become 120 and 119, not on X6. Our X5 clip has a 10, and its pictures are exact only with that rule.
 
 ## The new offset

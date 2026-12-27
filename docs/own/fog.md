@@ -1,6 +1,6 @@
 # Own fog removal
 
-**Not the SDK's.** An opt-in method of our own (`src/insv/fog.py`), `--defog` 0 to 100, off by default. The idea is from the older project `look360`; the measuring is stricter here.
+**Not the SDK's.** An opt-in method of our own (`src/instant/fog.py`), `--defog` 0 to 100, off by default. The idea is from the older project `look360`; the measuring is stricter here.
 
 ## The problem
 
@@ -55,4 +55,4 @@ Lossless flat views with a 75 degree field, `--defog 100` against the default ex
 ## When to use it
 
 When a part of the picture looks milky and the milky patch stays put while the camera moves. Try 100 and compare; take less if shaded ground gets too dark. Do not leave it on for every clip, because of the
-false alarm above. `insv` says so when both lenses are clear.
+false alarm above. `instant` says so when both lenses are clear.

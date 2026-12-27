@@ -1,6 +1,6 @@
 # Own defringe
 
-**Not the SDK's.** An opt-in method of our own (`src/insv/defringe.py`, `kernels/defringe.cl`, `kernels/lateral.cl`), deterministic and in OpenCL.
+**Not the SDK's.** An opt-in method of our own (`src/instant/defringe.py`, `kernels/defringe.cl`, `kernels/lateral.cl`), deterministic and in OpenCL.
 What the SDK does is in [defringe and colour plus](../sdk/defringe-colour-plus.md).
 
 ## The problem

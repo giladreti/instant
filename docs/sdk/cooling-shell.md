@@ -22,7 +22,7 @@ Of our clips the SDK finds a shell in the X4 one, and says no to both X5 clips. 
 ## The detector: `CoolingShellStateDetection` (0x5002510)
 
 No neural network: histograms of gradients and a linear support vector machine, from OpenCV. The models are plain XML files in the SDK,
-`models/coolingshell`; insv reads them from the user's SDK (`INSV_SDK`, by default `.sdk/sdk`).
+`models/coolingshell`; instant reads them from the user's SDK (`INSTANT_SDK`, by default `.sdk/sdk`).
 
 1. **Pictures.** `GetFramesForAlgorithm` (0x5002030) takes the three small ones the camera stored in the file, record 22 of the trailer:
    a 36 byte header, then for each picture 28 bytes and NV12 of 1664x832, both lenses side by side.

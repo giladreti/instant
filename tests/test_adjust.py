@@ -1,7 +1,7 @@
 """The colour sliders against what the SDK worked on (.oracle/filters_gdb, made with tools/oracle/color.gdb)"""
 import cv2, pytest
 from clstep import *
-from insv import adjust
+from instant import adjust
 G = ROOT / ".oracle/filters_gdb"
 ALL = sorted(p.parent for p in G.glob("**/f0_lut1.bin"))
 PICTURES = [d for d in ALL if (d / "f0_loc1.bin").exists()]                                     # not kept by the first runs
@@ -70,7 +70,7 @@ VIDEO = dict(exposure=-25, highlights=-50, shadows=60, contrast=-30, brightness=
 
 def clip(log):
     import re
-    from insv import render
+    from instant import render
     p = Path(re.search(r"file: (.*?\.insv) video stream", log.read_text(errors="replace"))[1])
     if not p.exists(): pytest.skip("clip not on this machine")
     return render, render.Clip.open(p)

@@ -2,9 +2,9 @@
 import cv2, numpy as np, pytest
 pytest.importorskip("pyopencl")
 from clpasses import Passes
-from insv import cli, looks, project, render
+from instant import cli, looks, project, render
 from test_enhance import ODD, scene
-from test_known_answer import made, frames, insv          # noqa: F401, the fixture
+from test_known_answer import made, frames, instant          # noqa: F401, the fixture
 
 LUMA = [.2126, .7152, .0722]
 def run(a, *how): return Passes(looks.passes(*how)[0], a.shape[1::-1])(a)
@@ -51,5 +51,5 @@ def test_command(made, tmp_path):
     how = "--plain", "--stitch", "template"; take = lambda d, *o, size=(512, 256): frames(made["still"], tmp_path / d, *how, *o, count=1, size=size)[0].astype(int)
     assert (take("a") == take("b", "--look", "hdr", "--look-strength", 0)).all() and np.ptp(take("c", "--look", "bw"), -1).max() == 0
     grey = take("d", "--look", "bw", "--yaw", 20, size=(320, 180)); assert grey.shape == (180, 320, 3) and np.ptp(grey, -1).max() == 0
-    project.save({"insv": 1, "clip": str(made["still"]), "size": "320x180", "options": {"plain": True, "stitch": "template"}, "shots": [{"name": "x", "end": .2, "keys": [{"time": 0, "yaw": 20}], "options": {"look": "bw"}}]}, tmp_path / "p.json")
-    insv("render", tmp_path / "p.json", "-o", tmp_path / "out"); f = cv2.VideoCapture(str(tmp_path / "out/x.mp4")).read()[1].astype(int); assert np.ptp(f, -1).max() <= 2 and abs(f[..., 0] - grey[..., 0]).mean() < 4
+    project.save({"instant": 1, "clip": str(made["still"]), "size": "320x180", "options": {"plain": True, "stitch": "template"}, "shots": [{"name": "x", "end": .2, "keys": [{"time": 0, "yaw": 20}], "options": {"look": "bw"}}]}, tmp_path / "p.json")
+    instant("render", tmp_path / "p.json", "-o", tmp_path / "out"); f = cv2.VideoCapture(str(tmp_path / "out/x.mp4")).read()[1].astype(int); assert np.ptp(f, -1).max() <= 2 and abs(f[..., 0] - grey[..., 0]).mean() < 4

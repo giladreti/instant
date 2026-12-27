@@ -5,7 +5,7 @@ import threading
 import numpy as np, pytest
 from PIL import Image
 import browser
-from insv import cli, player
+from instant import cli, player
 
 BANDS = {(0, 0): (220, 40, 40), (90, 0): (40, 200, 40), (180, 0): (50, 60, 230), (-90, 0): (230, 220, 30), (0, 80): (30, 210, 220), (0, -80): (220, 40, 210)}     # by yaw and pitch
 

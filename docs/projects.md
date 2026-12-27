@@ -1,15 +1,15 @@
 # Projects: shots from a clip
 
-`insv video` turns one stretch of a clip into one video. A **project** is a small text file that describes several: which seconds of the
+`instant video` turns one stretch of a clip into one video. A **project** is a small text file that describes several: which seconds of the
 clip, where the camera looks, what is cut out, what plays faster. You write it once, by hand, with a script or with an AI agent, and render it as
 often as you like. The clip itself is never changed.
 
 ## In three commands
 
 ```bash
-uv run insv edit clip.insv -o plan.json            # a project with one shot: the whole clip
-uv run insv check plan.json                        # what is wrong with it, or its shots and their lengths
-uv run insv render plan.json --join film.mp4       # all shots in one film
+uv run instant edit clip.insv -o plan.json            # a project with one shot: the whole clip
+uv run instant check plan.json                        # what is wrong with it, or its shots and their lengths
+uv run instant render plan.json --join film.mp4       # all shots in one film
 ```
 
 Change `plan.json` in a text editor between the first and the second.
@@ -18,7 +18,7 @@ Change `plan.json` in a text editor between the first and the second.
 
 ```json
 {
-  "insv": 1,
+  "instant": 1,
   "clip": "VID_20260101_120000_00_001.insv",
   "size": "1920x1080",
   "options": {"stitch": "optflow", "enhance": "vivid"},
@@ -48,7 +48,7 @@ Change `plan.json` in a text editor between the first and the second.
 
 What happens in "dolphins": the picture fades in at second 1.2 of the clip. The camera looks 58 degrees to the left and turns slowly right until second 5. From
 there the clip plays twice as fast, until second 12, and the camera moves on without stopping at the key there. Seconds 8 to 10.5 are missing. From second 12 it plays at normal speed again. It
-fades out during the last second. `insv check` says how long that is:
+fades out during the last second. `instant check` says how long that is:
 
 ```
 dolphins: 18.65 s, 1920x1080, 2 pieces
@@ -61,7 +61,7 @@ tiny planet: 4.00 s, 1920x1080
 
 | Name | Meaning |
 |---|---|
-| `insv` | always 1, the version of the format |
+| `instant` | always 1, the version of the format |
 | `clip` | the clip or photo: relative to the project file, or a full path |
 | `size` | `"WIDTHxHEIGHT"`. Without it, 1920x1080 for shots with a view and 5760x2880 for the whole sphere |
 | `options` | for all shots, see below |
@@ -99,7 +99,7 @@ All of these can be left out.
 
 ### Options
 
-Those of `insv video` ([README](../README.md), [what to use when](what-to-use-when.md)) without the two dashes, with the same defaults: `"exposure": 20`, `"stitch": "template"`. Those without a value are
+Those of `instant video` ([README](../README.md), [what to use when](what-to-use-when.md)) without the two dashes, with the same defaults: `"exposure": 20`, `"stitch": "template"`. Those without a value are
 `true` or `false`: `"plain": true`, `"denoise": false`, `"flowstate": false`.
 
 - `codec`, `bitrate`, `10bit`, `crf` and `preset` can only stand in the project's options: a film has one encoder.
@@ -108,15 +108,15 @@ Those of `insv video` ([README](../README.md), [what to use when](what-to-use-wh
 ## Rendering
 
 ```bash
-uv run insv render plan.json                       # exports/dolphins.mp4 and "exports/tiny planet.mp4"
-uv run insv render plan.json -o folder --shot dolphins
-uv run insv render plan.json --join film.mp4       # one film; nothing is encoded twice
-uv run insv render plan.json --preview             # to look at moves and cuts: at most 960 wide, template stitch, no denoise and the like
-uv run insv render plan.json --size 3840x2160
+uv run instant render plan.json                       # exports/dolphins.mp4 and "exports/tiny planet.mp4"
+uv run instant render plan.json -o folder --shot dolphins
+uv run instant render plan.json --join film.mp4       # one film; nothing is encoded twice
+uv run instant render plan.json --preview             # to look at moves and cuts: at most 960 wide, template stitch, no denoise and the like
+uv run instant render plan.json --size 3840x2160
 ```
 
 - A file that is there already is replaced, but only once the new one is finished.
-- A shot without cuts, speeds and fades gives the same pictures and sound as `insv video` with the same options.
+- A shot without cuts, speeds and fades gives the same pictures and sound as `instant video` with the same options.
 - The stitch and the denoiser look at neighbouring frames. After a cut they start afresh, as nothing before it belongs to the picture.
 - **Sound** keeps its pitch when the speed changes, and is silent above 4x.
 - Fast stretches leave frames out, slow ones show them several times: no pictures are invented, so a camera move is less fluid in slow motion. Every frame between start and end is still drawn, so a stretch at 20x takes as long
@@ -128,7 +128,7 @@ uv run insv render plan.json --size 3840x2160
 `clip` can be a photo (`.insp`). Each shot then is a picture, `NAME.jpg`, with at most one key and no times:
 
 ```json
-{"insv": 1, "clip": "IMG_20260101_120000_00_002.insp", "size": "2160x2160",
+{"instant": 1, "clip": "IMG_20260101_120000_00_002.insp", "size": "2160x2160",
  "shots": [{"name": "planet", "view": "small-world"},
            {"name": "face", "keys": [{"yaw": 40, "pitch": 5, "fov": 50}], "options": {"exposure": 10}}]}
 ```
@@ -138,7 +138,7 @@ uv run insv render plan.json --size 3840x2160
 `check` and `render` list every mistake at once, each with its place, counted from 0:
 
 ```
-insv: shots[0]: unknown name 'strat', did you mean 'start'?
+instant: shots[0]: unknown name 'strat', did you mean 'start'?
 shots[2].keys[1].time: 4 must come after the key before it, 5
 shots[2].options.exposure: exposure must be a whole number from -100 to 100
 ```
@@ -146,7 +146,7 @@ shots[2].options.exposure: exposure must be a whole number from -100 to 100
 ## From Python
 
 ```python
-from insv import project
+from instant import project
 data = project.load("plan.json")                       # plain dicts and lists; project.new(clip) makes one
 data["shots"][0]["end"] = 20
 project.save(data, "plan.json")

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from fractions import Fraction
 from pathlib import Path
-from insv import adjust, blockdenoise, blockflow, denoise, render
+from instant import adjust, blockdenoise, blockflow, denoise, render
 
 ORACLE = Path(__file__).resolve().parent.parent / ".oracle"
 CLIPS = "x4", "air", "air2", "x5", "x5b", "x6"

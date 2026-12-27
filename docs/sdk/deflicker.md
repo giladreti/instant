@@ -1,11 +1,11 @@
 # Deflicker (`-enable_deflicker`)
 
 Part of [what the SDK does](README.md); step 13d of the overview. Ours: `deflicker` (when it acts), `sdkdeflicker` (the filter), `sdknet.Motion` (its
-network, run by the user's own copy of the SDK). **Exact.** Option `--sdk-deflicker`; it needs `--sdk` or `INSV_SDK`.
+network, run by the user's own copy of the SDK). **Exact.** Option `--sdk-deflicker`; it needs `--sdk` or `INSTANT_SDK`.
 
 Takes out the flicker of lamps. Only in video exports, and only where the camera itself noted flicker.
 
-Off by default in `insv` (the user, 2026-12-27): it averages over neighbouring frames and smears what moves. On the X6 clip, which shows no lamp
+Off by default in `instant` (the user, 2026-12-27): it averages over neighbouring frames and smears what moves. On the X6 clip, which shows no lamp
 flicker, the movement at a ceiling fan falls from 21 to 3 levels a frame and its five blades become about ten pale ones.
 
 ## When it acts
@@ -28,7 +28,7 @@ if the clip were cut there. At its end, two things of the SDK are easily missed:
 - **It loses a frame.** The first frame after an interval makes the filter give out what it still holds, and is then forgotten: the encoder never gets it. The time
   stamps of the others stay, so the picture before it is shown twice as long and the sound still fits. Our video has a constant rate, so we give that picture twice:
   the same is seen at any time, but there is one picture more in the file than in the SDK's.
-- **It needs 4 frames.** With an interval of 1, 2 or 3 frames the export of the SDK stops with an error. insv says so before it begins; this also holds for `--start` and `--count`.
+- **It needs 4 frames.** With an interval of 1, 2 or 3 frames the export of the SDK stops with an error. instant says so before it begins; this also holds for `--start` and `--count`.
 
 ## What it does
 
@@ -69,7 +69,7 @@ All at 1024x512 with template stitch, as the encoder gets the pictures unless no
 
 - the network in its own process against the SDK's own run: 18 runs, every bit of the motion;
 - the X6 clip, 14 frames, 10 bit; the same with denoise and the exposure, saturation and warmth sliders, the SDK on one core;
-- its whole export, every decoded frame (325), SDK and insv both on one core;
+- its whole export, every decoded frame (325), SDK and instant both on one core;
 - **forced**: the clip's intervals replaced in the running SDK under gdb, by frames 2 to 5 and 7 to 13: X6, 10 bit, and X4, 8 bit, 18 encoder frames each. No clip of ours has 8 bits and
   flicker, or an interval that ends before the clip.
 - the X6 clip with the [AI stitch](ai-stitch.md), 14 frames;

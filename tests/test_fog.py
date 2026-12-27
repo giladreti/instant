@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import synthetic
-from insv import cli, fog, render
+from instant import cli, fog, render
 
 SIDE, FULL, MOMENTS = 360, 2880, 26
 RATE = "30/1"

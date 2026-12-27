@@ -1,7 +1,7 @@
 # AI stitch
 
-Part of [what the SDK does](README.md); step 12c of the overview. Everything but the network is in `src/insv/aistitch.py`; the network
-runs in the user's own copy of the SDK. Use: `--stitch sdk-ai` with `--sdk FOLDER` or `INSV_SDK`.
+Part of [what the SDK does](README.md); step 12c of the overview. Everything but the network is in `src/instant/aistitch.py`; the network
+runs in the user's own copy of the SDK. Use: `--stitch sdk-ai` with `--sdk FOLDER` or `INSTANT_SDK`.
 
 `-stitch_type aistitch` is `SeamlessBlenderImpl` with flow type 7, the class of the [optical flow stitch](optical-flow.md). The log
 shows model version 1 asked for and 4 used, run by MNN 2.8.1 with OpenCL in low precision.

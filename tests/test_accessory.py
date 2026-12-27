@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import cv2, numpy as np, pytest
-from insv import accessory, render
+from instant import accessory, render
 R = Path(__file__).resolve().parent.parent / ".oracle"; O = R / "geometry_acc"
 pytestmark = pytest.mark.skipif(not O.exists(), reason="no accessory captures")
 

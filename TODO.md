@@ -1,6 +1,6 @@
 # TODO
 
-What is left to do in `insv`, why, and when an item is done. Written 2026-12-26. Sections 1 to 6 are in working order; 7 to 9 have no fixed place.
+What is left to do in `instant`, why, and when an item is done. Written 2026-12-26. Sections 1 to 6 are in working order; 7 to 9 have no fixed place.
 
 Rules that hold for every item:
 
@@ -32,8 +32,8 @@ They stand in for the SDK's four locked networks, so that those features work wi
 - [x] **`--defringe`**, on by default.
 - [ ] **Its correction of each lens's colour shift** needs a small hook before the stitch, and is not connected. It mattered on one of six clips (an X5).
 - [x] **Own deflicker**, `--deflicker auto|50|60`, off by default and in place of the SDK's: works out the lamp's bands from the clip's exposure times ([deflicker](docs/own/deflicker.md)). Labelled "tested on simulated light only" until there is a real clip (section 8). Not in the web preview.
-- [x] **The SDK's deflicker is no longer on by default** (the user, 2026-12-27): on the X6 clip, the only one that set it off, it turned a ceiling fan's blades into ten ghosts, while no lamp flicker shows without it. `insv` now says when the camera noted flicker and names both deflickers.
-- [x] **`--stitch parallax`** (`own-aiflow`), instead of the AI stitch, marked experimental: things nearer than about 9 cm are cut, and edges of near things can be jagged. Its network is trained partly on research-only data. That is fine for personal use, and has to be looked at again if `insv` is ever distributed.
+- [x] **The SDK's deflicker is no longer on by default** (the user, 2026-12-27): on the X6 clip, the only one that set it off, it turned a ceiling fan's blades into ten ghosts, while no lamp flicker shows without it. `instant` now says when the camera noted flicker and names both deflickers.
+- [x] **`--stitch parallax`** (`own-aiflow`), instead of the AI stitch, marked experimental: things nearer than about 9 cm are cut, and edges of near things can be jagged. Its network is trained partly on research-only data. That is fine for personal use, and has to be looked at again if `instant` is ever distributed.
 
 - [ ] **`--stitch auto`** (idea, opt-in, not tried yet): optical flow, but the template stitch at places where the flow fails. Seen on an X4 clip: optical flow and the SDK's AI stitch draw a dark line through a hand right at the seam, the template stitch does not.
   - *Not simply "where something is near":* the template shows things at 10 to 50 cm twice, where the flow often still helps. The question is whether the flow can be believed.
@@ -43,15 +43,15 @@ They stand in for the SDK's four locked networks, so that those features work wi
   - *Risks:* a visible bend where a thing is half trusted; a dark line may come from the lens's edge and not from the flow, so look at the cause first.
   - *Order:* (1) find what makes the line on the bridge clip, X4 frame 300; (2) draw the signs over the seam on that clip, the phone, the post, the motorbike and two harmless clips, and see whether one of them tells good from bad; (3) only then build it. If none does, drop the idea and say so.
   - *Done when* it is better than optical flow on the hand, the same on the phone and the post, does not flicker over 36 frames, leaves clips without near things untouched, and the user has seen normal pictures side by side. If it is good in all of that, ask whether it becomes the default; `--plain` and `--stitch optflow` stay the SDK's.
-- [x] **Exports while the computer goes to sleep.** An export now keeps the computer from sleeping when nobody touches it (`watch.awake`). A closed lid still sends it to sleep, as a laptop at work in a bag gets hot; `insv` then says that the computer slept and that the file should be looked at or made again.
+- [x] **Exports while the computer goes to sleep.** An export now keeps the computer from sleeping when nobody touches it (`watch.awake`). A closed lid still sends it to sleep, as a laptop at work in a bag gets hot; `instant` then says that the computer slept and that the file should be looked at or made again.
 
 ## 3. Speed
 
-- [x] **The graphics chip hung while decoding.** Intel's video engine hangs when two programs decode large pictures at once: two X5 exports side by side gave 4 hangs and neither finished in 40 s. Now only one insv at a time decodes there and the others take the CPU at once (`render._alone`): no hangs, both finished, same pictures. Another program that plays large video at the same time may still set it off; the CPU then goes on, as before.
+- [x] **The graphics chip hung while decoding.** Intel's video engine hangs when two programs decode large pictures at once: two X5 exports side by side gave 4 hangs and neither finished in 40 s. Now only one instant at a time decodes there and the others take the CPU at once (`render._alone`): no hangs, both finished, same pictures. Another program that plays large video at the same time may still set it off; the CPU then goes on, as before.
 An export at 5760x2880 with optical flow made about 2 frames per second. Measure on a quiet computer first, then change what holds it up.
 
 - [x] **Measured a full-size export with all defaults on** (X4, 5760x2880, busy computer): 0.52 s a frame after the start, 0.21 s with `--plain`. Fusion took about 0.18 s, denoise 0.16 s; our defringe did not show in the export's time. Starting takes about 6 to 10 s.
-- [x] **Decode on the GPU**, by default. The pictures are the CPU's. ffmpeg drops a picture the GPU fails on and still reports success, so any complaint makes `insv` go on from that picture on the CPU; one decoding thread avoided the "HW busy" failures of the X4 Air clips. `INSV_DECODE=cpu` turns it off.
+- [x] **Decode on the GPU**, by default. The pictures are the CPU's. ffmpeg drops a picture the GPU fails on and still reports success, so any complaint makes `instant` go on from that picture on the CPU; one decoding thread avoided the "HW busy" failures of the X4 Air clips. `INSTANT_DECODE=cpu` turns it off.
 - [x] **Decode once.** The seam search and the stitch now get the same pictures.
 - [ ] **Denoise.** The averaging already runs in OpenCL; its motion search is on the CPU, four searches a frame. Its preparation is compiled now. Move the search to OpenCL only if it still holds up the export; every block starts from its neighbours' results, so the order has to be kept to stay exact.
 - [ ] **Seam search.** The largest step left on the CPU, about 0.17 s a frame, one frame after the other. Fusion now runs beside it and reads only the points it needs. Next: both directions of the flow at once.
@@ -72,9 +72,9 @@ Exact comparisons protect the SDK's look. These protect everything else, so that
 
 From the older project `look360` (`~/projects/insta360`, read only). None are SDK algorithms, so all are opt-in. In this order, as later ones build on earlier ones:
 
-- [x] **Project file with shots:** cuts, 0.5x to 20x speed with matching sound, fades, joining shots into one film. Readable and writable by scripts. Includes several pictures from one photo. `insv edit`, `check` and `render` ([projects](docs/projects.md)), and on the web page.
+- [x] **Project file with shots:** cuts, 0.5x to 20x speed with matching sound, fades, joining shots into one film. Readable and writable by scripts. Includes several pictures from one photo. `instant edit`, `check` and `render` ([projects](docs/projects.md)), and on the web page.
 - [x] **Playing preview:** steer the view by dragging while it plays and record that as keyframes.
-- [x] **Object tracking:** `insv find` and `insv track` ([how](docs/tracking.md)): finds people, animals, vehicles and boats, follows them or anything else, and writes keyframes. All of it is on the web page, too. The finder's network has an AGPL licence: no problem for personal use, but it matters if `insv` is ever distributed.
+- [x] **Object tracking:** `instant find` and `instant track` ([how](docs/tracking.md)): finds people, animals, vehicles and boats, follows them or anything else, and writes keyframes. All of it is on the web page, too. The finder's network has an AGPL licence: no problem for personal use, but it matters if `instant` is ever distributed.
 - [x] **Fog removal:** `--defog` measures the grey veil of a fogged or smeared lens and subtracts it ([how](docs/own/fog.md)).
 - [x] **Clean-up for narrow views:** tried and left out, as it takes real detail and hardly any false texture ([why](docs/own/clean.md)).
 - [x] **Looks:** `--look hdr` and `--look bw`; clarity is `--definition`, which does the same ([looks](docs/own/looks.md)). The strengths are the user's to judge. On the web page, too.
@@ -88,10 +88,10 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **Render several clips:** the projects of all ticked clips, one after another.
 - [x] **Boundaries round objects** in the picture: outline, box or off.
 - [x] **Clip library:** a folder page with thumbnails.
-- [x] **Contact sheet:** `insv sheet` ([small tools](docs/small-tools.md)). On the web page, too.
-- [x] **Shot suggestions:** `insv suggest` writes a project with shots where something moves. It finds movement, not what is interesting; beside a walking camera that is often only the nearest wall. On the web page, too.
-- [x] **Standalone 360 player:** `insv player`, a page beside an exported 360 video. On the web page, too.
-- [x] **Recording date fix:** `insv date`, the only command that writes to camera files; shows the change first and can undo it ([how](docs/date.md)). On the web page, too.
+- [x] **Contact sheet:** `instant sheet` ([small tools](docs/small-tools.md)). On the web page, too.
+- [x] **Shot suggestions:** `instant suggest` writes a project with shots where something moves. It finds movement, not what is interesting; beside a walking camera that is often only the nearest wall. On the web page, too.
+- [x] **Standalone 360 player:** `instant player`, a page beside an exported 360 video. On the web page, too.
+- [x] **Recording date fix:** `instant date`, the only command that writes to camera files; shows the change first and can undo it ([how](docs/date.md)). On the web page, too.
 
 Left out on purpose: `look360`'s seam options (several-band blending, colour matching between lenses, steady seam).
 
@@ -122,10 +122,10 @@ Cannot be finished or checked without it; no hurry.
 
 ## 9. Housekeeping
 
-- [ ] **Rename the project from `insv` to `instant`** (the user, 2026-12-27): package, command, docs, page, environment variables, cache folder. The camera's `.insv` files keep their ending, of course. Project files saved so far and the old command have to go on working. To do in one step when the open branches are merged, as all of them work in `src/insv`.
+- [x] **Renamed from `insv` to `instant`** (the user, 2026-12-27). The old command, project files, `INSV_` settings and folders of before go on working (`tests/test_old_name.py`).
 - [ ] Update `README.md` and the status table in `docs/sdk/README.md` after each merge.
 - [ ] Remove merged worktrees in `.work/` and temporary files. The disk is about 95% full.
 
 ## Answered
 
-- **The X4 had standard lens guards on** (user, 2026-12-26), as its clips and photos say. The SDK ignores that unless told, and so did `insv`; the user then chose `--accessory auto` as the default (section 1).
+- **The X4 had standard lens guards on** (user, 2026-12-26), as its clips and photos say. The SDK ignores that unless told, and so did `instant`; the user then chose `--accessory auto` as the default (section 1).

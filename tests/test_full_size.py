@@ -3,7 +3,7 @@ its planes; made with ENC=6 SZ=5760x2880 tools/oracle/video.sh, denoise on one c
 import argparse, hashlib, json
 from pathlib import Path
 import numpy as np, pytest
-from insv import cli, render
+from instant import cli, render
 ROOT = Path(__file__).resolve().parent.parent; O = ROOT / ".oracle"; SDK = ROOT / ".sdk/sdk"; W, H = 5760, 2880
 CLIPS = dict(l.rstrip("\n").split("\t")[:2] for l in open(O / "clips.txt") if "\t" in l) if (O / "clips.txt").exists() else {}
 WHAT = {"tmpl": ["--stitch", "template"], "opt": ["--stitch", "optflow"], "dyn": ["--stitch", "dynamic"], "ai": ["--stitch", "sdk-ai"], "fus": ["--fusion"], "a11": ["--accessory", "lens-guard-a"],
@@ -23,13 +23,13 @@ def planes(frame):
 
 @pytest.mark.parametrize("name", sorted(p.parent.name.removeprefix("stitches_full_") for p in O.glob("stitches_full_*/sums.json")))
 def test_encoder_input(name, tmp_path, monkeypatch):
-    monkeypatch.setenv("INSV_SDK", str(SDK)); sums = json.loads((O / f"stitches_full_{name}/sums.json").read_text()); out = tmp_path / "o.yuv"
+    monkeypatch.setenv("INSTANT_SDK", str(SDK)); sums = json.loads((O / f"stitches_full_{name}/sums.json").read_text()); out = tmp_path / "o.yuv"
     for i, (frame, sdk) in enumerate(zip(export(name, len(sums), out), sums)): assert [hashlib.sha256(p).hexdigest() for p in planes(frame)] == sdk, f"frame {i}"
     out.unlink()
 
 @pytest.mark.skipif(not (O / "stitches_tiles/tiles.json").exists(), reason="no capture")
 def test_tiles():
     """The order in which the denoiser's search visits a level, read from the running SDK on one core. The frames above are the same with one halving less"""
-    from insv.blockflow import _tiles
+    from instant.blockflow import _tiles
     for level in json.loads((O / "stitches_tiles/tiles.json").read_text()):
         cols, rows = level["nb"]; assert _tiles(rows, cols).tolist() == [[t[1], t[0], t[5], t[4]] for t in level["tiles"]], (rows, cols)

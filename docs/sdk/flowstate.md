@@ -33,7 +33,7 @@ the X4, X5 and X6 recordings (upside down, weightless at the start, in the middl
 0 differences. Whole pictures of copies with changed gyro data, 1024x512, template, four to six frames each, 0 differing pixels. X4: upside down, readings of exactly upside down, weightless
 throughout, ending early, starting late, a gap of 0.8 s, only 300 and 100 samples, no data. X6: weightless for the first 0.9 s, upside down, a gap of 3 s.
 
-Ours, where the SDK gives nothing: with 2 or 3 samples MediaSDKTest writes no picture, and its filter refuses data in which no time passes. `insv` then renders unstabilised, as without data
+Ours, where the SDK gives nothing: with 2 or 3 samples MediaSDKTest writes no picture, and its filter refuses data in which no time passes. `instant` then renders unstabilised, as without data
 (with 3 samples it uses the one orientation there is), and prints a note.
 
 **11b.** Frame n uses exposure record i + n, where i is the record nearest `first_frame_timestamp` (field 24). In a clip trimmed by the

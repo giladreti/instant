@@ -1,6 +1,6 @@
 # Image fusion
 
-Part of [what the SDK does](README.md); step 12b of the overview. Ours: `src/insv/fusion.py`.
+Part of [what the SDK does](README.md); step 12b of the overview. Ours: `src/instant/fusion.py`.
 
 `-enable_stitchfusion` evens out the colours of the two lenses at the seam. It changes neither the seam nor the lens maps: it makes one
 200x100 map of gains per lens (`leftFusionMap`, `rightFusionMap`), which the shader applies to the lens's colour before blending.

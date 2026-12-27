@@ -3,7 +3,7 @@ against the SDK's pictures and what it gave its encoder (.oracle/filters_net, ma
 import argparse, os, re, subprocess, sys
 import cv2, pytest
 from clstep import *
-from insv import cli, colorplus, render, sdkdefringe, sdknet
+from instant import cli, colorplus, render, sdkdefringe, sdknet
 from test_colorplus import contrast, picture
 SDK = ROOT / ".sdk/sdk"
 pytestmark = pytest.mark.skipif(not (SDK / "bin/models").exists(), reason="needs the SDK")

@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 import numpy as np, pytest
-from insv import render
+from instant import render
 O = Path(__file__).resolve().parent.parent / ".oracle"
 # (capture with -enable_stitchfusion and CAP=1, stitch, first frame, FlowState)
 CASES = [c for c in (("stitches_x6_template_f", "template", 0, True), ("stitches_x6_optflow_f", "optflow", 0, True), ("stitches_x6_dynamicstitch_f", "dynamic", 0, True),

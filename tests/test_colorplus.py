@@ -2,7 +2,7 @@
 CAP=1 tools/oracle/sdk.sh ... -enable_colorplus, and in 10 bits CAP=1 tools/oracle/video.sh ... -enable_colorplus -enable_10bit)"""
 import cv2, pytest
 from clstep import *
-from insv import colorplus
+from instant import colorplus
 CAPS = [p.parent for n in ("filters_cp_*",) for p in sorted((ROOT / ".oracle").glob(n + "/gl/draws.jsonl"))]
 
 def picture(kernel, size, *images):

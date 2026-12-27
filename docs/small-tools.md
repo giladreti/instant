@@ -5,8 +5,8 @@ Our own, none of them is in the SDK. They only read your clips. The one that cor
 ## Contact sheet
 
 ```bash
-uv run insv sheet clip.insv sheet.jpg                      # 8 moments down, 6 directions across
-uv run insv sheet clip.insv sheet.jpg --rows 12 --columns 8 --start 60 --end 90 --up=-20
+uv run instant sheet clip.insv sheet.jpg                      # 8 moments down, 6 directions across
+uv run instant sheet clip.insv sheet.jpg --rows 12 --columns 8 --start 60 --end 90 --up=-20
 ```
 
 One picture of the whole clip. The seconds at the left and the yaws at the top are those of [project files](projects.md), so what you see there can be written into one. The picture is levelled like a render; `yaw 0` is
@@ -18,14 +18,14 @@ row is then the last key frame before its time; the label says the time that is 
 ## Shot suggestions
 
 ```bash
-uv run insv suggest clip.insv -o plan.json                 # --shots 6 --length 6
-uv run insv check plan.json
+uv run instant suggest clip.insv -o plan.json                 # --shots 6 --length 6
+uv run instant check plan.json
 ```
 
 Writes a [project file](projects.md) with shots that look where something moves. **It finds movement, not what is interesting.** A flag in the wind counts; a view, or a person who stands still, does not. Look at every shot before you
 render it. On the web page, "Suggest shots: movement" does the same, into a new project.
 
-How it decides, five pictures a second of the small copy (one is made if there is none, and kept in `~/.cache/insv`):
+How it decides, five pictures a second of the small copy (one is made if there is none, and kept in `~/.cache/instant`):
 
 1. The picture is levelled, then compared with the one before, degree by degree, without brightness. A shift of up to a degree does not count, so that a trembling hand and far things pass.
 2. The same is done with directions fixed to the camera. Only what changed in **both** counts: scenery holds still in the first, a hand on the stick in the second.
@@ -39,8 +39,8 @@ of no use.
 ## 360 player
 
 ```bash
-uv run insv video clip.insv film.mp4
-uv run insv player film.mp4 --play
+uv run instant video clip.insv film.mp4
+uv run instant player film.mp4 --play
 ```
 
 Writes `film.html` beside `film.mp4`, a page that plays the video as a sphere: drag, or the arrow keys, to look around; wheel, two fingers or `+` `-` to zoom, out to a small world; space, `F` full screen, `M` sound, `R` ahead again. It is a

@@ -2,7 +2,7 @@
 import cv2, numpy as np, pytest
 pytest.importorskip("pyopencl")
 from clpasses import Passes
-from insv import enhance
+from instant import enhance
 
 W, H = 1024, 512
 

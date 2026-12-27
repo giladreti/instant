@@ -78,15 +78,15 @@ The [AI stitch](ai-stitch.md) uses another network for photos, see there.
 
 Two inputs are refused. Three or more go to `ins::HDRProcessor::ProcessHDRSequence` (0x4fab5c0), which reads them with OpenCV and
 merges them with `bcv::HDR::run` before the same stitch. The photos here contain no bracketed set, so this was only read, not
-rebuilt: `insv` takes one photo at a time.
+rebuilt: `instant` takes one photo at a time.
 
 ## What was compared
 
 With the SDK's output, 0 differing pixels (`tests/test_photo.py`): ten photos at 1024x512, template and optical flow, FlowState on;
 two photos without it; one at 2048x1024 (template) and 5888x2944 (template and optical flow); two with [colour sliders](colour-sliders.md), four sliders with optical flow and three with the template. The dynamic stitch and image fusion: photo 005 with each stitch and fusion, without FlowState, and with a lens guard, and photo 012 with both. The cooling shell: photo 005 with `-enable_coolingshell` (the SDK finds one), and a copy that says so in its metadata with each stitch, and with
 fusion and a lens guard. Denoise: photo 005 (template), 041 at 2048x1024, 050 with sliders, 012 with colour plus and sliders, 005 with dynamic stitch, fusion, lens guard and
-cooling shell, and copies of 005 with ISO 600 and 1600 written into them (the SDK on one core). Colour plus alone, and with sliders. A JPEG from `insv` is the SDK's, byte for byte. The decoded JPEG (17.3 million
+cooling shell, and copies of 005 with ISO 600 and 1600 written into them (the SDK on one core). Colour plus alone, and with sliders. A JPEG from `instant` is the SDK's, byte for byte. The decoded JPEG (17.3 million
 pixels), the lens maps, the seam weights and the view matrix of photo 003 are equal bit for bit, and so are 12 calls of the refinement.
 
 Of the 63 `.insp` files, 38 in `DCIM/Camera01` are photos. The 25 in `MISC` are 459360 byte thumbnails that are not JPEG files;
-`insv` says so.
+`instant` says so.

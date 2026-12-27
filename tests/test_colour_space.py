@@ -1,8 +1,8 @@
 """Copies of clips with other colour tags or with lenses turned out of line (.oracle/geometry_colour): the SDK's pictures and what its encoder got."""
 from pathlib import Path
 import cv2, numpy as np, pytest
-from insv import adjust, render
-from insv.color import BT709, HLG, NONE, P3, P3PQ, SRGB, space
+from instant import adjust, render
+from instant.color import BT709, HLG, NONE, P3, P3PQ, SRGB, space
 O = Path(__file__).resolve().parent.parent / ".oracle/geometry_colour"
 
 def test_space():

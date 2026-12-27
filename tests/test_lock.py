@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 import numpy as np, pytest
 from PIL import Image
-from insv import gyro, lens, lock, meta, render
+from instant import gyro, lens, lock, meta, render
 O = Path(__file__).resolve().parent.parent / ".oracle/geometry_lock"
 V = O.with_name("lock_vertical")
 clip = lambda d: Path(re.search(r"file: (.*?\.insv) video stream", next(p for n in ("gdb.log", "log") if (p := O / d / n).exists()).read_text(errors="replace"))[1])

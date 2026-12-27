@@ -1,7 +1,7 @@
 # Flat views
 
 Part of [what the SDK does](README.md); step 15 of the overview. MediaSDKTest only writes whole spheres. The library also holds the viewer of Insta360's apps, which shows a
-clip through a camera inside the sphere. `insv --view` uses its projections; there is no picture of the SDK's to compare with, so the checks at the end are of another kind.
+clip through a camera inside the sphere. `instant --view` uses its projections; there is no picture of the SDK's to compare with, so the checks at the end are of another kind.
 
 ## The camera
 

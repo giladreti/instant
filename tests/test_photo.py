@@ -2,8 +2,8 @@
 import json, re
 from pathlib import Path
 import cv2, numpy as np, pytest
-from insv import adjust, colorplus, flowstate, jpeg, meta, photodenoise, render, sdknet, view
-from insv.refine import refine
+from instant import adjust, colorplus, flowstate, jpeg, meta, photodenoise, render, sdknet, view
+from instant.refine import refine
 from clstep import Cap
 O = Path(__file__).resolve().parent.parent / ".oracle/geometry_photo"
 C = Path.home() / "Pictures/Insta360/Madeira"
@@ -37,7 +37,7 @@ def test_pictures(d, tmp_path):
 # stitches_photo_NUMBER[_off][_acc][_fus][_full]
 @pytest.mark.parametrize("d", sorted(p.name for p in O.parent.glob("stitches_photo_*") if list(p.glob("out.*"))))
 def test_ai_stitch(d, tmp_path, monkeypatch):
-    monkeypatch.setenv("INSV_SDK", str(SDK)); f = next((O.parent / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
+    monkeypatch.setenv("INSTANT_SDK", str(SDK)); f = next((O.parent / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
     c = render.Clip.open(photo(d.split("_")[2])); c.accessory = 11 if "_acc" in d else 0
     c.save(b.shape[1::-1], out, "_off" not in d, "sdk-ai", (), None, "_fus" in d)
     assert (cv2.imread(str(out)) != b).any(-1).sum() == 0
@@ -49,10 +49,10 @@ def test_not_a_photo(tmp_path):
 
 def test_denoise(monkeypatch):
     """Below ISO 400 without the SDK; from there on with it; other cameras' photos stay as they are"""
-    monkeypatch.delenv("INSV_SDK", raising=False); data = photo("005").read_bytes(); high = (O / "iso600_005.insp").read_bytes(); a = np.random.default_rng(0).integers(0, 256, (256, 512, 3), np.uint8)
+    monkeypatch.delenv("INSTANT_SDK", raising=False); data = photo("005").read_bytes(); high = (O / "iso600_005.insp").read_bytes(); a = np.random.default_rng(0).integers(0, 256, (256, 512, 3), np.uint8)
     assert photodenoise.iso(data) == 113 and photodenoise.iso(high) == 600 and photodenoise.iso(b"x") == 0
     assert (photodenoise.denoise(a, "X4", data) != a).any() and photodenoise.denoise(a, "X5", high) is a
-    with pytest.raises(ValueError, match="INSV_SDK"): photodenoise.denoise(a, "X4", high)
+    with pytest.raises(ValueError, match="INSTANT_SDK"): photodenoise.denoise(a, "X4", high)
 
 def test_view(tmp_path):
     """The view straight ahead is the middle of the sphere's picture"""

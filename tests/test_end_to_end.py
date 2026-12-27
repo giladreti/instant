@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 import numpy as np, pytest
 from PIL import Image
-from insv import render
+from instant import render
 O = Path(__file__).resolve().parent.parent / ".oracle"
 # (capture, first frame, frames): _tmpl has FlowState off, _tmpl_fs on, _late takes frames further into the clip
 RUNS = [(f"{n}_tmpl{s}", 0, 2) for n in ("x4", "air", "air2", "x5", "x5b", "x6") for s in ("", "_fs")]
@@ -40,5 +40,5 @@ def test_flow(name, frames, tmp_path): check(name, frames[0], len(frames), tmp_p
 
 @pytest.mark.parametrize("name,frames", OTHER, ids=[r[0] for r in OTHER])
 def test_other(name, frames, tmp_path, monkeypatch):
-    monkeypatch.setenv("INSV_SDK", str(SDK))
+    monkeypatch.setenv("INSTANT_SDK", str(SDK))
     check(name, frames[0], len(frames), tmp_path, "_nofs" not in name, KIND[name.split("_")[2]], "_fus_" in name, behind(name))

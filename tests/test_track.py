@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import synthetic
-from insv import cli, finder, objects, render, sphere, steer, track, view
+from instant import cli, finder, objects, render, sphere, steer, track, view
 
 F = np.float32
 RATE, RED, PINK = 30., (220, 40, 40), (220, 40, 160)
@@ -410,7 +410,7 @@ def test_directions_of_a_clip(clip):
 
 
 def test_messages(clip, monkeypatch, tmp_path):
-    monkeypatch.setenv("INSV_MODELS", str(tmp_path))
+    monkeypatch.setenv("INSTANT_MODELS", str(tmp_path))
     with pytest.raises(SystemExit, match="tools/track/models.py|--extra track"):
         cli.main(["find", str(clip.path)])
 

@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 import numpy as np, pytest
-from insv import render, view
+from instant import render, view
 R = Path(__file__).resolve().parent.parent
 sdk = pytest.mark.skipif(not (R / ".sdk/sdk/lib/libMediaSDK.so").exists(), reason="no SDK")
 
@@ -25,7 +25,7 @@ def some(n):
 def test_matrices():
     """HybridProjectionParam::Build and IsValidCameraYFovInPanini, called with 600 views"""
     looks = some(600)
-    got = run(f"""import json, sdkview; from insv.view import View
+    got = run(f"""import json, sdkview; from instant.view import View
 out = []
 for size, v in {looks!r}:
     b = sdkview.build(View(*v), size); out.append([sdkview.fits(View(*v), size), b['first'].tolist(), b['params'].tolist()])
@@ -56,7 +56,7 @@ CLIPS = R / ".oracle/clips.txt"
 def test_shader(look):
     """The SDK's shaders and its sphere with quads 16 times finer give the same picture up to rounding"""
     clip = dict(l.split("\t")[:2] for l in CLIPS.read_text().splitlines() if "\t" in l)["x4"].strip()
-    share, worst = run(f"""import tempfile, cv2, glview; from insv import render; from insv.view import MODES, View
+    share, worst = run(f"""import tempfile, cv2, glview; from instant import render; from instant.view import MODES, View
 c = render.Clip.open({clip!r}); look = {look}
 with tempfile.TemporaryDirectory() as d:
     render.frames(c, (640, 360), d + '/a.png', 10, 1, ['-update', '1'], stitch='template', look=look); a = cv2.imread(d + '/a.png')[..., ::-1].astype(int)

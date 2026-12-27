@@ -3,7 +3,7 @@ import datetime as dt, os, shutil, struct, subprocess, sys
 from pathlib import Path
 import numpy as np, pytest
 import synthetic as s
-from insv import cli, meta, redate, render
+from instant import cli, meta, redate, render
 
 OLD, UTC = dt.datetime(2018, 10, 6, 22, 31, 38), dt.datetime(2018, 10, 6, 20, 31, 38)
 milli = lambda t: int((t - dt.datetime(1970, 1, 1)).total_seconds() * 1000)

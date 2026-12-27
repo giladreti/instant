@@ -33,6 +33,6 @@ Everything below runs once per frame on the CPU, for X4, X5, X4 Air and X6 (came
 After the shift, `MergeUVMap` treats points outside a lens like all others: u is halved, and moved by a half for the right lens.
 
 State carries over from frame to frame, so a frame depends on where the run started. In image export the SDK runs only the frames
-that were asked for and starts from scratch at the first one. `insv frames --start` does the same.
+that were asked for and starts from scratch at the first one. `instant frames --start` does the same.
 
 Two resizes in the SDK go through Intel's IPP, which interpolates as `a + (b - a) * f`; OpenCV's own form differs in the last bit.

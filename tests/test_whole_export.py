@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 import numpy as np
 import pytest
-from insv import export, render
+from instant import export, render
 
 ROOT = Path(__file__).parents[1]
 CLIPS = dict(l.split("\t") for l in (ROOT / ".oracle/clips.txt").read_text().splitlines()) if (ROOT / ".oracle/clips.txt").exists() else {}

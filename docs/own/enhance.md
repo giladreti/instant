@@ -22,7 +22,7 @@ All decisions come from a copy of 512x256, so a preview and a 5760x2880 export g
 | Smooth copy | `means_across` ... `fits_down` | a [guided filter](https://arxiv.org/abs/1505.00996) of 11 degrees, wider towards the poles, round the sides |
 | Apply | `enhance` | the curve on the smooth brightness; detail kept and a little increased, but not differences below 0.01 to 0.04, which may be noise; what is nearly blown out gets hardly any brighter; livelier colours, the pale ones more than the vivid, the hues of skin 30 % as much; a bright sky gets bluer by getting darker, not by blowing out its blue; colours out of range lose colour, not hue; mixed with the original by the strength |
 
-    insv video clip.insv out.mp4 --enhance vivid --enhance-strength 70
+    instant video clip.insv out.mp4 --enhance vivid --enhance-strength 70
 
 Off by default; also on the web page, with the preview. There are two styles, the numbers of `enhance.STYLES`. The table above is `natural`, the restrained one.
 `vivid` goes further, on average 70 % of the way to the SDK's colour plus in local contrast (the aim was two thirds). The user asked for it to be closer to the SDK's:

@@ -1,7 +1,7 @@
 """The SDK's defringe around its network, against what its pipeline had (.oracle/filters_net/*_df, made with tools/oracle/nets.gdb)"""
 import json, os, cv2, pytest
 from clstep import *
-from insv import sdkdefringe, sdknet
+from instant import sdkdefringe, sdknet
 from test_colorplus import picture
 CAPS = [p.parent for p in sorted((ROOT / ".oracle").glob("filters_net/*_df/man.json"))]
 
@@ -24,7 +24,7 @@ def test_pipeline(d):
 
 @pytest.mark.skipif(not CAPS or not (ROOT / ".sdk/sdk/bin/models").exists(), reason="needs the SDK")
 def test_network():
-    """The network run by insv.sdknet gives what it gave in the pipeline, and the same each time"""
+    """The network run by instant.sdknet gives what it gave in the pipeline, and the same each time"""
     for d in CAPS:
         man = json.load(open(d / "man.json")); _, h, w = man["fringe0_in"]; W, H = sdknet.seen((w, h)); net = sdknet.Defringe(sdknet.folder(ROOT / ".sdk/sdk"), (w, h), d.name.startswith("air"))
         for i in range(sum(k.startswith("inf") and k.endswith("out") for k in man)):

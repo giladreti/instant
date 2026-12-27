@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 import numpy as np, pytest
-from insv import lens
+from instant import lens
 from clstep import Cap
 O = Path(__file__).resolve().parent.parent / ".oracle"
 

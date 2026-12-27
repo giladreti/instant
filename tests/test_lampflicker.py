@@ -2,7 +2,7 @@
 from types import SimpleNamespace
 import cv2, numpy as np, pytest
 from clstep import build, cl, ctx, mf, q
-from insv import flowstate, lampflicker as F, lens
+from instant import flowstate, lampflicker as F, lens
 
 ONE = "1.95_1270.0_1270.0_{}_719.5_{}_0.0_90.0_" + "0.0_" * 3 + "0.0_" * 13 + "2880_1440_71"
 RATE, SWEEP, SHUTTER, FRAMES = 30000 / 1001, .02, .002, 75

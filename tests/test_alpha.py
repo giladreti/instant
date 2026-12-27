@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 import numpy as np, pytest
-from insv import alpha, lens, mask
+from instant import alpha, lens, mask
 from clstep import Cap
 O = Path(__file__).resolve().parent.parent / ".oracle"
 X6 = O / "gdb/x6"

@@ -6,7 +6,7 @@ Not the SDK's deflicker, and off by default. The SDK's is described in `docs/sdk
 
 ## Use
 
-`--deflicker auto` with `insv video` and `insv frames` looks for bands and says so when it finds none; then the output is byte for byte what it is without the option.
+`--deflicker auto` with `instant video` and `instant frames` looks for bands and says so when it finds none; then the output is byte for byte what it is without the option.
 `50` and `60` are the mains' Hz and remove without a test. They are needed where bands stand or crawl (`60` at 29.97 or 59.94 fps, `50` at 25 or 50) or are too faint for `auto`.
 On the web page it is under Filters and shows in exports only: before the first frame it has to read a second or more of the clip on both sides (five seconds for bands that crawl).
 Not for photos: in a single moment bands cannot be told from the scene.

@@ -1,3 +1,3 @@
-from .cli import main
+from instant.cli import main
 
 main()

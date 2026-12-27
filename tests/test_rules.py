@@ -1,8 +1,8 @@
 """What must hold for each step whatever the look: directions and limits, no exact colours."""
 import numpy as np, pytest
-from insv import blockdenoise, render
+from instant import blockdenoise, render
 import synthetic as s
-from test_known_answer import frames, insv, made           # noqa: F401, the fixture
+from test_known_answer import frames, instant, made           # noqa: F401, the fixture
 
 PLAIN = ["--plain", "--stitch", "template"]
 

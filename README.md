@@ -1,4 +1,4 @@
-# insv
+# instant
 
 Stitches Insta360 clips (`.insv`) into 360 video or pictures, on the command line or in a browser. Unless you ask for
 something of our own, it uses only the algorithms of Insta360's MediaSDK 3.2.0, rebuilt step by step in Python with the pixel work in ffmpeg's OpenCL filter,
@@ -38,15 +38,15 @@ uv sync
 ## Use
 
 ```bash
-uv run insv info clip.insv
-uv run insv video clip.insv out.mp4                          # 5760x2880, optical flow, FlowState
-uv run insv video clip.insv out.mp4 --size 3840x1920 --codec libx265 --bitrate 60M
-uv run insv video clip.insv out.mp4 --crf 20 --preset slow --sound copy      # our own encoder settings, the clip's own sound
-uv run insv frames clip.insv folder --start 100 --count 5     # folder/100.png ...
-uv run insv photo picture.insp out.jpg                        # quality 100, as the SDK writes it
-uv run insv video clip.insv flat.mp4 --view fisheye --yaw 90   # an ordinary 1920x1080 video
-uv run insv photo picture.insp world.jpg --view small-world --size 2160x2160 --exposure 20
-uv run insv web ~/Videos --out ~/Videos/exports               # http://127.0.0.1:8360/
+uv run instant info clip.insv
+uv run instant video clip.insv out.mp4                          # 5760x2880, optical flow, FlowState
+uv run instant video clip.insv out.mp4 --size 3840x1920 --codec libx265 --bitrate 60M
+uv run instant video clip.insv out.mp4 --crf 20 --preset slow --sound copy      # our own encoder settings, the clip's own sound
+uv run instant frames clip.insv folder --start 100 --count 5     # folder/100.png ...
+uv run instant photo picture.insp out.jpg                        # quality 100, as the SDK writes it
+uv run instant video clip.insv flat.mp4 --view fisheye --yaw 90   # an ordinary 1920x1080 video
+uv run instant photo picture.insp world.jpg --view small-world --size 2160x2160 --exposure 20
+uv run instant web ~/Videos --out ~/Videos/exports               # http://127.0.0.1:8360/
 ```
 
 ### Several shots, cuts and speed
@@ -54,19 +54,19 @@ uv run insv web ~/Videos --out ~/Videos/exports               # http://127.0.0.1
 A project file describes shots of a clip: where the camera looks, what is cut out, what plays faster, fades. `render` makes a video of each, or one film:
 
 ```bash
-uv run insv edit clip.insv -o plan.json                       # then change plan.json
-uv run insv check plan.json                                   # what is wrong, or the shots and their lengths
-uv run insv render plan.json --join film.mp4                  # --preview: small and quick
+uv run instant edit clip.insv -o plan.json                       # then change plan.json
+uv run instant check plan.json                                   # what is wrong, or the shots and their lengths
+uv run instant render plan.json --join film.mp4                  # --preview: small and quick
 ```
 
-[Projects](docs/projects.md) explains the file with a full example. Keyframes for `insv video --keys` can have a `"move"` too: `ease`, `linear`, `smooth` or `hold`.
+[Projects](docs/projects.md) explains the file with a full example. Keyframes for `instant video --keys` can have a `"move"` too: `ease`, `linear`, `smooth` or `hold`.
 
 ### The web page
 
-`insv web FOLDER` shows every clip and photo of a folder as a card; move the mouse over a card to run through the clip, click it to edit. `insv web CLIP` opens the editor at once.
+`instant web FOLDER` shows every clip and photo of a folder as a card; move the mouse over a card to run through the clip, click it to edit. `instant web CLIP` opens the editor at once.
 Only this computer can reach the page, and it loads nothing from the internet.
 
-- **Folder page:** three sizes of cards, order by date or length, a filter, and a star for favourites. Stars are kept in `~/.config/insv/favourites.json`, never with your clips. Files that cannot be read are
+- **Folder page:** three sizes of cards, order by date or length, a filter, and a star for favourites. Stars are kept in `~/.config/instant/favourites.json`, never with your clips. Files that cannot be read are
   folded away at the end.
 - **Render several clips:** tick them and press "Render projects". All their saved projects are rendered, one after another; a failure does not stop the rest, and a list says what was made, what failed and what was
   left out. Clips without a project are left out. Nothing is replaced: if a project was rendered before, the page asks first, and new files lie beside the old ones.
@@ -86,20 +86,20 @@ Only this computer can reach the page, and it loads nothing from the internet.
 - Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
   "Whole sphere" under View. Help lists the keys.
 - The page says left / right and up / down where project files and the command line say `yaw` and `pitch`; the tooltips name both.
-- **Save** writes a [project file](docs/projects.md) to `projects` in the `--out` folder, the same as `insv render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.
-- Card pictures and small copies are kept in `~/.cache/insv`, small copies up to 1 GB; delete it whenever you like. Your clips are only read, with one exception, which asks first:
+- **Save** writes a [project file](docs/projects.md) to `projects` in the `--out` folder, the same as `instant render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.
+- Card pictures and small copies are kept in `~/.cache/instant`, small copies up to 1 GB; delete it whenever you like. Your clips are only read, with one exception, which asks first:
 - **Recording date** (Info) corrects the date inside a camera file after a wrong clock. It shows the change, writes only exactly that when you confirm it, one clip at a time, and can take it back ([how](docs/date.md)).
 
 ### Small tools
 
 ```bash
-uv run insv sheet clip.insv sheet.jpg                         # the clip in one picture: time down, directions across
-uv run insv suggest clip.insv -o plan.json                    # a project with shots where something moves
-uv run insv player film.mp4 --play                            # a page beside a 360 video that plays it as a sphere
-uv run insv date clip.insv --set 2026                         # corrects the recording date; writes only with --write
+uv run instant sheet clip.insv sheet.jpg                         # the clip in one picture: time down, directions across
+uv run instant suggest clip.insv -o plan.json                    # a project with shots where something moves
+uv run instant player film.mp4 --play                            # a page beside a 360 video that plays it as a sphere
+uv run instant date clip.insv --set 2026                         # corrects the recording date; writes only with --write
 ```
 
-[Small tools](docs/small-tools.md) and [the recording date](docs/date.md) say more. `insv date` is the only command that ever writes to a camera file.
+[Small tools](docs/small-tools.md) and [the recording date](docs/date.md) say more. `instant date` is the only command that ever writes to a camera file.
 
 ### Options
 
@@ -117,10 +117,10 @@ A key can also say how the view gets to the next one: `"move": "ease"` (the defa
 
 The times are seconds of the clip. All of this works for photos too, but for the movement. On the web page, aim with the mouse.
 
-`insv find clip.insv --at 12.5` lists the people, animals, vehicles and boats of a frame, wherever on the sphere, with direction and size, and shapes that stand apart, such as a rock in the sea.
+`instant find clip.insv --at 12.5` lists the people, animals, vehicles and boats of a frame, wherever on the sphere, with direction and size, and shapes that stand apart, such as a rock in the sea.
 With `--from 5 --to 40` it follows each of them all through that stretch, also when it is hidden for a while. `--picture all.jpg` draws them in with boxes, outlines and names, `-o NAME.objects.json` keeps them.
-`insv track clip.insv --at 12.5 --yaw -58 --pitch -8 -o keys.json` follows what is in that direction, a bag or a kite as well (`--box 10x20` where a point leaves unclear what is meant), and writes the keyframes that keep a view on it:
-`insv video clip.insv out.mp4 --view perspective --keys keys.json`. It says when it lost it.
+`instant track clip.insv --at 12.5 --yaw -58 --pitch -8 -o keys.json` follows what is in that direction, a bag or a kite as well (`--box 10x20` where a point leaves unclear what is meant), and writes the keyframes that keep a view on it:
+`instant video clip.insv out.mp4 --view perspective --keys keys.json`. It says when it lost it.
 Our own, with networks that are fetched once: `uv sync --extra track`, then `uv run tools/track/models.py` ([how](docs/tracking.md)).
 
 `--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
@@ -139,7 +139,7 @@ recognises. `50` and `60` (the mains' Hz) remove without asking, so use them onl
 
 The SDK's colour plus, defringe and deflicker are neural networks that we do not have, only what is around them. `--sdk-colorplus`, `--sdk-defringe` and
 `--sdk-deflicker` (videos only, and only where the camera noted flickering lamps) run the networks in your own copy of the MediaSDK 3.2.0 for Linux, in a process of its own: name its folder, the one with `lib` and `bin/models`, with
-`--sdk` (also for `insv web`) or the environment variable `INSV_SDK`. See [how](docs/sdk/defringe-colour-plus.md). So does the AI stitch, `--stitch sdk-ai` ([how](docs/sdk/ai-stitch.md)). The only other use of the SDK is `--denoise` for photos taken at ISO 400 or more; below that it needs none.
+`--sdk` (also for `instant web`) or the environment variable `INSTANT_SDK`. See [how](docs/sdk/defringe-colour-plus.md). So does the AI stitch, `--stitch sdk-ai` ([how](docs/sdk/ai-stitch.md)). The only other use of the SDK is `--denoise` for photos taken at ISO 400 or more; below that it needs none.
 
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.

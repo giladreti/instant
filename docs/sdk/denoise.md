@@ -86,14 +86,14 @@ A tile's guesses read vectors of the tiles beside it, and TBB runs tiles at once
 the same X4 clip differ: in frame 2 9489 of 524288 Y samples (by 6 at most), 1194 of 131072 U and 1175 V. Held on one core (`taskset -c 5`) every run gives the same
 bytes. That order, TBB's own for one thread, is what `blockflow` follows: every result is one the SDK can give, and it is the same each time.
 
-## In insv
+## In instant
 
 **Pictures**: `kernels/denoise.cl`, a pass after the stitch like the colour sliders (`denoise.passes`). `denoise.picture` is the same on the CPU, for
 the tests. The enlargement in step 3 is Intel IPP's, which differs from OpenCV's own code in the last bits: positions in double, then `a + (b - a) t` with one
 rounding, across and then down. OpenCV without IPP gives 5 to 9 wrong pixels in a 1024x512 picture.
 
 **Videos**: `kernels/average.cl` does the averaging, the search stays on the CPU. Two ffmpegs (`detour`): the first renders up to the first YUV picture and
-writes it into a pipe that the second reads, and its Y at half size to insv; insv sends vectors and weights to the second, which
+writes it into a pipe that the second reads, and its Y at half size to instant; instant sends vectors and weights to the second, which
 averages seven copies of the stream, each a frame later than the one before (`program_opencl` keeps no state between frames).
 
 - The search depends on its own order: each block starts from the results of its neighbours, and the limit for a bad block grows with how many there were.
@@ -124,7 +124,7 @@ At 1024x512, template stitch, 0 differing values in all of these:
 - Pictures: 12 frames of each of the six clips, from the clip to the PNG.
 - Videos, as the encoder gets them, the SDK on one core: 14 frames of each clip, and all 87 of one X5 clip.
 - With colour sliders: X4 (8 bit) and X6 (10 bit), 12 pictures and 14 video frames each.
-- A whole X6 export, SDK and insv both on one core: all 325 decoded frames, 10 bit H.265.
+- A whole X6 export, SDK and instant both on one core: all 325 decoded frames, 10 bit H.265.
 - **Forced under gdb**, as no clip of ours leads there: the tables `common`, `x5_pure`, `x5_low`, `x6_low` on the X4 clip, with an ISO from 100 to 6400 that changes with every frame.
   Likewise `x4a_common` with its chroma filter, and the search for bad blocks, with the limit for a bad block lowered from 10000 to 300 (x4 inside),
   as an ordinary clip never gets there. `x4a_common` was also forced on the X6 clip, for 10 bits. 14 frames each. (gdb missed one

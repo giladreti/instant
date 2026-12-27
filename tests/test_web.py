@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 import browser
 import synthetic
-from insv import draft, project, render, sdknet, view, web
-from insv.photo import Photo
+from instant import draft, project, render, sdknet, view, web
+from instant.photo import Photo
 from test_redate import dated           # noqa: F401, the fixture
 
 X = {"X-Insv": "1"}
@@ -21,17 +21,17 @@ PLAN = {"shots": [{"start": 1, "end": 2, "keys": [{"time": 1, "yaw": 5}]}]}
 @pytest.fixture
 def site(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.delenv("INSV_SDK", raising=False)
+    monkeypatch.delenv("INSTANT_SDK", raising=False)
     (tmp_path / "a.insv").write_bytes(b"x")
     clip = render.Clip(tmp_path / "a.insv", {}, "X4", (2880, 2880), "30/1", True, "yuvj420p", 100, 0, 0, 0)
     monkeypatch.setattr(render.Clip, "open", classmethod(lambda cls, p: clip))
     monkeypatch.setattr(draft, "about", lambda c: {"date": "2026-01-02", "time": "03:04:05"})
     # stands in for the renderer: reports a frame and writes the files, or waits for ever for a shot named "slow"
     seen = []
-    def spawn(args, module="insv"):
+    def spawn(args, module="instant"):
         seen.append(args)
-        out = str(Path(args[1]).with_name(f"{args[3] if len(args) > 3 else 'film'}.mp4")) if module != "insv" else args[2]
-        return web.subprocess.Popen(["sh", "-c", 'case "$1" in *slow*) sleep 60;; esac; echo frame 3 >&2; echo insv: a note >&2; printf 0123456789 > "$1"', "sh", out],
+        out = str(Path(args[1]).with_name(f"{args[3] if len(args) > 3 else 'film'}.mp4")) if module != "instant" else args[2]
+        return web.subprocess.Popen(["sh", "-c", 'case "$1" in *slow*) sleep 60;; esac; echo frame 3 >&2; echo instant: a note >&2; printf 0123456789 > "$1"', "sh", out],
                                     stderr=web.subprocess.PIPE, text=True, start_new_session=True)
     monkeypatch.setattr(web, "_spawn", spawn)
     s, app = web.server(tmp_path, tmp_path / "out", 0)
@@ -83,7 +83,7 @@ def test_render_one_film_or_every_shot(site):
     assert len(json.loads(site("POST", "/api/jobs", {"clip": 0, "project": two}, **X)[1])) == 2
 
 def test_render_copied_sound_and_pictures(site):
-    """What insv render has no word for goes to insv video and insv frames, with the options of the shot"""
+    """What instant render has no word for goes to instant video and instant frames, with the options of the shot"""
     plan = {"options": {"denoise": False, "crf": 20}, "shots": [{"start": 1, "end": 2, "options": {"exposure": -20}, "keys": [{"time": 1, "yaw": 5}]}]}
     site("POST", "/api/jobs", {"clip": 0, "project": plan, "copy": True}, **X); wait(site, "done"); a = site.seen[0]
     assert a[0] == "video" and a[a.index("--start") + 1] == "30" and a[a.index("--count") + 1] == "30" and a[-3:] == ["--sound", "copy", "--progress"] and {"--no-denoise", "--crf=20", "--exposure=-20"} <= set(a)
@@ -100,7 +100,7 @@ def test_favourites(site, tmp_path):
     """Kept in the user's settings, not with the clips"""
     star = lambda: json.loads(site("GET", "/api/clips")[1])["clips"][0]["favourite"]; before = {p.name for p in tmp_path.iterdir()}
     assert not star() and site("POST", "/api/favourite/0", {"on": True})[0] == 403 and site("POST", "/api/favourite/7", {"on": True}, **X)[0] == 404
-    site("POST", "/api/favourite/0", {"on": True}, **X); assert star() and (tmp_path / "config/insv/favourites.json").is_file() and {p.name for p in tmp_path.iterdir()} - before <= {"config", "out", "cache"}
+    site("POST", "/api/favourite/0", {"on": True}, **X); assert star() and (tmp_path / "config/instant/favourites.json").is_file() and {p.name for p in tmp_path.iterdir()} - before <= {"config", "out", "cache"}
     site("POST", "/api/favourite/0", {"on": False}, **X); assert not star()
 
 def test_render_projects_of_several_clips(site):
@@ -135,10 +135,10 @@ def test_parallax_and_the_sdk(site, monkeypatch, tmp_path):
     assert not says()["sdk"]
     for f in (sdknet.LIBRARY, "bin/models/" + sdknet.COLORPLUS, "bin/models/" + sdknet.DEFRINGE):
         (tmp_path / "sdk" / f).parent.mkdir(parents=True, exist_ok=True); (tmp_path / "sdk" / f).write_bytes(b"x")
-    monkeypatch.setenv("INSV_SDK", str(tmp_path / "sdk")); assert says()["sdk"] and ask(**{"sdk-defringe": True})[0] == 200
+    monkeypatch.setenv("INSTANT_SDK", str(tmp_path / "sdk")); assert says()["sdk"] and ask(**{"sdk-defringe": True})[0] == 200
 
 def test_paused_picture(site):
-    """The options of the project go to insv frames, without those that only a film has; the look is put on afterwards"""
+    """The options of the project go to instant frames, without those that only a film has; the look is put on afterwards"""
     q = web.urllib.parse.urlencode({"n": 7, "width": 1920, "options": json.dumps({"stitch": "dynamic", "fusion": False, "crf": 20, "deflicker": "50", "enhance": "vivid"})})
     site("GET", "/api/frame/0?" + q); a = site.seen[0]
     assert a[0] == "frames" and a[a.index("--start") + 1] == "7" and a[-2:] == ["--stitch=dynamic", "--no-fusion"]
@@ -176,7 +176,7 @@ def test_draft(film, monkeypatch, tmp_path):
 
 def test_colours_alone_are_not_stitched_again(film, monkeypatch, tmp_path):
     """The colour steps on the stitched picture give the very same as all steps in one go"""
-    monkeypatch.setenv("INSV_DECODE", "cpu"); look = {"enhance": "vivid", "enhance-strength": 60, "exposure": 30, "definition": 40}; seen = []; spawn = web._spawn
+    monkeypatch.setenv("INSTANT_DECODE", "cpu"); look = {"enhance": "vivid", "enhance-strength": 60, "exposure": 30, "definition": 40}; seen = []; spawn = web._spawn
     monkeypatch.setattr(web, "_spawn", lambda args, *m: seen.append(args[0]) or spawn(args, *m))
     app = web.App(film, tmp_path / "out")
     try:
@@ -199,7 +199,7 @@ def test_fog_is_measured_once(site, monkeypatch, tmp_path):
     assert first[0, 0] is first[0, 1] is again[1, 0] is None and (again[1, 1] == first[1, 1]).all() and (again[2, 1] == 2 * a).all()
     assert json.loads(site("GET", "/api/clip/0")[1])["fog"].startswith("it takes a clip of") and site("GET", "/api/fog/0?n=3")[0] == 400                    # 100 frames are too short
     monkeypatch.setattr(web.fog, "lacks", lambda c: None); assert json.loads(site("GET", "/api/fog/0?n=3")[1]) == {"state": "ready", "clear": False}
-    q = web.urllib.parse.urlencode({"n": 7, "options": json.dumps({"defog": 60})}); site("GET", "/api/frame/0?" + q); assert "--defog=60" in site.seen[0] and web._program({"defog": 60}) == "insv.web" and web._program({"defog": 0}) == "insv"
+    q = web.urllib.parse.urlencode({"n": 7, "options": json.dumps({"defog": 60})}); site("GET", "/api/frame/0?" + q); assert "--defog=60" in site.seen[0] and web._program({"defog": 60}) == "instant.web" and web._program({"defog": 0}) == "instant"
 
 def test_look(site):
     code, table = site("GET", "/api/look?values=%7B%22exposure%22:50%7D"); assert code == 200 and table == web.adjust.table({"exposure": 50}).tobytes() and len(table) == 2187
@@ -208,7 +208,7 @@ def test_look(site):
 @pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
 def test_in_the_browser(film, monkeypatch, tmp_path):
     """Open the folder, a clip, aim, two keyframes, save, come back: they are there"""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); folder = tmp_path / "clips"; folder.mkdir(); shutil.copy(film, folder / "a.insv"); (folder / "bad.insv").write_bytes(b"x")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSTANT_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); folder = tmp_path / "clips"; folder.mkdir(); shutil.copy(film, folder / "a.insv"); (folder / "bad.insv").write_bytes(b"x")
     s, app = web.server(folder, tmp_path / "out", 0); app.prepare(); threading.Thread(target=s.serve_forever, daemon=True).start()
     try:
         with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/") as b:
@@ -268,7 +268,7 @@ def test_objects_beside_a_project(site):
 def real(film, monkeypatch, tmp_path):
     """The server on the made-up clip, everything real but that nothing is written outside tmp_path"""
     for k in ("CACHE", "CONFIG", "STATE"): monkeypatch.setenv(f"XDG_{k}_HOME", str(tmp_path / k.lower()))
-    monkeypatch.setenv("INSV_DECODE", "cpu"); apps = []
+    monkeypatch.setenv("INSTANT_DECODE", "cpu"); apps = []
     def start(path=film):
         app = web.App(path, tmp_path / "out"); apps.append(app); return app
     yield start
@@ -279,7 +279,7 @@ def test_sheet_and_suggestions(real, monkeypatch, tmp_path):
     app = real(); f = app.sheet(0); assert web.cv2.imread(str(f)).shape[1] > 1500; at = f.stat().st_mtime_ns; assert app.sheet(0) == f and f.stat().st_mtime_ns == at
     made = []
     def help(args, module):
-        made.append(Path(args[3])); assert args[0] == "suggest" and not made[-1].exists(); made[-1].write_text(json.dumps({"insv": 1, "clip": args[1], "shots": [{}, {}]})); return web.subprocess.Popen(["true"], stderr=web.subprocess.PIPE, text=True)
+        made.append(Path(args[3])); assert args[0] == "suggest" and not made[-1].exists(); made[-1].write_text(json.dumps({"instant": 1, "clip": args[1], "shots": [{}, {}]})); return web.subprocess.Popen(["true"], stderr=web.subprocess.PIPE, text=True)
     monkeypatch.setattr(app, "_help", help); assert app.propose(0) == {"name": "a movement", "shots": 2} and app.propose(0)["name"] == "a movement 2" and len(set(made)) == 2 and len(app.projects(0)) == 2
 
 def test_suggestions_when_nothing_moves(real):
@@ -338,7 +338,7 @@ def test_finding(site, monkeypatch):
 
 def test_finding_process(film, monkeypatch, tmp_path):
     """The real process: it says what is missing, makes pictures without networks, and is started again when it has gone"""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_MODELS", str(tmp_path)); app = web.App(film, tmp_path / "out")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSTANT_MODELS", str(tmp_path)); app = web.App(film, tmp_path / "out")
     try:
         with pytest.raises(ValueError, match="models.py|--extra track"): app.find(0, "p", {"do": "suggest", "at": 0})
         assert app.found is None; app.change_things(0, "p", {"add": [thing("a", sight(0, 10, 0))]}); first = app.finder
@@ -348,7 +348,7 @@ def test_finding_process(film, monkeypatch, tmp_path):
 
 def test_other_stabilisation():
     """An object lands where the same place of the camera's picture is with the other stabilisation"""
-    from insv import finding, objects, sphere
+    from instant import finding, objects, sphere
     turn = np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float); a, b = np.broadcast_to(np.eye(3), (9, 3, 3)), np.broadcast_to(turn, (9, 3, 3))
     o = objects.Object.of(thing("a", sight(.1, 20, 10))); [t] = finding.turned([o], a, b, 30)
     assert np.allclose(t.sights[0][1].aim @ turn.T, o.sights[0][1].aim, atol=1e-6) and np.allclose(finding.turned([t], b, a, 30)[0].sights[0][1].outline, o.sights[0][1].outline)
@@ -356,7 +356,7 @@ def test_other_stabilisation():
 @pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
 def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
     """The lines lie round the marks of the made-up clip in every view, whatever the stabilisation; a click selects"""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); at = synthetic.MARKS
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSTANT_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); at = synthetic.MARKS
     (tmp_path / "out/projects").mkdir(parents=True); still = [thing(n, sight(0, *at[n][:2]), sight(.9, *at[n][:2])) for n in ("red", "yellow", "magenta", "cyan")]
     moving = thing("moving", sight(.1, 20, 0), sight(.3, 40, 20), sight(.7, -5, 5), seen=((.1, .4), (.6, .8)))
     (tmp_path / "out/projects/a.objects.json").write_text(json.dumps(objects_of("a.insv", *still, moving)))
@@ -390,7 +390,7 @@ def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
 @pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
 def test_objects_tab(film, monkeypatch, tmp_path):
     """Marking by clicks and a box, aiming, tracking, undo; only the networks are stood in for"""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSV_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); at = synthetic.MARKS["red"][:2]
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSTANT_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); at = synthetic.MARKS["red"][:2]
     made = {**thing("m", sight(.5, *at), seen=((.5, .5),)), "by": "marked"}; path = {**made, "seen": [[0, 1]], "sights": [sight(0, *at), sight(1, *at)]}; real, asked = web.App._ask, []
     def ask(app, task):
         asked.append(task); done = {"mark": [made], "follow": [path]}.get(task["do"])
@@ -417,7 +417,7 @@ def test_address_through_a_pipe(tmp_path):
     """A script that starts the server reads the address from it"""
     import select, subprocess, sys
     (tmp_path / "a.insv").touch()
-    p = subprocess.Popen([sys.executable, "-m", "insv.cli", "web", str(tmp_path), "--out", str(tmp_path / "out"), "--port", "0"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    p = subprocess.Popen([sys.executable, "-m", "instant.cli", "web", str(tmp_path), "--out", str(tmp_path / "out"), "--port", "0"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         assert select.select([p.stdout], [], [], 20)[0] and p.stdout.readline().startswith(b"http://127.0.0.1:")
     finally:

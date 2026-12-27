@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from insv import finder, objects, render, sphere, track
+from instant import finder, objects, render, sphere, track
 
 F = np.float32
 FLOOR = .2

@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 import numpy as np, pytest
-from insv import cli, sdknet
+from instant import cli, sdknet
 
 def fake(d):
     for f in (sdknet.LIBRARY, *("bin/models/" + m for m in (sdknet.COLORPLUS, sdknet.DEFRINGE, sdknet.DEFRINGE_AIR, sdknet.DEFLICKER, sdknet.FLOW))):
@@ -13,8 +13,8 @@ def fake(d):
     return d
 
 def test_no_folder(monkeypatch, tmp_path):
-    monkeypatch.delenv("INSV_SDK", raising=False)
-    with pytest.raises(ValueError, match="--sdk or INSV_SDK"): sdknet.folder()
+    monkeypatch.delenv("INSTANT_SDK", raising=False)
+    with pytest.raises(ValueError, match="--sdk or INSTANT_SDK"): sdknet.folder()
     with pytest.raises(ValueError, match="no lib/libMediaSDK.so"): sdknet.folder(tmp_path)
 
 def test_not_the_library(tmp_path):
@@ -30,20 +30,20 @@ def test_no_deflicker_model(tmp_path):
     with pytest.raises(ValueError, match="deflicker needs"): sdknet.Motion(sdknet.folder(tmp_path))
 
 def test_deflicker_needs_the_sdk_for_video_only(monkeypatch):
-    monkeypatch.delenv("INSV_SDK", raising=False)
+    monkeypatch.delenv("INSTANT_SDK", raising=False)
     a = cli.parser().parse_args(["frames", "a.insv", "x", "--plain", "--stitch", "template"]); a.defringe, a.denoise, a.sdk_deflicker = 0, False, True
     clip = type("C", (), {"rate": "30"})
     assert cli.passes(a, clip) == ([], [])
-    with pytest.raises(ValueError, match="--sdk or INSV_SDK"): cli.passes(a, clip, video=True)
+    with pytest.raises(ValueError, match="--sdk or INSTANT_SDK"): cli.passes(a, clip, video=True)
 
 def test_stitch_without_sdk(monkeypatch):
-    monkeypatch.delenv("INSV_SDK", raising=False)
+    monkeypatch.delenv("INSTANT_SDK", raising=False)
     a = cli.parser().parse_args(["frames", "a.insv", "x", "--plain", "--stitch", "sdk-ai"]); a.defringe, a.denoise, a.sdk_deflicker = 0, False, False
-    with pytest.raises(ValueError, match="--sdk or INSV_SDK"): cli.passes(a, type("C", (), {"rate": "30"}))
+    with pytest.raises(ValueError, match="--sdk or INSTANT_SDK"): cli.passes(a, type("C", (), {"rate": "30"}))
 
 def test_helper_ends_with_its_parent():
     """also when the library never comes back"""
-    child = "import os, threading, time; from insv import sdknet; threading.Thread(target=sdknet._with_parent, args=[os.getppid()], daemon=True).start(); time.sleep(60)"
+    child = "import os, threading, time; from instant import sdknet; threading.Thread(target=sdknet._with_parent, args=[os.getppid()], daemon=True).start(); time.sleep(60)"
     parent = subprocess.Popen([sys.executable, "-c", f"import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', {child!r}]); print(p.pid, flush=True); time.sleep(60)"], stdout=subprocess.PIPE, text=True)
     pid = int(parent.stdout.readline()); time.sleep(1); os.kill(pid, 0)
     parent.kill(); parent.wait()

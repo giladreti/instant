@@ -3,7 +3,7 @@ import multiprocessing, os, shutil, signal, subprocess, sys, threading, time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import numpy as np, pytest
-from insv import render, tap, watch
+from instant import render, tap, watch
 SIDE = 32
 
 @pytest.fixture(autouse=True)
@@ -100,7 +100,7 @@ def test_workers_ended_in_the_middle_of_an_answer():
 
 def locks(pid):
     """How many of the locks that hold the computer awake belong to this process"""
-    held = [w for l in subprocess.run(["systemd-inhibit", "--list", "--no-legend"], capture_output=True, text=True).stdout.splitlines() if "insv" in l for w in l.split() if w.isdigit()]
+    held = [w for l in subprocess.run(["systemd-inhibit", "--list", "--no-legend"], capture_output=True, text=True).stdout.splitlines() if "instant" in l for w in l.split() if w.isdigit()]
     return sum(f"--pid={pid}\0" in Path(f"/proc/{h}/cmdline").read_text() for h in set(held) if Path(f"/proc/{h}/cmdline").exists())
 
 
@@ -112,7 +112,7 @@ def test_keeps_the_computer_awake():
             time.sleep(.1)
     with watch.awake(print): assert until(os.getpid(), 1)
     assert until(os.getpid(), 0)
-    p = subprocess.Popen([sys.executable, "-c", "import time; from insv import watch\nwith watch.awake(print): print(1, flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
+    p = subprocess.Popen([sys.executable, "-c", "import time; from instant import watch\nwith watch.awake(print): print(1, flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
     p.stdout.readline(); assert until(p.pid, 1)
     p.kill(); p.wait(); assert until(p.pid, 0)                            # also when it was killed
 

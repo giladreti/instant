@@ -19,7 +19,7 @@ KEYS = {"ArrowLeft": 37, "ArrowRight": 39, "ArrowUp": 38, "ArrowDown": 40, "Home
 
 class Browser:
     def __init__(self, url, size=(1440, 900)):
-        self.profile = tempfile.mkdtemp(prefix="insv-chrome-")
+        self.profile = tempfile.mkdtemp(prefix="instant-chrome-")
         self.process = subprocess.Popen([CHROME, "--headless=new", f"--user-data-dir={self.profile}", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
                                          "--disable-background-networking", "--disable-component-update", "--disable-sync", "--mute-audio", "--autoplay-policy=no-user-gesture-required",
                                          "--use-angle=swiftshader", "--enable-unsafe-swiftshader", f"--window-size={size[0]},{size[1]}", "about:blank"],

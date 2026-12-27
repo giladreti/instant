@@ -1,6 +1,6 @@
 # What to use when
 
-Start with `insv video clip.insv out.mp4`. The defaults suit most clips, so change something only when you see one of the problems below.
+Start with `instant video clip.insv out.mp4`. The defaults suit most clips, so change something only when you see one of the problems below.
 
 ## The seam
 
@@ -14,7 +14,7 @@ Start with `insv video clip.insv out.mp4`. The defaults suit most clips, so chan
 
 Try it on one moment before you export the whole clip. The flow builds on the frames before, so take a few:
 
-    insv frames clip.insv try --start 100 --count 7 --stitch parallax
+    instant frames clip.insv try --start 100 --count 7 --stitch parallax
 
 **Why optical flow and not a network.** On three scenes from X4 clips with lens guards, the SDK's AI stitch looked almost the same as optical flow, and it needs the SDK:
 
@@ -41,7 +41,7 @@ More: [parallax](own/aiflow.md), [AI stitch](sdk/ai-stitch.md).
 
 | What you have, or want | Use |
 |---|---|
-| Lens guards on an X4 | nothing, the clip says so and `insv` follows it |
+| Lens guards on an X4 | nothing, the clip says so and `instant` follows it |
 | Lens guards or a dive case on another camera | name it with `--accessory`; those clips are not read for it yet |
 | Flat or dull colours | `--enhance vivid`, or `natural` for less |
 | Dark ground under a bright sky, or a dramatic picture | `--look hdr`, with `--look-strength 50` for less |

@@ -2,7 +2,7 @@
 from pathlib import Path
 import numpy as np, pytest
 import cv2
-from insv import accessory, optflow, parallax as px, render
+from instant import accessory, optflow, parallax as px, render
 
 R, C = px.ROWS, px.COLS
 MODEL = Path(__file__).resolve().parent.parent / ".oracle/own_aiflow/las2_s_2944x192.onnx"
@@ -124,6 +124,6 @@ def test_all_far_away_is_the_template_stitch(k, fusion, tmp_path, monkeypatch):
     for x, y in zip(a, b): d = np.abs(x - y); assert (d.mean() < .15, (d > 8).mean() < 1e-3) == (True, True), (d.mean(), (d > 8).mean())
 
 def test_what_is_missing_is_named(tmp_path, monkeypatch):
-    monkeypatch.delenv("INSV_PARALLAX", raising=False)
-    with pytest.raises(ValueError, match="INSV_PARALLAX"): px.model()
+    monkeypatch.delenv("INSTANT_PARALLAX", raising=False)
+    with pytest.raises(ValueError, match="INSTANT_PARALLAX"): px.model()
     with pytest.raises(ValueError, match="no network"): px.model(tmp_path / "x.onnx")

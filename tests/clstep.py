@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import numpy as np, pyopencl as cl
-from insv.render import kernels, maps, params
+from instant.render import kernels, maps, params
 ROOT = Path(__file__).resolve().parent.parent
 ctx = cl.Context(cl.get_platforms()[0].get_devices()); q = cl.CommandQueue(ctx)
 mf = cl.mem_flags

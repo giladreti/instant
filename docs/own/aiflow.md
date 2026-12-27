@@ -1,13 +1,13 @@
 # The parallax stitch
 
-Our own, opt-in, not the SDK's. Code: `src/insv/parallax.py`; tests: `tests/test_parallax.py`.
+Our own, opt-in, not the SDK's. Code: `src/instant/parallax.py`; tests: `tests/test_parallax.py`.
 
 Experimental. Known limits, in short: **what is nearer than about 9 cm is cut, edges of near things are jagged, and a wrong distance tears the picture.**
 
 ## Use
 
-`insv video|frames|photo ... --stitch parallax --parallax-model FILE`, also with `--accessory` and image fusion, and in the web UI
-(`insv web --parallax-model FILE`; or the environment's `INSV_PARALLAX` for both). It needs OpenVINO: `uv sync --extra parallax`.
+`instant video|frames|photo ... --stitch parallax --parallax-model FILE`, also with `--accessory` and image fusion, and in the web UI
+(`instant web --parallax-model FILE`; or the environment's `INSTANT_PARALLAX` for both). It needs OpenVINO: `uv sync --extra parallax`.
 The file is Lite Any Stereo V2 S as ONNX, input 1x3x2944x192, largest disparity 192, made from the authors' weights with their own export script.
 It is not in the repository.
 

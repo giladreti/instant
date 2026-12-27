@@ -2,7 +2,7 @@
 import subprocess
 import cv2, numpy as np, pytest
 import synthetic as s
-from insv import cli, draft, project, render, sheet, suggest
+from instant import cli, draft, project, render, sheet, suggest
 from test_known_answer import made           # noqa: F401, the fixture
 
 @pytest.fixture(autouse=True)

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from insv import coolingshell, lens, meta, render
+from instant import coolingshell, lens, meta, render
 
 O = Path(__file__).parent.parent / ".oracle"
 CLIPS = dict(l.split("\t") for l in (O / "clips.txt").read_text().splitlines()) if (O / "clips.txt").exists() else {}
@@ -17,7 +17,7 @@ need = lambda *p: pytest.mark.skipif(not all((O / x).exists() for x in p), reaso
 
 @pytest.fixture(autouse=True)
 def sdk(monkeypatch):
-    monkeypatch.setenv("INSV_SDK", str(O.parent / ".sdk/sdk"))
+    monkeypatch.setenv("INSTANT_SDK", str(O.parent / ".sdk/sdk"))
 
 
 @pytest.mark.parametrize("k", [pytest.param(k, marks=need("clips.txt", "../.sdk/sdk/bin/models/coolingshell")) for k in SAID])

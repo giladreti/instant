@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 import numpy as np, pytest
 from PIL import Image
-from insv import flowstate, gyro, lens, meta, render
+from instant import flowstate, gyro, lens, meta, render
 from clstep import Cap
 O = Path(__file__).resolve().parent.parent / ".oracle"
 G = [n for n in ("x4", "x5", "x5b", "air", "x6") if (O / f"gdb/g/{n}/q_all.bin").exists()]
@@ -57,7 +57,7 @@ def test_cycling():
     """`is Bike` in the logs of the SDK's runs"""
     import re
     from pathlib import Path
-    from insv import gyro
+    from instant import gyro
     seen = {}
     for log in sorted((Path(__file__).resolve().parent.parent / ".oracle").glob("*/log")):
         text = log.read_text(errors="replace")

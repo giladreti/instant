@@ -1,16 +1,16 @@
 # Finding and following things (`finder`, `sphere`, `objects`, `track`, `steer`)
 
-Our own, not the SDK's. Nothing here changes what `insv frames`, `video` and `photo` give.
+Our own, not the SDK's. Nothing here changes what `instant frames`, `video` and `photo` give.
 
 ## Use
 
     uv sync --extra track                         OpenVINO, which runs the networks
-    uv run tools/track/models.py                  fetches the networks once: 442 MB of downloads, 110 MB stay in ~/.cache/insv/models
-    insv find clip.insv --at 12.5                 what there is in that frame, with direction and size
-    insv find clip.insv --from 5 --to 40 -o clip.objects.json --picture all.jpg
+    uv run tools/track/models.py                  fetches the networks once: 442 MB of downloads, 110 MB stay in ~/.cache/instant/models
+    instant find clip.insv --at 12.5                 what there is in that frame, with direction and size
+    instant find clip.insv --from 5 --to 40 -o clip.objects.json --picture all.jpg
                                                   everybody in that stretch, each with a whole path; a picture with boxes, outlines and names
-    insv track clip.insv --at 12.5 --yaw -58 --pitch -8 --from 5 --to 40 -o keys.json
-    insv video clip.insv out.mp4 --start 150 --count 1050 --view perspective --keys keys.json
+    instant track clip.insv --at 12.5 --yaw -58 --pitch -8 --from 5 --to 40 -o keys.json
+    instant video clip.insv out.mp4 --start 150 --count 1050 --view perspective --keys keys.json
 
 `--yaw` and `--pitch` may point at anything, also at what `find` has no name for. `--fill 40` adds a zoom that keeps the thing at 40 % of the
 picture's height. `--calm` and `--within` set how evenly the camera moves and how far off the middle that may leave the thing. `--track FILE`
@@ -73,7 +73,7 @@ need not spin when somebody walks through under it. Then as few keys as stay wit
 
 ## Objects: the data
 
-`src/insv/objects.py`. An object is a thing with its whole path, and plain JSON. It is kept in a file of its own beside the project,
+`src/instant/objects.py`. An object is a thing with its whole path, and plain JSON. It is kept in a file of its own beside the project,
 `NAME.objects.json`, not in the keyframes. **Version 1:**
 
 ```json
@@ -144,7 +144,7 @@ function boundary(o, t) {                                  // -> {middle, pieces
 ## Calling it (web page, project file)
 
 ```python
-from insv import finder, objects, render, sphere, track, view
+from instant import finder, objects, render, sphere, track, view
 
 why = finder.missing()                                   # "" or a sentence for people, with the command that helps
 nets = finder.Networks()                                 # once: loading takes some seconds. One call at a time: keep it in one thread, or behind a lock
@@ -174,10 +174,10 @@ moments that both have joins it. The name somebody gave stays, else the older on
 both given a name stay two. `ids` tells under which id each of the new ones is now.
 
 `progress(done, of)` is called in the calling thread; done never goes back. `stop()` is asked between two pictures, and ends the call with `track.Stopped`.
-What cannot be done is a `ValueError` with a sentence for people. `obj.keys` also takes `calm`, `within`, `fill` (0 to 1) and `aspect`, as `insv track` does.
+What cannot be done is a `ValueError` with a sentence for people. `obj.keys` also takes `calm`, `within`, `fill` (0 to 1) and `aspect`, as `instant track` does.
 `obj.told()` is the JSON of one object and `objects.Object.of(d)` reads it, so the page can send objects back as they are.
 `objects.save(path, objs, clip_name, looked)` and `objects.load(path)` keep them in `NAME.objects.json`.
-Or as a program of its own: `insv find ... --json` and `insv track ... --track FILE`.
+Or as a program of its own: `instant find ... --json` and `instant track ... --track FILE`.
 
 **What `find`, a network that finds, has to be.** `Networks.find(picture, floor)` takes a flat RGB picture of 640 x 640 and gives [(name, score, (x0, y0, x1, y1),
 outline as (n, 2) or None), ...]. Another detector only needs this one function; an object with it can be given to `track` in place of `Networks`.
@@ -258,6 +258,6 @@ so what is left is the work itself. To make it faster still, `find(fine=False)` 
 
 | | licence | |
 | --- | --- | --- |
-| YOLOE-26s-seg, Ultralytics | AGPL-3.0 | for one's own use no matter; it would bind whoever passes insv on together with it |
+| YOLOE-26s-seg, Ultralytics | AGPL-3.0 | for one's own use no matter; it would bind whoever passes instant on together with it |
 | SAM 2.1 Hiera tiny, Meta | Apache-2.0 | |
 | OpenVINO, Intel | Apache-2.0 | runs them, on the Iris Xe or the processor |

@@ -9,13 +9,13 @@ import synthetic as s
 SIZE, SEEN = (1920, 960), [0, 7, 19]            # frames that are looked at closely
 LEVEL = ["red", "green", "blue", "magenta", "orange", "white"]       # yellow and cyan are on the seam
 
-def insv(*a, **env):
-    r = subprocess.run([sys.executable, "-m", "insv", *map(str, a)], capture_output=True, text=True, env={**os.environ, **env})
+def instant(*a, **env):
+    r = subprocess.run([sys.executable, "-m", "instant", *map(str, a)], capture_output=True, text=True, env={**os.environ, **env})
     assert r.returncode == 0, r.stderr[-2000:]
     return r
 
 def frames(clip, out, *how, start=0, count=s.FRAMES, size=SIZE, **env):
-    insv("frames", clip, out, "--size", "%dx%d" % size, "--start", start, "--count", count, *how, **env)
+    instant("frames", clip, out, "--size", "%dx%d" % size, "--start", start, "--count", count, *how, **env)
     return {n: np.asarray(Image.open(out / f"{n}.png").convert("RGB")) for n in range(start, start + count)}
 
 @pytest.fixture(scope="module")
@@ -82,13 +82,13 @@ def test_flat_view_looks_where_it_is_told(made, tmp_path, yaw, pitch, name):
 
 def test_clip_that_lacks_something(made, tmp_path):
     """The still one has no notes about sensitivity: a default that needs them is left out, one that was asked for is refused"""
-    assert "no denoise" in insv("video", made["still"], tmp_path / "a.mp4", "--size", "1024x512", "--count", 2).stderr
-    with pytest.raises(AssertionError, match="sensitive"): insv("video", made["still"], tmp_path / "b.mp4", "--size", "1024x512", "--count", 2, "--denoise")
+    assert "no denoise" in instant("video", made["still"], tmp_path / "a.mp4", "--size", "1024x512", "--count", 2).stderr
+    with pytest.raises(AssertionError, match="sensitive"): instant("video", made["still"], tmp_path / "b.mp4", "--size", "1024x512", "--count", 2, "--denoise")
 
 @pytest.fixture(scope="module")
 def film(made, tmp_path_factory):
     out = tmp_path_factory.mktemp("film") / "a.mp4"
-    insv("video", made["shaking"], out, "--size", "1024x512")
+    instant("video", made["shaking"], out, "--size", "1024x512")
     return out
 
 def probe(path, *what):

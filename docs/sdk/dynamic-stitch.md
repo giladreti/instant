@@ -4,7 +4,7 @@ Part of [what the SDK does](README.md); step 12a of the overview. Read [optical 
 
 `-stitch_type dynamicstitch` runs the same per-frame function as the optical flow stitch, `SeamlessBlenderImpl::getOpFisheye2SphereMap`
 (0x5a2c6b0), with flow type 4 (field 1008). The flow comes from block matching (`ins::DynamicSticher`) in place of the inverse search.
-Ours: `src/insv/dynamic.py`; the shared steps are in `optflow.py`.
+Ours: `src/instant/dynamic.py`; the shared steps are in `optflow.py`.
 
 ## What differs from the optical flow stitch
 

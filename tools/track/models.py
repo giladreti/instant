@@ -12,10 +12,10 @@
 # torch = { index = "cpu" }
 # torchvision = { index = "cpu" }
 # ///
-"""Fetch the networks of insv find and insv track once and convert them for OpenVINO: uv run tools/track/models.py
+"""Fetch the networks of instant find and instant track once and convert them for OpenVINO: uv run tools/track/models.py
 
-Downloads 442 MB from the makers' own pages, checked by SHA-256, and keeps about 110 MB in ~/.cache/insv/models (or INSV_MODELS).
-uv makes a throwaway environment for this script; torch and the rest do not get into insv's own. Weights that are pickles are loaded with
+Downloads 442 MB from the makers' own pages, checked by SHA-256, and keeps about 110 MB in ~/.cache/instant/models (or INSTANT_MODELS).
+uv makes a throwaway environment for this script; torch and the rest do not get into instant's own. Weights that are pickles are loaded with
 weights_only=True, so that they can bring numbers and known layers but no program."""
 import hashlib
 import importlib
@@ -178,7 +178,7 @@ def follower(work, out):
                                   torch.arange(POINTERS).float(), torch.ones(POINTERS)))
 
 
-KEPT = Path(os.environ.get("INSV_MODELS") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "insv" / "models").absolute()
+KEPT = Path(os.environ.get("INSTANT_MODELS") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "instant" / "models").absolute()
 
 if __name__ == "__main__":
     KEPT.mkdir(parents=True, exist_ok=True)

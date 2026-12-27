@@ -6,7 +6,7 @@ import tempfile
 import time
 from pathlib import Path
 import numpy as np, pytest
-from insv import render
+from instant import render
 LIST = Path(__file__).resolve().parent.parent / ".oracle/clips.txt"
 CLIPS = dict(l.split("\t")[:2] for l in LIST.read_text().splitlines()) if LIST.exists() else {}
 FAIL = "import sys; w = sys.stdout.buffer; w.write(sys.stdin.buffer.read({n})); w.flush(); print('HW busy now', file=sys.stderr, flush=True); {rest}"
@@ -51,7 +51,7 @@ def test_goes_on_without_the_gpu(whole, ends, monkeypatch, capfd):
     assert said and int(said[1]) <= whole             # earlier when the real GPU gave up before the made-up one
 
 def test_one_at_a_time(monkeypatch, tmp_path):
-    """While another insv decodes on the GPU this one takes the CPU at once, and the GPU again after it"""
+    """While another instant decodes on the GPU this one takes the CPU at once, and the GPU again after it"""
     seen = []
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr(render, "_on_gpu", lambda clip: ["gpu"])
@@ -65,9 +65,9 @@ def test_one_at_a_time(monkeypatch, tmp_path):
     os.kill(pid, 9); os.waitpid(pid, 0)
 
 def test_can_be_turned_off(monkeypatch):
-    monkeypatch.setenv("INSV_DECODE", "cpu")
+    monkeypatch.setenv("INSTANT_DECODE", "cpu")
     assert render._on_gpu(None) == []
-    monkeypatch.setenv("INSV_DECODE", "gpu")
+    monkeypatch.setenv("INSTANT_DECODE", "gpu")
     with pytest.raises(ValueError): render._on_gpu(None)
 
 

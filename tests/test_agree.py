@@ -1,7 +1,7 @@
 """Runs that must give the same pictures: twice the same command, any number of workers, either decoder, a frame alone or among others."""
 import numpy as np, pytest
-from insv import render
-from test_known_answer import frames, insv, made           # noqa: F401, the fixture
+from instant import render
+from test_known_answer import frames, instant, made           # noqa: F401, the fixture
 
 HOW = ["--plain", "--stitch", "template"]
 
@@ -9,7 +9,7 @@ def same(a, b): return a.keys() == b.keys() and all((a[n] == b[n]).all() for n i
 
 @pytest.mark.parametrize("how", [HOW, []], ids=["template", "defaults"])
 def test_twice_and_on_the_cpu(made, tmp_path, how):
-    a, b, c = (frames(made["shaking"], tmp_path / k, *how, count=6, size=(1024, 512), INSV_DECODE=d) for k, d in (("a", "auto"), ("b", "auto"), ("c", "cpu")))
+    a, b, c = (frames(made["shaking"], tmp_path / k, *how, count=6, size=(1024, 512), INSTANT_DECODE=d) for k, d in (("a", "auto"), ("b", "auto"), ("c", "cpu")))
     assert same(a, b) and same(a, c)
 
 @pytest.mark.parametrize("stitch", ["template", "optflow"])

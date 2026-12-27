@@ -4,7 +4,7 @@ import functools
 import subprocess
 import numpy as np
 import gl, sdkview
-from insv import render, view
+from instant import render, view
 F = np.float32
 
 @functools.cache

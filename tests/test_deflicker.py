@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from insv import adjust, blockdenoise, deflicker, detour, render, sdkdeflicker, sdknet
+from instant import adjust, blockdenoise, deflicker, detour, render, sdkdeflicker, sdknet
 
 ROOT = Path(__file__).parent.parent
 O, SDK = ROOT / ".oracle", ROOT / ".sdk/sdk"
@@ -89,5 +89,5 @@ def test_still_pictures():
 
 @needs("denoise_fl_x6_ai", "x6")
 def test_with_the_ai_stitch(tmp_path, monkeypatch):
-    monkeypatch.setenv("INSV_SDK", str(SDK))
+    monkeypatch.setenv("INSTANT_SDK", str(SDK))
     _compare("denoise_fl_x6_ai", _ours("x6", 18, tmp_path / "o.yuv", stitch="sdk-ai"))

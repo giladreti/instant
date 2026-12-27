@@ -1,7 +1,7 @@
 """The mesh coordinates of every pixel against the GPU's own rasteriser, drawing the SDK's mesh."""
 import numpy as np, pyopencl as cl, pytest
 import clstep as c, gl
-from insv.render import kernels, params
+from instant.render import kernels, params
 VS = "#version 300 es\nprecision highp float; in vec2 p; out vec2 t; void main(){t=p; gl_Position=vec4(p*2.-1.,0.,1.);}"
 FS = "#version 300 es\nprecision highp float; in vec2 t; out vec4 c; void main(){c=vec4(t,0.,1.);}"
 KERNEL = "kernel void coords(write_only image2d_t o, read_only image2d_t params){int2 p=(int2)(get_global_id(0),get_global_id(1)); write_imagef(o,p,(float4)(mesh_uv(p,params),0.0f,1.0f));}"

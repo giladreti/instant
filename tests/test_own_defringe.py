@@ -2,7 +2,7 @@
 import cv2, pytest
 from types import SimpleNamespace
 from clstep import *
-from insv import defringe
+from instant import defringe
 W, H = 1920, 960
 RGBA = lambda t: cl.ImageFormat(cl.channel_order.RGBA, {np.dtype(np.uint8): cl.channel_type.UNORM_INT8, np.dtype(np.uint16): cl.channel_type.UNORM_INT16}[np.dtype(t)])
 

@@ -1,5 +1,5 @@
 """A made-up .insv with a known answer: a painted sphere filmed by two ideal fisheyes that shake, with rolling shutter, gyro data
-and a beep on a white frame. Written from the physics and the file format alone: it must not import insv, or both could share a mistake.
+and a beep on a white frame. Written from the physics and the file format alone: it must not import instant, or both could share a mistake.
 
 World and camera axes are x back, y right, z up. A direction is (longitude, latitude) in degrees, right and up positive,
 (0, 0) is the centre of the stitched picture. The front lens looks at the centre, the back lens the other way."""

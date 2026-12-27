@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 import synthetic
-from insv import cli, export, project, render, view
-from insv.project import Stretch
+from instant import cli, export, project, render, view
+from instant.project import Stretch
 
 F = Fraction
 
@@ -97,7 +97,7 @@ def clip(monkeypatch, tmp_path):
     return c
 
 
-def checked(clip, shot=None, /, **more): return project.check({"insv": 1, "clip": "a.insv", "shots": [{} if shot is None else shot], **more}, clip.path.parent)
+def checked(clip, shot=None, /, **more): return project.check({"instant": 1, "clip": "a.insv", "shots": [{} if shot is None else shot], **more}, clip.path.parent)
 
 
 def faults(clip, /, *a, **k):
@@ -155,15 +155,15 @@ def test_messages(clip, shot, said): assert faults(clip, shot) == [said]
 
 
 def test_says_early_that_the_sdk_is_missing(clip, monkeypatch):
-    monkeypatch.delenv("INSV_SDK", raising=False)
+    monkeypatch.delenv("INSTANT_SDK", raising=False)
     got = faults(clip, shots=[{"name": "a"}, {"name": "b"}], options={"stitch": "sdk-ai"})
     assert len(got) == 1 and got[0].startswith("options.stitch: this needs the MediaSDK")
     assert faults(clip, shots=[{"name": "a"}, {"name": "b", "options": {"sdk-defringe": True}}])[0].startswith("shots[1].options.sdk-defringe: this needs")
 
 
 def test_all_faults_at_once(clip):
-    got = faults(clip, {"start": -1, "view": "x"}, insv=2, size="10x10", options={"stitch": "glue"}, shoots=[])
-    assert [g.split(":")[0] for g in got] == ["project", "insv", "size", "options.stitch", "shots[0].view", "shots[0].start"] and "invalid choice" in got[3]
+    got = faults(clip, {"start": -1, "view": "x"}, instant=2, size="10x10", options={"stitch": "glue"}, shoots=[])
+    assert [g.split(":")[0] for g in got] == ["project", "instant", "size", "options.stitch", "shots[0].view", "shots[0].start"] and "invalid choice" in got[3]
     assert faults(clip, clip="b.insv")[0].startswith("clip: there is no file")
     assert "same" not in faults(clip, shots=[{"name": "a"}, {"name": "a"}])[0] and "shots[1].name: 'a' is the name of shots[0] too" in faults(clip, shots=[{"name": "a"}, {"name": "a"}])
     assert "twice as wide" in faults(clip, size="1920x1080")[0]
@@ -180,7 +180,7 @@ def test_file(clip, tmp_path):
 
 
 def test_selection_and_preview(clip):
-    data = {"insv": 1, "clip": "a.insv", "options": {"denoise": True, "crf": 10}, "shots": [{"name": "a"}, {"name": "b", "view": "perspective"}]}
+    data = {"instant": 1, "clip": "a.insv", "options": {"denoise": True, "crf": 10}, "shots": [{"name": "a"}, {"name": "b", "view": "perspective"}]}
     p = project.check(data, clip.path.parent, only=["b"], preview=True); assert [s.name for s in p.shots] == ["b"] and p.shots[0].size == (960, 540) and p.shots[0].options.stitch == "template"
     assert project.check(data, clip.path.parent, preview=True).shots[0].size == (960, 480)
     with pytest.raises(ValueError, match="no shot is called 'c'; there are a, b"): project.check(data, clip.path.parent, only=["c"])
@@ -206,7 +206,7 @@ def sound(path): return np.frombuffer(raw(path, "-map", "0:a", "-ac", "1", "-f",
 
 
 def film(made, folder, shots, join=None, **more):
-    data = {"insv": 1, "clip": str(made), "size": "512x256", "options": {"plain": True, "stitch": "template", "crf": 12}, "shots": shots, **more}
+    data = {"instant": 1, "clip": str(made), "size": "512x256", "options": {"plain": True, "stitch": "template", "crf": 12}, "shots": shots, **more}
     return project.render(project.check(data), folder, join)
 
 
@@ -222,7 +222,7 @@ at = lambda n: round(n / 30, 4)
 FLASH = synthetic.FLASH
 
 
-def test_same_as_insv_video(made, tmp_path):
+def test_same_as_instant_video(made, tmp_path):
     """Pictures and sound, to the end of the clip and only a part, on a moving view and with the settings that come by default"""
     keys = [{"time": 0, "yaw": 10, "fov": 80}, {"time": .5, "yaw": 60}]
     for name, shot, more in (("end", {"start": at(8)}, ["--start", 8]), ("part", {"start": at(3), "end": at(9)}, ["--start", 3, "--count", 6])):

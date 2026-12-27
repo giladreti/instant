@@ -9,7 +9,7 @@ A narrow view enlarges a small part of the sphere, and with it the camera's comp
 ## What was tried
 
 `look360`'s clean-up: every pixel becomes the mean of similar patches near it and in the frames before and after, moved along with the picture. It was run after the denoise that
-`insv` has on by default. To know what is true, sharp camera photos were moved like a camera would, encoded with x265 at several bitrates, denoised, cleaned and compared with the photo.
+`instant` has on by default. To know what is true, sharp camera photos were moved like a camera would, encoded with x265 at several bitrates, denoised, cleaned and compared with the photo.
 The clean-up was told the exact motion, which it would have to guess in a real clip.
 
 ## What was measured

@@ -5,7 +5,7 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from insv import cli, render, sdknet
+from instant import cli, render, sdknet
 
 
 class Clip(render.Clip):

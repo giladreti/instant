@@ -1,7 +1,7 @@
 """The passes of a video export against captures of the SDK's (.oracle/*_video/gl)"""
 import pytest
 from clstep import *
-from insv.render import export_kernels
+from instant.render import export_kernels
 CASES = [k for k in ("x4", "x6") if (ROOT / f".oracle/{k}_video/gl/draws.jsonl").exists()]
 TYPE = {"rgba8": (cl.channel_order.RGBA, cl.channel_type.UNORM_INT8, np.uint8, 4), "rgba16": (cl.channel_order.RGBA, cl.channel_type.UNORM_INT16, np.uint16, 4),
         "gray8": (cl.channel_order.R, cl.channel_type.UNORM_INT8, np.uint8, 1), "gray16": (cl.channel_order.R, cl.channel_type.UNORM_INT16, np.uint16, 1)}
@@ -69,7 +69,7 @@ ENCODER = sorted(d.name for d in (ROOT / ".oracle/gdb/encof").glob("*") if (d / 
 def test_encoder_input(k, tmp_path):
     """The whole export, with optical flow, against the pictures the SDK handed to its encoder"""
     import re
-    from insv import render
+    from instant import render
     d = ROOT / ".oracle/gdb/encof" / k
     clip = Path(re.search(r"file: (.*?\.insv) video stream", (d / "gdb.log").read_text(errors="replace"))[1])
     if not clip.exists(): pytest.skip("clip not on this machine")
@@ -83,9 +83,9 @@ OTHER = sorted(d.name for d in (ROOT / ".oracle").glob("stitches_enc_*") if (d /
 
 @pytest.mark.parametrize("k", OTHER)
 def test_other_stitch(k, tmp_path, monkeypatch):
-    monkeypatch.setenv("INSV_SDK", str(ROOT / ".sdk/sdk"))
+    monkeypatch.setenv("INSTANT_SDK", str(ROOT / ".sdk/sdk"))
     import re
-    from insv import render
+    from instant import render
     d = ROOT / ".oracle" / k
     clip = Path(re.search(r"file: (.*?\.insv) video stream", (d / "log").read_text(errors="replace"))[1])
     if not clip.exists(): pytest.skip("clip not on this machine")
@@ -100,7 +100,7 @@ SLIDERS = dict(exposure=20, contrast=30, saturation=25, definition=40)
 @pytest.mark.parametrize("name,sliders", (("x6_10b", {}), ("x6_10b_sliders", SLIDERS)))
 def test_ten_bit_input(name, sliders, tmp_path):
     """The same for a 10 bit export, without and with the colour sliders"""
-    from insv import adjust, render
+    from instant import adjust, render
     sdk = ROOT / f".oracle/encode_{name}/video.yuv"; n = 10
     if not sdk.exists(): pytest.skip("no capture")
     clip = Path(dict(l.split("\t") for l in (ROOT / ".oracle/clips.txt").read_text().splitlines())["x6"])

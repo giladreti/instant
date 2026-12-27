@@ -15,18 +15,18 @@ The third network, `deflicker_86ccba0d.ins`, is run the same way; see [deflicker
 Both run in MNN 2.8.1 inside the SDK. Their results repeat on this computer without a differing number. The SDK declares the memory of the
 two defringe arrays as interleaved, but it is one plane after the other.
 
-## Running the networks: `insv/sdknet.py`
+## Running the networks: `instant/sdknet.py`
 
-`--sdk FOLDER` or `INSV_SDK` names the SDK's folder, the one with `lib` and `bin/models` (the .deb installs it as `/opt/MediaSDK-3.2.0-linux`).
-A process of its own (`python -m insv.sdknet`) loads `libMediaSDK.so` and calls the two functions the SDK's filters call,
+`--sdk FOLDER` or `INSTANT_SDK` names the SDK's folder, the one with `lib` and `bin/models` (the .deb installs it as `/opt/MediaSDK-3.2.0-linux`).
+A process of its own (`python -m instant.sdknet`) loads `libMediaSDK.so` and calls the two functions the SDK's filters call,
 `bva::ColorplusContext::RunAutoLut` and `bva::DefringeInferContext::RunDefringeInfer`, arrays going in and out through pipes. The library
-opens its models itself. Except for [photos](photos.md) of ISO 400 and more with `--denoise`, for which `sdknet.Photo` runs a third network in the same way, nothing else in insv needs the SDK, and nothing of it is in this repository.
+opens its models itself. Except for [photos](photos.md) of ISO 400 and more with `--denoise`, for which `sdknet.Photo` runs a third network in the same way, nothing else in instant needs the SDK, and nothing of it is in this repository.
 
 - **Speed** of a 5760x2880 export of the second X5 clip, template stitch, on an i7-1165G7 with its own GPU: 240 ms a frame without the filters, 255 with colour plus,
   305 with defringe (two networks there), 340 with both. Before the first frame defringe takes about 10 s more, in every run, while its networks are opened
   for that size; at 1024x512 half a second.
 - **How robust it is**: the functions are exported by name but are not in the SDK's headers. This works with MediaSDK 3.2.0 for linux64; with
-  another version it can stop with an error, which insv reports. The library cannot take insv down with it.
+  another version it can stop with an error, which instant reports. The library cannot take instant down with it.
 - **A network of your own** can take the place: `colorplus.passes` and `sdkdefringe.passes` take any function with the same arrays;
   `sdknet.Colorplus` and `sdknet.Defringe` describe them.
 
@@ -45,7 +45,7 @@ turns the video export itself into a 10 bit H.265 one, and then colour plus and 
 
 ## Defringe
 
-`insv/sdkdefringe.py`, `kernels/sdkdefringe.cl`. For pictures it works on the CPU, on the drawn picture, whose first row is the bottom one:
+`instant/sdkdefringe.py`, `kernels/sdkdefringe.cl`. For pictures it works on the CPU, on the drawn picture, whose first row is the bottom one:
 
 1. **To YUV**, whatever colour space the settings name: OpenCV's 14 bit numbers, `y = (4899 r + 9617 g + 1868 b + 8192) >> 14`,
    `u = ((b - y) 9246 + 8192) >> 14, + 128`, `v = ((r - y) 11686 + 8192) >> 14, + 128`, with u and v from the first pixel of each two by two.
@@ -60,7 +60,7 @@ turns the video export itself into a 10 bit H.265 one, and then colour plus and 
    Because of this way there and back about 90 % of the pixels change a little, not only the fringes.
 
 The resizing of float numbers is Intel's IPP inside the SDK's OpenCV: `a + (b - a) w`, fused, with weights worked out in double precision,
-but not fused in the columns left over after groups of four, except in the first and last rows (`kernels/resize.cl`, `insv/resize.py`).
+but not fused in the columns left over after groups of four, except in the first and last rows (`kernels/resize.cl`, `instant/resize.py`).
 
 | Clip | `fringe_ratio` at frames 0, 20, 60, 1024x512 | 3840x1920 | Changed |
 |---|---|---|---|
@@ -97,7 +97,7 @@ So an 8 bit export of an X5 clip looks for fringes twice, the second time in the
 4. local contrast on the CPU (`LocalContrastProHandle` 0x5493ce0), no network;
 5. draw it back without the margin.
 
-`insv/colorplus.py`, `kernels/colorplus.cl`:
+`instant/colorplus.py`, `kernels/colorplus.cl`:
 
 - the network's picture is one bilinear sample for each of its pixels; the network runs at frames 0, 5, 10 ...; a new table is `rint((new + old) / 2)`
   (weight 5 x 0.1), the first is taken as it is;
