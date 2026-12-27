@@ -164,7 +164,10 @@ class Lock:
 
     def __init__(self, lens, track, times):
         """times: gyro time in seconds of the clip's frames, left lens"""
+        times = times[(times >= track.times[0]) & (times <= track.times[-1])]      # frames without gyro data do not count
         self.times, self.axes = times, axes(lens)
+        if not len(times):
+            return
         step = (times[-1] - times[0]) / (len(times) - 1) if len(times) > 1 else .033
         window = max(35, int(3. / (step if step >= 0 else .033)))
         q = mul(track.at(times) * [-1, -1, -1, 1], self.axes)
@@ -174,6 +177,8 @@ class Lock:
 
     def at(self, t):
         """`GyroFilter::GetOrient`"""
+        if not len(self.times):
+            return np.array([0., 0., 1., 0.])                        # the SDK's error leaves the identity, turned as below
         i = int(np.searchsorted(self.times, t, "right")) - 1
         if t <= self.times[0]:
             q = self.quats[0]

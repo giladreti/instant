@@ -27,6 +27,14 @@ def samples(path):
     return out
 
 
+def usable(path):
+    """Whether there is anything to stabilise with: at least three samples, and time passing between them"""
+    if meta.GYRO not in meta.records(path):
+        return False
+    s = samples(path)
+    return len(s) > 2 and s[-1, 6] > s[0, 6]
+
+
 def cycling(path):
     """`CalcBikeFrequency`: the SDK takes it for a bicycle ride when the acceleration along any axis is strongest between 10 and 250 Hz"""
     a = samples(path)[:, :3]
@@ -177,6 +185,8 @@ def _filter(b, a, x, z0, z1):
 def _filtfilt(b, a, x):
     """`iirf::filtFilt`: forwards and backwards over one channel, the ends mirrored through their points by 6 samples"""
     n = 6
+    if len(x) <= n:
+        return x
     x = [-(v - (x[0] + x[0])) for v in x[n:0:-1]] + x + [-(v - (x[-1] + x[-1])) for v in x[-2:-n - 2:-1]]
     # the state of a constant input: [[1 + a1, -1], [a2, 1]] inverted by LU with the larger pivot first, the diagonal applied as reciprocals
     p, q = 1. + a[1], a[2]
@@ -199,6 +209,91 @@ def _filtfilt(b, a, x):
     return x[n:-n]
 
 
+def _times(a, b):
+    """The product of two quaternions"""
+    (ax, ay, az, aw), (bx, by, bz, bw) = a, b
+    return ((az * by + ax * bw) - (ay * bz - aw * bx), (aw * by + ay * bw) + (ax * bz - az * bx),
+            (az * bw - ax * by) + (ay * bx + aw * bz), (aw * bw - ay * by) - (ax * bx + az * bz))
+
+
+def _reflect(x, y, z=None):
+    """Eigen's Householder vector for a column: (1, y, z), tau. A single number is multiplied by the reciprocal instead of divided"""
+    t = y * y if z is None else y * y + z * z
+    if t <= 2.2250738585072014e-308:
+        return 0., 0., 0.
+    b = sqrt(x * x + t)
+    b = -b if x >= 0 else b
+    return (y * (1. / (x - b)), 0., (b - x) / b) if z is None else (y / (x - b), z / (x - b), (b - x) / b)
+
+
+def _aside(x, y, z):
+    """A direction at right angles to both -z and (x, y, z), which is as good as +z: the last column of V in Eigen's SVD of the two"""
+    a, b = (0., 0., -1.), (x, y, z)
+    if sqrt((x * x + y * y) + z * z) > 1.:
+        a, b = b, a
+    u, v, t = _reflect(*a)
+    k = t * ((u * b[1] + v * b[2]) + b[0])
+    p, _, q = _reflect(b[1] - u * k, b[2] - v * k)
+    y, z = -(q * p), 1. - q * p * p
+    k = t * (u * y + v * z)
+    return -k, y - u * k, z - v * k
+
+
+def _from_down(x, y, z):
+    """`Quaterniond::FromTwoVectors`: the smallest turn from -z to a direction"""
+    d = 0. * x + 0. * y + z * -1.
+    if d < -.999999999999:
+        w = (max(d, -1.) + 1.) * .5
+        s = sqrt(1. - w)
+        ax, ay, az = _aside(x, y, z)
+        return ax * s, ay * s, az * s, sqrt(w)
+    s = sqrt(d + 1. + (d + 1.))
+    i = 1. / s
+    return i * (0. * z - y * -1.), i * (-1. * x - z * 0.), i * (0. * y - 0. * x), s * .5
+
+
+def _one_turn(gravity):
+    """Where the summed acceleration has been next to nothing, one turn for the whole clip: its mean gravity goes to -z,
+    and what lies ahead comes from the gravity at the start"""
+    g = gravity.astype(np.float64)
+    x, y, z = g[0].tolist()
+    k = (z * z + y * y) + x * x
+    if k > 0:
+        k = sqrt(k)
+        x, y, z = x / k, y / k, z / k
+    qx, qy, qz, w = _from_down(x, y, z)
+    tx, ty, tz = 0. * qy - 0. * qz, qz - 0. * qx, 0. * qx - qy
+    tx, ty, tz = tx + tx, ty + ty, tz + tz
+    fx, fy, fz = (qy * tz - ty * qz) + (w * tx + 1.), (qz * tx - qx * tz) + (w * ty + 0.), (qx * ty - qy * tx) + (tz * w + 0.)
+    x, y, z = (-(float(v) / float(len(g))) for v in np.add.accumulate(g)[-1])
+    k = z * z + (x * x + y * y)
+    if k > 0:
+        k = sqrt(k)
+        x, y, z = x / k, y / k, z / k
+    cross = lambda a, b: (a[1] * b[2] - b[1] * a[2], b[0] * a[2] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    s = cross((x, y, z), (fx, fy, fz))
+    if sqrt((s[0] * s[0] + s[1] * s[1]) + s[2] * s[2]) < 1e-8:
+        s = cross((x, y, z), (fx + 0., fy + 0., fz + 1e-5))
+    k = s[2] * s[2] + (s[0] * s[0] + s[1] * s[1])
+    if k > 0:
+        k = sqrt(k)
+        s = s[0] / k, s[1] / k, s[2] / k
+    t = s[1] * z - s[2] * y, s[2] * x - s[0] * z, y * s[0] - x * s[1]
+    m = [[t[i], s[i], (x, y, z)[i]] for i in range(3)]
+    k = s[1] + z + t[0]
+    if k > 0:
+        k = sqrt(k + 1.)
+        h = .5 / k
+        return (m[2][1] - m[1][2]) * h, (m[0][2] - m[2][0]) * h, (m[1][0] - m[0][1]) * h, k * .5
+    i = 1 if m[1][1] > m[0][0] else 0
+    i = 2 if m[2][2] > m[i][i] else i
+    j, l = (i + 1) % 3, (i + 2) % 3
+    k = sqrt(m[i][i] - m[j][j] - m[l][l] + 1.)
+    h, q = .5 / k, [0.] * 4
+    q[i], q[j], q[l], q[3] = k * .5, (m[j][i] + m[i][j]) * h, (m[l][i] + m[i][l]) * h, (m[l][j] - m[j][l]) * h
+    return tuple(q)
+
+
 def _gravity(acc, dt):
     """Direction of gravity for every sample, float32: the mean over the window, then the low pass"""
     n, h = len(acc), floor(WINDOW * .5 / dt)
@@ -209,8 +304,6 @@ def _gravity(acc, dt):
     out = np.empty((n, 3), F)
     out[h:n - h] = v
     out[:h], out[n - h:] = v[0], v[-1]
-    if (np.sqrt(c[:, 0] ** 2 + c[:, 1] ** 2 + c[:, 2] ** 2) < .01).any():
-        raise NotImplementedError("the summed acceleration passes through zero")
     b, a = _butter((CUTOFF + CUTOFF) / (1. / dt))
     return np.stack([_filtfilt(b, a, u) for u in out.astype(np.float64).T.tolist()], 1).astype(F)
 
@@ -226,20 +319,19 @@ def orientation(raw):
         if k > 0:
             k = sqrt(k)
             x, y, z = x / k, y / k, z / k
-        d = 0. * x + 0. * y + z * -1.
-        if d < -.999999999999:
-            raise NotImplementedError("the camera's first frame is exactly upside down")
-        s = sqrt(d + 1. + (d + 1.))
-        i = 1. / s
-        rx, ry, rz, rw = i * (0. * z - y * -1.), i * (-1. * x - z * 0.), i * (0. * y - 0. * x), s * .5
+        rx, ry, rz, rw = _from_down(x, y, z)
         out = []
         for qx, qy, qz, qw in qs:
             out.append(unit(((rz * qy + qw * rx) - (qz * ry - rw * qx), (rw * qy + qw * ry) + (qz * rx - rz * qx),
                              (qw * rz - qy * rx) + (qx * ry + qz * rw), (qw * rw - qy * ry) - (qx * rx + qz * rz))))
         return np.array(ts), np.array(out)
+    gravity = _gravity(acc, dt)
+    if any(sqrt((x * x + y * y) + z * z) < .01 for x, y, z in acc):
+        turn = _one_turn(gravity)
+        return np.array(ts), np.array([unit(_times(turn, q)) for q in qs])
     rx, ry, rz, rw = 0., 0., 0., 1.
     out = []
-    for (qx, qy, qz, qw), (gx, gy, gz) in zip(qs, _gravity(acc, dt).astype(np.float64).tolist()):
+    for (qx, qy, qz, qw), (gx, gy, gz) in zip(qs, gravity.astype(np.float64).tolist()):
         # turn gravity by the correction so far, and add the smallest turn that brings it back to -z
         tx, ty, tz = -gz * ry - -gy * rz, -gx * rz - -gz * rx, -gy * rx - -gx * ry
         tx, ty, tz = tx + tx, ty + ty, tz + tz
@@ -280,9 +372,10 @@ class Track:
         self.times, self.quats = times, quats
 
     def at(self, times):
-        n, out = len(self.times), []
+        n, out, before = len(self.times), [], None
         for t, i in zip(times, (np.searchsorted(self.times, times, "right") - 1).tolist()):
-            if i >= n - 1 or out and out[-1] is self.quats[-1]:
+            before = i if before is None else before
+            if i >= n - 1 or before >= n - 2:       # nothing is interpolated any more once a time lay in the last interval
                 out.append(self.quats[-1])
             elif i < 0:
                 out.append(unit(self.quats[0].tolist()))
@@ -291,6 +384,7 @@ class Track:
                 k = b - a
                 k = min(1., max(0., (float(t) - a) / (k if k > 0 else k + 2.2250738585072014e-308)))
                 out.append(unit(_slerp(self.quats[i].tolist(), k, self.quats[i + 1].tolist())))
+            before = max(before, i)
         return np.array(out)
 
 

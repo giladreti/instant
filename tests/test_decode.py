@@ -69,3 +69,10 @@ def test_can_be_turned_off(monkeypatch):
     assert render._on_gpu(None) == []
     monkeypatch.setenv("INSV_DECODE", "gpu")
     with pytest.raises(ValueError): render._on_gpu(None)
+
+
+def test_an_empty_recording_is_named_so(monkeypatch, tmp_path):
+    monkeypatch.setattr(render.meta, "read", lambda p: {})
+    monkeypatch.setattr(render.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": '{"streams": []}'})())
+    with pytest.raises(ValueError, match="no pictures"):
+        render.Clip.open(tmp_path / "a.insv")

@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 import numpy as np, pytest
 from PIL import Image
-from insv import lens, lock, meta, render
+from insv import gyro, lens, lock, meta, render
 O = Path(__file__).resolve().parent.parent / ".oracle/geometry_lock"
 V = O.with_name("lock_vertical")
 clip = lambda d: Path(re.search(r"file: (.*?\.insv) video stream", next(p for n in ("gdb.log", "log") if (p := O / d / n).exists()).read_text(errors="replace"))[1])
@@ -69,3 +69,11 @@ def test_look(v, sdk): assert [*map(str, sum(lock.look(*v), ()))] == [str(float.
 def test_lens_straight_up():
     """A middle ray that is exactly vertical has axes as well: a proper turn, no error"""
     for z in 1., -1.: m = np.array(lock.look(0., 0., z)); assert np.array_equal(m @ m.T, np.eye(3)) and np.linalg.det(m) == 1 and m[0, 2] == -z
+
+def test_frames_without_gyro_data():
+    """Only frames inside the gyro data count, as in the SDK; none inside must not stop an export"""
+    f, l = np.arange(60) / 30., lens.Lens(2., (4000, 4000), (2655, 2656), (0, 0, 90), (0, 0, 0), (0,) * 13, (5312, 5312), 0)
+    a = np.linspace(0, 1.5, 200); q = np.stack([0 * a, 0 * a, np.sin(a), np.cos(a)], 1); track = lambda t0, t1: gyro.Track(np.linspace(t0, t1, 200), q)
+    assert np.array_equal(lock.Lock(l, track(.5, 1.01), f).times, f[15:31])
+    for t in ((-3, -2), (5, 6), (.01, .02)): h = lock.Lock(l, track(*t), f); assert np.isfinite([h.at(t) for t in f]).all()
+

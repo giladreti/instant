@@ -90,6 +90,8 @@ class Clip:
         streams = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
                                             capture_output=True, text=True, check=True).stdout)["streams"]
         s, a = ([x for x in streams if x["codec_type"] == t] for t in ("video", "audio"))
+        if not s:
+            raise ValueError("there are no pictures in this clip: the recording is empty or was cut off")
         if len(s) < 2:
             raise NotImplementedError("both lenses in one video track")
         v = s[0]
@@ -114,6 +116,9 @@ class Template:
         self.bottom = BOTTOM.get(clip.camera, 0.)
         self.uv = [lens.lens_map(l, i == 0, MAP, clip.size) for i, l in enumerate(L)]
         self.masks = mask.masks(L, clip.camera, self.uv, shell=shell)          # made once, from the unstabilised maps
+        if (stabilise or lock) and not gyro.usable(clip.path):                 # so does the SDK without gyro data
+            print("insv: the clip has no usable gyro data, so it is not stabilised", file=sys.stderr, flush=True)
+            stabilise = lock = False
         self.stabiliser = flowstate.Stabiliser(clip.path, clip.meta, L, clip.size, MAP, clip.frames if lock else None, clip.photo) if stabilise or lock else None
 
     def geometry(self, n):

@@ -14,7 +14,9 @@ Only the view matrix of the draw call changes. Lens maps, weights and masks are 
 
 All in double precision until step 8.
 
-1. For every frame the conjugate of the orientation at the left lens's gyro time (step 11b).
+1. For every frame the conjugate of the orientation at the left lens's gyro time (step 11b). Only frames inside the gyro data count, if it starts late or ends
+   early; the others get the heading of the nearest one that does. If there is none ("timelist is empty, feed filter fail" in the log), every heading
+   is (0, 0, 1, 0), which step 7 makes of the identity: FlowState's picture turned by half a circle.
 2. Window: `max(35, int(3 / dt))` frames, dt the mean frame time; 89 or 90 at 30 fps.
 3. A constant turn R from the camera's front to the IMU (`getQuaternionToRenderCenter`, 0x6337a30): the ray of the left lens's middle
    pixel, 0.5 * size - 0.5, taken back through the lens model (`BackProject`, 0x62ba410; the distortion is undone with at most 20
@@ -60,5 +62,8 @@ were written into the running SDK's memory: either axis leading, starting usable
 Whole pictures, template, 1024x512, 0 differing pixels: the two X4 copies, four frames each, and an X4 clip whose gyro data was turned by another 180 degrees while it
 runs, so that the camera passes within 1.5 degrees of the vertical at frame 30: 18 frames, 24 to 36 among them. The X5 copy's pictures differ in 31 % of the pixels, with the lock and
 without it alike: its lenses are 90 degrees apart, and there our blend across the seam is not the SDK's. No camera is built like that.
+
+**Changed gyro data** on copies of the X4 clip, five frames each, template, 1024x512, 0 differing pixels: ending after 47, 5, 3 and 2 frames and before the first,
+starting after 47 and 85, with a gap of 0.8 s, weightless throughout, and no data (rendered unstabilised).
 
 With the [AI stitch](ai-stitch.md): what the encoder gets for the X4 clip, five frames, 0 differing values.

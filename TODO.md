@@ -20,6 +20,7 @@ Rules that hold for every item:
 - [x] **AI stitch for photos**: exact. See [AI stitch](docs/sdk/ai-stitch.md).
 - [x] **Compared at full size, 5760x2880** (`tests/test_full_size.py`, 6 frames each): dynamic stitch, image fusion, AI stitch without and with lens guard A, defringe, colour plus and denoise are exact on the cameras listed in their pages. It found and fixed a mistake in the denoiser: wrong vectors in the last rows of large pictures.
 - [x] **Direction lock pointing exactly up or down.** The error could only come from a lens calibrated to look straight up or down, never from holding the camera that way. Both cases now follow the SDK exactly ([direction lock](docs/sdk/direction-lock.md)).
+- [x] **Gyro data that stopped an export**: a camera exactly upside down in a short clip, a clip thrown or falling, and missing or almost no gyro data. All as in the SDK now, also where the data starts late, ends early or has a gap; where the SDK writes nothing, the clip is rendered unstabilised with a note ([FlowState](docs/sdk/flowstate.md)).
 
 ## 2. Connect our own replacements
 
