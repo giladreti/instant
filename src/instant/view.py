@@ -7,9 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
+from .names import FARTHEST, TURNS
+
 F = np.float32
 KERNEL = Path(__file__).parent / "kernels" / "view.cl"
-FARTHEST = 1.8                                  # the viewer's largest distance
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,6 @@ def ease(t):
 
 
 MOVES = "ease", "linear", "smooth", "hold"      # from a key to the next: ease is the SDK's; smooth does not stop at the keys between; hold stays until the next
-TURNS = "yaw", "pitch", "roll", "fov", "distance"
 
 
 def _slopes(keys, name):
@@ -187,18 +187,6 @@ def path(keys, start=View()):
 
 def still(view):
     return Move(((0., check(view)),))
-
-
-def options(q):
-    """The command line's options for a flat view"""
-    g = q.add_argument_group("flat view", "an ordinary picture out of the sphere, by default 1920x1080; angles in degrees")
-    g.add_argument("--view", choices=MODES, help="projection, with its own fov, distance and pitch to start from; the others choose perspective")
-    g.add_argument("--yaw", type=float, metavar="N", help="to the right")
-    g.add_argument("--pitch", type=float, metavar="N", help="up")
-    g.add_argument("--roll", type=float, metavar="N", help="the camera turned to the left")
-    g.add_argument("--fov", type=float, metavar="N", help="from top to bottom, 1 to 179")
-    g.add_argument("--distance", type=float, metavar="N", help=f"of the camera behind the sphere's centre, 0 to {FARTHEST}: more squeezes more in")
-    g.add_argument("--keys", metavar="FILE", help='keyframes, JSON such as [{"time": 0, "yaw": 0}, {"time": 4, "yaw": 90, "fov": 60}]; seconds of the clip')
 
 
 def chosen(a):

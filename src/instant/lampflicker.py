@@ -10,8 +10,8 @@ import cv2
 import numpy as np
 
 from . import accessory, flowstate, gyro, lens, meta, programs, render
+from .names import FLICKER as CHOICES
 
-CHOICES = "auto", "50", "60"       # auto: only what is recognised; else the mains, removed without a test
 GRID = 64, 32                   # directions of the world, equirectangular
 SMALL = 96, 192                 # one lens's picture for the fit: columns, rows
 TABLE = 48, 192                 # one lens's gains: columns, rows

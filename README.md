@@ -49,6 +49,17 @@ uv run instant photo picture.insp world.jpg --view small-world --size 2160x2160 
 uv run instant web ~/Videos --out ~/Videos/exports               # http://127.0.0.1:8360/
 ```
 
+`instant --help` lists the commands and `instant video --help` the options of one, in groups; `instant help video stitch` says all about one of them. In a terminal they are in colour, unless `NO_COLOR` is set.
+
+**Tab** completes commands, options, their values, and the files that fit (`.insv`, `.insp`, project files, folders). For fish, once, then open a new shell:
+
+```bash
+uv run instant completion fish > ~/.config/fish/conf.d/instant.fish
+```
+
+That works for `uv run instant ...` and for `instant` alone. To have the latter everywhere: `ln -s "$PWD/.venv/bin/instant" ~/.local/bin/instant`. bash and zsh need it, and then a line in
+`~/.bashrc` or, below `compinit`, in `~/.zshrc`: `source <(instant completion bash)`, or `zsh`.
+
 ### Several shots, cuts and speed
 
 A project file describes shots of a clip: where the camera looks, what is cut out, what plays faster, fades. `render` makes a video of each, or one film:

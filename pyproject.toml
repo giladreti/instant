@@ -4,15 +4,18 @@ version = "0.1.0"
 description = "Insta360 stitcher (CLI and web UI) that reproduces the MediaSDK pipeline step by step with ffmpeg and OpenCL"
 requires-python = ">=3.12"
 dependencies = [
+    "argcomplete>=3.9.3",
     "av==13.1.0",
     "numba>=0.68.1",
     "numpy>=2",
     "opencv-python-headless==4.11.0.86",
+    "rich>=15",
+    "rich-argparse>=1.8",
 ]
 
 [project.scripts]
-instant = "instant.cli:main"
-insv = "instant.cli:main"                 # the name until December 2026
+instant = "instant.start:run"
+insv = "instant.start:run"                 # the name until December 2026
 
 [project.optional-dependencies]
 parallax = [

@@ -7,8 +7,9 @@ from pathlib import Path
 
 import numpy as np
 
-SOUND = "sdk", "copy", "none"
-GPU, DEVICE = "hevc_vaapi", Path("/dev/dri/renderD128")     # an encoder in the graphics chip; its H.264 stops at 4096 pixels
+from .names import GPU, SOUND
+
+DEVICE = Path("/dev/dri/renderD128")
 RATE, FRAME = 48000, 1024                                 # of the sound
 
 

@@ -1,3 +1,3 @@
-from instant.cli import main
+from instant.start import run
 
-main()
+run()

@@ -9,8 +9,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .names import SLIDERS
+
 F = np.float32
-SLIDERS = "exposure", "highlights", "shadows", "contrast", "brightness", "blackpoint", "saturation", "vibrance", "warmth", "tint", "definition"
 KERNEL = Path(__file__).parent / "kernels" / "adjust.cl"
 _m = ctypes.CDLL(ctypes.util.find_library("m"))
 
