@@ -81,7 +81,7 @@ $("undo").onclick=doUndo;$("redo").onclick=doRedo;
 let geometry="",haveSmall=false,seen=-1,opening=0;
 async function openClip(id){
  const me=++opening,mine=()=>me===opening&&location.hash==="#"+id;
- shots=[];haveSmall=tableReady=false;turns=null;seen=-1;real={sig:""};geometry="";selK=selT=-1;mark=[null,null];rec=null;undoStack=[];redoStack=[];setFree(false);
+ shots=[];haveSmall=tableReady=false;turns=null;seen=-1;clean=more=exact=NONE;geometry="";selK=selT=-1;mark=[null,null];rec=null;undoStack=[];redoStack=[];setFree(false);
  if(gl)blank();$("hud").textContent="";note("Reading the clip …");say("");document.body.classList.toggle("is-photo",!!(L.clips[id]||{}).photo);$("right").style.visibility=$("bar").style.visibility="hidden";
  let i;try{i=await api("/api/clip/"+id)}catch(e){if(mine()){note("");say(e.message,1e8)}return}
  if(!mine())return;
@@ -167,38 +167,64 @@ function fitCanvas(){
 new ResizeObserver(()=>{if(C)fitCanvas()}).observe($("stage"));
 function note(text,kind=""){const w=$("which");if(w.textContent!==text)w.textContent=text;w.className=kind}
 
-// ---- the real stitch of the paused frame: asked for once the picture has stood still a moment
-let real={sig:""},wanted=null,stillTimer=null,failed={sig:"",text:""},stoodAt=0,lastSig="";
-const stillOptions=()=>Object.fromEntries(Object.entries(shot().options).filter(([k])=>!UNSEEN.includes(k)).sort());
-function stillSig(){return JSON.stringify([C.id,frameOf(T),+$("pq").value,stillOptions()])}
+// ---- the real stitch of the paused frame, asked for once the picture has stood still a moment. Up to three pictures of it: clean, without look and
+// colour sliders; more, with natural or vivid at full strength; exact, with everything. Until the exact one is there the shader mixes and colours the others
+const NONE={sig:""},COLOURS=()=>[...L.sliders,"enhance","enhance-strength"];
+let clean=NONE,more=NONE,exact=NONE,wanted=null,stillTimer=null,failed={sig:"",text:""},stoodAt=0,lastSig="",sliding=false;
+function wants(){                                        // which pictures these settings need
+ const o=Object.fromEntries(Object.entries(shot().options).filter(([k])=>!UNSEEN.includes(k)).sort()),out=(o,flat=null)=>({options:o,flat,sig:JSON.stringify([C.id,frameOf(T),+$("pq").value,o,flat])});
+ const base=Object.fromEntries(Object.entries(o).filter(([k])=>!COLOURS().includes(k))),strength=o["enhance-strength"]??100,style=strength?o.enhance:"";
+ const all={...base,...Object.fromEntries(Object.entries(o).filter(([k,v])=>L.sliders.includes(k)&&v)),...(style?{enhance:style,...(strength<100?{"enhance-strength":strength}:{})}:{})};
+ // natural, vivid and definition go by what is in the picture that is rendered: a flat shot needs them made for its own view
+ const v=viewAt(T),flat=!v.whole&&(style||o.definition)?{size:P.size,view:v.panini?"panini":"perspective",key:Object.fromEntries(TURNS.map(n=>[n,round3(v[n])]))}:null;
+ return{clean:out(base),more:style?out({...base,enhance:style},flat):null,exact:out(all,flat),flat,style,strength}}
+function loaded(k,sig){return k==="clean"?clean.sig===sig:k==="more"?more.sig===sig||clean.sig===sig:[exact,more,clean].some(p=>p.sig===sig)}
 function wantStill(){
- const width=+$("pq").value,sig=stillSig();
+ const width=+$("pq").value,w=wants();
  if(!width||playing()||video.seeking||tlDrag){if(wanted){wanted.stop.abort();wanted=null}return}
- if(sig!==lastSig){lastSig=sig;stoodAt=performance.now()}
- if(real.sig===sig||failed.sig===sig||wanted&&wanted.sig===sig||performance.now()-stoodAt<350)return;
- if(wanted)wanted.stop.abort();
- const w=wanted={sig,stop:new AbortController(),since:performance.now()},id=C.id,f=frameOf(T);
+ if(w.exact.sig!==lastSig){lastSig=w.exact.sig;stoodAt=performance.now()}
+ const kind=["clean","more","exact"].find(k=>w[k]&&!loaded(k,w[k].sig));
+ if(wanted&&(!kind||wanted.sig!==w[wanted.kind]?.sig)){wanted.stop.abort();wanted=null}
+ if(!kind||wanted||failed.sig===w[kind].sig||kind==="exact"&&sliding||performance.now()-stoodAt<350)return;
+ const{sig,options,flat}=w[kind],me=wanted={kind,sig,stop:new AbortController(),since:performance.now()},id=C.id,frame=frameOf(T);
  (async()=>{
   try{
-   const r=await fetch(`/api/frame/${id}?${new URLSearchParams({n:f,width,options:JSON.stringify(stillOptions())})}`,{signal:w.stop.signal});
+   const r=await fetch(`/api/frame/${id}?${new URLSearchParams({n:frame,width,options:JSON.stringify(options),flat:JSON.stringify(flat)})}`,{signal:me.stop.signal});
    if(!r.ok){const j=await r.json();if(r.status===409){await new Promise(q=>setTimeout(q,3000));return}throw new Error(j.error)}
-   const b=await createImageBitmap(await r.blob());if(wanted!==w||!C)return;put(texReal,b);b.close();real={sig,id,frame:f,width}
-  }catch(e){if(e.name!=="AbortError"&&wanted===w)failed={sig,text:e.message}}
-  finally{if(wanted===w)wanted=null}})()}
+   const b=await createImageBitmap(await r.blob());if(wanted!==me||!C)return;
+   put({clean:texClean,more:texMore,exact:texExact}[kind],b);b.close();const p={sig,flat,id,frame,width,seconds:(performance.now()-me.since)/1000};if(kind==="clean")clean=p;else if(kind==="more")more=p;else exact=p
+  }catch(e){if(e.name!=="AbortError"&&wanted===me)failed={sig,text:e.message}}
+  finally{if(wanted===me)wanted=null}})()}
+for(const e of["pointerup","keyup","blur"])addEventListener(e,()=>sliding=false);          // a slider that is back where it was sends no change
+// the sliders in the shader: the table of adjust.py comes from the server, the newest settings first
+let lattice="",asking=false;
+function lookTable(){
+ const s=shot(),values=Object.fromEntries(L.sliders.filter(k=>k!=="definition"&&opt(s,k)).map(k=>[k,opt(s,k)])),sig=JSON.stringify(values);
+ if(sig==="{}")return false;
+ if(sig!==lattice&&!asking){asking=true;(async()=>{try{putLattice(new Uint8Array(await(await ok(fetch("/api/look?values="+encodeURIComponent(sig)))).arrayBuffer()));lattice=sig}catch{}asking=false})()}
+ return lattice!==""}
 function draw(){
  requestAnimationFrame(draw);if(!C||!gl||!shots.length||!shot())return;
  runOn();record();
  const t=video.seeking&&haveSmall&&seen>=0?timeOf(seen):T,v=viewAt(t),f=frameOf(t),sh=shot();
  wantStill();
- const mine=!playing()&&!video.seeking&&real.id===C.id&&real.frame===frameOf(T)&&+$("pq").value>0&&!showBefore,now=mine&&real.sig===stillSig(),secs=wanted?` ${Math.round((performance.now()-wanted.since)/1000)} s`:"";
+ const w=wants(),still=!playing()&&!video.seeking&&+$("pq").value>0,secs=wanted?` ${Math.round((performance.now()-wanted.since)/1000)} s`:"",mine=still&&clean.id===C.id&&clean.frame===frameOf(T);
+ const done=mine&&!showBefore&&!sliding&&[[exact,texExact],[more,texMore],[clean,texClean]].find(([p])=>p.sig===w.exact.sig),mix=w.more&&more.sig===w.more.sig,def=opt(sh,"definition");
+ const look=showBefore?null:{part:mine&&mix?w.strength/100:0,up:mine?def*.003:0,down:mine?def*.006:0,table:lookTable(),screen:!!w.flat},lacks=[!mine&&def&&"definition",w.style&&!(mine&&mix)&&w.style].filter(Boolean).join(" and "),coloured=w.exact.sig!==w.clean.sig;
+ if(mine&&!done&&look&&def){
+  const[W,H]=w.flat?P.size.split("x").map(Number):[clean.width,clean.width/2],blur=blurOf(Math.floor(Math.min(W,H)/80));
+  if(blur)putSoft([w.flat?{sig:clean.sig+JSON.stringify(w.flat),draw:()=>flatPicture(texClean,v,W,H)}:{sig:clean.sig,tex:texClean},...(mix?[{sig:more.sig,tex:texMore}]:[])],W,H,blur);else look.up=look.down=0}
  gl.viewport(0,0,cv.width,cv.height);
- if(mine)paint(texReal,true,v,ratio(),f,$("grid").checked);
- else if(haveSmall&&tableReady&&turns)paint(texSmall,false,v,ratio(),C.photo?0:seen,$("grid").checked);
+ if(done)paint(done[1],true,v,ratio(),f,$("grid").checked,done[0].flat?{part:0,up:0,down:0,ready:true}:null);
+ else if(mine)paint(texClean,true,v,ratio(),f,$("grid").checked,look);
+ else if(haveSmall&&tableReady&&turns)paint(texSmall,false,v,ratio(),C.photo?0:seen,$("grid").checked,look);
  else blank();
- const bad=failed.sig===stillSig()&&!playing();
- if(mine)note(now?`real stitch, ${real.width} wide`:`real stitch with the settings from before; the new one is coming …${secs}`,now?"real":"draft");
- else if(bad)note("draft: the real stitch failed. "+failed.text,"bad");
- else note((haveSmall?"draft":copying!==null?`making a small copy for playing, ${copying}%`:"reading")+(!playing()&&+$("pq").value&&!showBefore?`; the real stitch is coming …${secs}`:""),"draft");
+ const bad=!playing()&&[w.clean,w.more,w.exact].some(k=>k&&k.sig===failed.sig),less=lacks&&!showBefore?`, without ${lacks} yet`:"",old=clean.sig!==w.clean.sig;
+ if(done)note(`real stitch, ${clean.width} wide`,"real");
+ else if(bad)note((mine?"real stitch with quick colours; the exact picture":"draft: the real stitch")+" failed. "+failed.text,"bad");
+ else if(mine&&showBefore)note("real stitch without the look","real");
+ else if(mine)note(old?`real stitch with the settings from before; the new one is coming …${secs}`:`real stitch, quick colours${less}`+(sliding?"":`; the exact ones are coming …${secs}`),"draft");
+ else note((haveSmall?"draft":copying!==null?`making a small copy for playing, ${copying}%`:"reading")+(haveSmall&&coloured&&!showBefore?", quick colours"+(less&&playing()?`, without ${lacks}`:less):"")+(still?`; the real stitch is coming …${secs}`:""),"draft");
  const inside=C.photo||f>=frameOf(sh.start)&&f<Math.round(sh.end*C.fps);
  $("hud").textContent=(C.photo?"":`t ${t.toFixed(2)} s   frame ${f}   ${inside?`shot ${(t-sh.start).toFixed(2)} s in`+(cutAt(sh,f)?" (cut out)":""):"outside the shot"}\n`)+(sh.sphere?"whole sphere":`yaw ${wrap(v.yaw).toFixed(1)}   pitch ${v.pitch.toFixed(1)}   fov ${v.fov.toFixed(1)}`+(v.distance>.005?`   distance ${v.distance.toFixed(2)}`:"")+(Math.abs(v.roll)>.05?`   roll ${v.roll.toFixed(1)}`:""));
  const text=playing()?"Pause":"Play";if($("play").textContent!==text)$("play").textContent=text;
@@ -264,12 +290,12 @@ function endRec(){
 
 // ---- cuts: [from, to) in seconds, sorted, apart, inside the shot
 const SHORT=.1;
-function clean(sh){                                      // false, and nothing changed, if nothing would be left
+function tidy(sh){                                      // false, and nothing changed, if nothing would be left
  const out=[];for(const[a,b]of sh.cuts.filter(c=>c[1]>sh.start&&c[0]<sh.end&&c[1]-c[0]>1e-3).sort((p,q)=>p[0]-q[0])){const l=out[out.length-1];if(l&&a<=l[1]+SHORT-1e-6)l[1]=Math.max(l[1],b);else out.push([a,b])}
  let{start,end}=sh;if(out.length&&out[0][0]<=start+SHORT-1e-6)start=out.shift()[1];if(out.length&&out[out.length-1][1]>=end-SHORT+1e-6)end=out.pop()[0];
  if(!(end-start>=SHORT-1e-6))return false;sh.start=round3(start);sh.end=round3(end);sh.cuts=out.map(c=>c.map(round3));return true}
 function span(start,end,cuts){
- const sh=shot(),t={start,end,cuts:(cuts||sh.cuts).map(c=>[...c])};if(!Number.isFinite(start)||!Number.isFinite(end)||end-start<SHORT-1e-6||!clean(t)){say("That would leave nothing of the shot.");refresh();return false}
+ const sh=shot(),t={start,end,cuts:(cuts||sh.cuts).map(c=>[...c])};if(!Number.isFinite(start)||!Number.isFinite(end)||end-start<SHORT-1e-6||!tidy(t)){say("That would leave nothing of the shot.");refresh();return false}
  change(()=>Object.assign(sh,t));return true}
 function setMark(i){const sh=shot();if(C.photo)return;if(T<sh.start-1e-6||T>sh.end+1e-6){say("The playhead is outside this shot.");return}mark[i]=round3(T);if(mark[0]!==null&&mark[1]!==null&&mark[1]<=mark[0])mark[1-i]=null;buildCuts()}
 function marked(){if(mark[0]===null||mark[1]===null){say('Mark the stretch first: "from here" where it begins (I), "to here" where the picture comes back (O).',5000);return null}return mark}
@@ -386,7 +412,7 @@ function thumbList(){
 function slider(box,label,[lo,hi,step],set,tip,back){
  const r=el("input",{type:"range",min:lo,max:hi,step}),n=el("input",{type:"number",min:lo,max:hi,step}),l=el("label",{textContent:label,title:(tip||"")+(back?"\nDouble-click: back to the start":"")});let before=null;
  r.setAttribute("aria-label",label);n.setAttribute("aria-label",label);
- r.oninput=()=>{before??=snapshot();n.value=r.value;set(+r.value)};r.onchange=()=>{if(before!==null)undoTo(before);before=null;refresh()};
+ r.oninput=()=>{sliding=true;before??=snapshot();n.value=r.value;set(+r.value)};r.onchange=()=>{sliding=false;if(before!==null)undoTo(before);before=null;refresh()};
  n.onchange=()=>{const v=parseFloat(n.value);if(Number.isFinite(v))change(()=>set(clamp(v,lo,hi)));else refresh()};if(back)l.ondblclick=()=>change(back);
  box.append(el("div",{className:"g"},l,r,n));return v=>{if(document.activeElement!==n)n.value=+v.toFixed(2);if(before===null)r.value=v}}
 let angleSet={},shownAngles="";

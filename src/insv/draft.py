@@ -164,6 +164,15 @@ def picture(both, table, turn, look, size):
     return ((left * k + right * (1 - k)) * ok[..., None] + F(.5)).astype(np.uint8)
 
 
+def flat(sphere, look, size):
+    """A flat view, uint8, out of a stitched sphere"""
+    way, ok = rays(look, size)
+    h, w = sphere.shape[:2]
+    wide = np.concatenate([sphere[:, -1:], sphere, sphere[:, :1]], 1)
+    x, y = (np.arctan2(way[..., 0], -way[..., 2]) / (2 * np.pi) + .5) * w + .5, (.5 - np.arcsin(np.clip(way[..., 1], -1, 1)) / np.pi) * h - .5
+    return cv2.remap(wide, x.astype(F), y.astype(F), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE) * ok[..., None].astype(np.uint8)
+
+
 def frame(path, second=0., track=0):
     """One picture of a video, BGR"""
     w, h = map(int, subprocess.run(["ffprobe", "-v", "error", "-select_streams", f"v:{track}", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True).stdout.strip().rstrip(",").split(","))

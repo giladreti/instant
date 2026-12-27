@@ -23,14 +23,17 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
+import cv2
+import numpy as np
 
-from . import accessory, adjust, draft, parallax, project, render, sdknet, view
+from . import accessory, adjust, color, draft, parallax, photodenoise, project, render, sdknet, view
 
 PAGE = Path(__file__).with_name("page")
 FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("editor.js", "text/javascript"))}}
 LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
+COLOURS = *adjust.SLIDERS, "enhance", "enhance-strength"          # what comes after everything else, but for a photo's denoiser
 STEADY = "flowstate", "lock", "unstabilised"
 FILM = *project.FILM, "sound", "deflicker"           # options without a meaning for one picture; our deflicker first has to read seconds of the clip
 KEPT = 600e6                                     # bytes of preview pictures on disk
@@ -54,6 +57,12 @@ def _stop(process):
         process.wait()
     except ProcessLookupError:
         pass
+
+
+def _flat(o):
+    if o is not None and not (isinstance(o, dict) and set(o) == {"size", "view", "key"} and isinstance(o["key"], dict) and set(o["key"]) <= set(view.TURNS) and o["view"] in view.MODES):
+        raise ValueError("flat needs size, view and key")
+    return o
 
 
 def _spawn(args, module="insv"):
@@ -231,25 +240,45 @@ class App:
         """The project of a clip, checked by project.py: ValueError with a line for each mistake"""
         return project.check({"insv": 1, **data, "clip": str(self.clip(n).path)}, **how)
 
-    def picture(self, n, frame, width, options):
-        """Path of the stitched sphere as PNG, with these options of a project. A newer request ends the one before."""
+    def picture(self, n, frame, width, options, flat=None):
+        """Path of the stitched sphere as PNG or BMP, with these options of a project. A newer request ends the one before. flat: {"size", "view", "key"}:
+        that view of the sphere instead, coloured as a render of it is, for looks that depend on what is in the picture"""
         c = self.clip(n)
         if not 0 <= frame < c.frames:
             raise ValueError(f"the clip has {c.frames} frames")
         if not isinstance(options, dict):
             raise ValueError("options must be an object")
         options = {k: v for k, v in options.items() if k not in FILM}
-        self.check(n, {"options": options, "shots": [{}]})
-        d = Path(self.cache.name) / hashlib.sha256(repr((n, width, sorted(options.items()))).encode()).hexdigest()[:16]
-        file = d / f"{frame}.png"
+        self.check(n, {"options": options, "shots": [{}]} if flat is None else {"options": options, "size": flat["size"], "shots": [{"view": flat["view"], "keys": [{"time": 0, **flat["key"]} if not c.photo else flat["key"]]}]})
+        rest = {k: v for k, v in options.items() if k not in COLOURS}
+        plain = len(rest) == len(options) and flat is None
+        if color.passes(c.space[1]) if not c.photo else plain and options.get("denoise") is False:      # the conversion of such a clip comes after the colours
+            return self._stitched(n, frame, width, options)
+        file = self._place(n, frame, width, options, flat).with_suffix(".bmp")      # written and read at once, where a PNG takes seconds
+        if plain and not c.photo:
+            return self._stitched(n, frame, width, options)
         if file.exists():
             os.utime(file)
             return file
-        args = ["frames", str(c.path), str(d), "--size", f"{width}x{width // 2}", "--start", str(frame), *_words(options)]
+        base = self._stitched(n, frame, width, {**rest, "denoise": False} if c.photo else rest)
+        file.parent.mkdir(exist_ok=True)
+        return self._show(file, ["colour", str(base), str(c.path), str(file), "--size", flat["size"] if flat else f"{width}x{width // 2}", *_words(options), *(["--view", flat["view"], *(f"--{k}={v}" for k, v in flat["key"].items())] if flat else [])], "insv.web")
+
+    def _place(self, n, frame, width, options, flat=None):
+        return Path(self.cache.name) / hashlib.sha256(repr((n, width, sorted(options.items()), flat)).encode()).hexdigest()[:16] / f"{frame}.png"
+
+    def _stitched(self, n, frame, width, options):
+        file = self._place(n, frame, width, options)
+        if file.exists():
+            os.utime(file)
+            return file
+        return self._show(file, ["frames", str(self.clip(n).path), str(file.parent), "--size", f"{width}x{width // 2}", "--start", str(frame), *_words(options)])
+
+    def _show(self, file, args, *module):
         with self.lock:
             if self.showing:
                 _stop(self.showing)
-            p = self.showing = _spawn(args)
+            p = self.showing = _spawn(args, *module)
         errors = p.stderr.read()
         code = p.wait()
         with self.lock:
@@ -261,7 +290,7 @@ class App:
                 raise InterruptedError
             raise RuntimeError(errors.strip()[-400:] or "ffmpeg failed")
         room = KEPT
-        for p in sorted(Path(self.cache.name).glob("*/*.png"), key=lambda p: -p.stat().st_mtime):
+        for p in sorted(Path(self.cache.name).glob("*/*.*"), key=lambda p: -p.stat().st_mtime):
             room -= p.stat().st_size
             if room < 0 and p != file:
                 p.unlink(missing_ok=True)
@@ -508,8 +537,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if len(parts) == 4 and parts[:2] == ["api", "project"]:
             return self.reply(app.project(self.index(parts[2]), urllib.parse.unquote(parts[3])))
         if len(parts) == 3 and parts[:2] == ["api", "frame"]:
-            f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice({"width": int(q.get("width", 1920))}, "width", SIZES, 1920), json.loads(q.get("options", "{}")))
-            return self.reply(f.read_bytes(), "image/png")
+            f = app.picture(self.index(parts[2]), int(q.get("n", 0)), _choice({"width": int(q.get("width", 1920))}, "width", SIZES, 1920), json.loads(q.get("options", "{}")), _flat(json.loads(q.get("flat", "null"))))
+            return self.reply(f.read_bytes(), f"image/{f.suffix[1:]}")
+        if len(parts) == 3 and parts[:2] == ["api", "blur"]:
+            return self.reply(adjust.blur(min(int(parts[2]), 200), 8))
+        if parts == ["api", "look"]:
+            values = json.loads(q.get("values", "{}"))
+            return self.reply(adjust.table(adjust.check(values if isinstance(values, dict) else {"?": 0})).tobytes(), "application/octet-stream")
         if parts == ["api", "jobs"]:
             return self.reply([app.show(j) for j in list(app.jobs.values())])
         if len(parts) == 4 and parts[:2] == ["api", "file"]:
@@ -578,6 +612,36 @@ def draw(words):
     project.render(plan, file.parent, file.parent / f"{_title(plan)}.mp4" if make == "film" else None, lambda n, total: print("frame", n, file=sys.stderr, flush=True), lambda text: print("insv:", text, file=sys.stderr))
 
 
+def colour(words):
+    """`colour STITCHED CLIP OUT OPTIONS...`: the last steps of `insv frames` on a picture that has had all before them"""
+    from . import cli
+    base, clip, out, *options = words[1:]
+    quick = Path(base).with_suffix(".bmp")
+    if not quick.exists():
+        _write(quick, cv2.imread(base))
+    a = cli.parser().parse_args(["frames", clip, out, *options])
+    c = cli.opened(a.clip, a)
+    cli.settle(a, c)
+    with tempfile.TemporaryDirectory(prefix="insv-") as d:
+        a.size, look = cli.picture(a)
+        if look:
+            quick = Path(d) / "flat.bmp"
+            cv2.imwrite(str(quick), draft.flat(cv2.imread(str(Path(base).with_suffix(".bmp"))), look, a.size))
+        chain, _ = render._chain(Path(d), [p(a.size, False) for p in cli.colours(a)], a.size, "rgba")
+        data = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", "-i", str(quick), "-filter_complex",
+                               ";".join(["[0:v]format=rgba,hwupload[rgb]", *chain, "[passed]hwdownload,format=rgba[out]"]), "-map", "[out]", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, check=True).stdout
+    picture = np.frombuffer(data, np.uint8).reshape(a.size[1], a.size[0], 3)
+    if c.photo and a.denoise:
+        picture = photodenoise.denoise(picture[..., ::-1], c.camera, c.path.read_bytes(), a.sdk)[..., ::-1]
+    _write(Path(out), picture)
+
+
+def _write(path, picture):
+    new = path.with_name(f".{os.getpid()}{path.suffix}")
+    cv2.imwrite(str(new), picture)
+    new.replace(path)
+
+
 def _title(plan):
     return plan.shots[0].name if len(plan.shots) == 1 else "film"
 
@@ -585,6 +649,6 @@ def _title(plan):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
-        draw(sys.argv[1:])
+        (colour if sys.argv[1] == "colour" else draw)(sys.argv[1:])
     except (ValueError, NotImplementedError, OSError, subprocess.CalledProcessError) as e:
         sys.exit(f"insv: {e}")

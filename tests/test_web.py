@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+import cv2
 import numpy as np
 import pytest
 import browser
@@ -104,10 +105,10 @@ def test_parallax_and_the_sdk(site, monkeypatch, tmp_path):
     monkeypatch.setenv("INSV_SDK", str(tmp_path / "sdk")); assert says()["sdk"] and ask(**{"sdk-defringe": True})[0] == 200
 
 def test_paused_picture(site):
-    """The options of the project go to insv frames, without those that only a film has"""
+    """The options of the project go to insv frames, without those that only a film has; the look is put on afterwards"""
     q = web.urllib.parse.urlencode({"n": 7, "width": 1920, "options": json.dumps({"stitch": "dynamic", "fusion": False, "crf": 20, "deflicker": "50", "enhance": "vivid"})})
     site("GET", "/api/frame/0?" + q); a = site.seen[0]
-    assert a[0] == "frames" and a[a.index("--start") + 1] == "7" and a[-3:] == ["--stitch=dynamic", "--no-fusion", "--enhance=vivid"]
+    assert a[0] == "frames" and a[a.index("--start") + 1] == "7" and a[-2:] == ["--stitch=dynamic", "--no-fusion"]
     for bad in ("n=100", "n=0&width=9", "n=0&options=[1]", "n=0&options=%7B%22out%22:1%7D"): assert site("GET", "/api/frame/0?" + bad)[0] == 400, bad
 
 def test_projects(site, tmp_path):
@@ -140,6 +141,27 @@ def test_draft(film, monkeypatch, tmp_path):
     assert max(off.values()) < .4, off                                         # degrees: the draft does not undo the rolling shutter
     draft.trim(0); assert draft.small(clip) is None
 
+def test_colours_alone_are_not_stitched_again(film, monkeypatch, tmp_path):
+    """The colour steps on the stitched picture give the very same as all steps in one go"""
+    monkeypatch.setenv("INSV_DECODE", "cpu"); look = {"enhance": "vivid", "enhance-strength": 60, "exposure": 30, "definition": 40}; seen = []; spawn = web._spawn
+    monkeypatch.setattr(web, "_spawn", lambda args, *m: seen.append(args[0]) or spawn(args, *m))
+    app = web.App(film, tmp_path / "out")
+    try:
+        one = app.picture(0, 3, 1024, {}); two = app.picture(0, 3, 1024, look); assert seen == ["frames", "colour"]
+        assert app.picture(0, 3, 1024, look) == two and seen == ["frames", "colour"]
+        spawn(["frames", str(film), str(tmp_path / "all"), "--size", "1024x512", "--start", "3", *web._words(look)]).communicate()
+        a, b, c = (cv2.imread(str(f)) for f in (one, two, tmp_path / "all" / "3.png")); assert (b == c).all() and (a != b).any()
+        view_, key = ["--view", "perspective", "--yaw=20", "--fov=70"], {"yaw": 20, "fov": 70}                       # a flat view gets the look that its own render has
+        spawn(["frames", str(film), str(tmp_path / "flat"), "--size", "640x480", "--start", "3", *view_, *web._words(look)]).communicate()
+        d, e, f = (cv2.imread(str(f)).astype(int) for f in (app.picture(0, 3, 2880, look, {"size": "640x480", "view": "perspective", "key": key}), tmp_path / "flat" / "3.png", app.picture(0, 3, 2880, {}, None)))
+        assert d.shape == e.shape == (480, 640, 3) and abs(d - e).mean() < 3 and abs((d - e).mean()) < .5
+    finally:
+        app.close()
+
+def test_look(site):
+    code, table = site("GET", "/api/look?values=%7B%22exposure%22:50%7D"); assert code == 200 and table == web.adjust.table({"exposure": 50}).tobytes() and len(table) == 2187
+    for bad in ("[1]", "%7B%22exposure%22:101%7D", "x"): assert site("GET", "/api/look?values=" + bad)[0] == 400
+
 @pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
 def test_in_the_browser(film, monkeypatch, tmp_path):
     """Open the folder, a clip, aim, two keyframes, save, come back: they are there"""
@@ -157,6 +179,9 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             path = [{"time": t, "yaw": y, "pitch": -y / 3, "roll": 0, "fov": 60 + y / 2, "distance": 0, "move": m} for t, y, m in ((0, 0, "ease"), (.1, 20, "smooth"), (.2, 50, "smooth"), (.35, 40, "smooth"), (.4, 70, "linear"), (.5, 10, "hold"), (.6, 0, "ease"))]
             move = view.path(path); times = [i / 90 for i in range(60)]
             for t, seen in zip(times, b.js(f"{json.dumps(times)}.map(t=>pathAt({json.dumps(path)},t))")): assert all(abs(seen[k] - getattr(move.at(t), k)) < 1e-9 for k in seen), t       # the page has view.Move once more
+            colour = "(gl.finish(),[...(p=>(gl.readPixels(cv.width>>1,cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p))(new Uint8Array(4))])"      # a slider shows at once, on the draft too
+            before = b.js(colour); b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.wait("lattice.includes('exposure')"); time.sleep(.3); after = b.js(colour); assert after[1] < .7 * before[1] and "quick colours" in b.js("$('which').textContent")
+            b.click("#undo"); time.sleep(.2); assert b.js(colour) == before
             keys = b.js("JSON.stringify(toProject().shots[0].keys)")
             b.click("#lib"); b.wait("document.querySelector('.tag.warn')"); b.js("location.hash='#0'"); b.wait("C&&shots.length"); assert b.js("[dirty,shot().keys.length]") == [True, 2]     # left without saving
             b.click("#save"); b.wait("!dirty"); b.js("store.set('gone',null)||location.reload()"); time.sleep(.5); b.wait("C&&shots.length&&haveSmall", 20)

@@ -253,8 +253,12 @@ def passes(a, clip, ten=False, video=False):
                 last = sdkdefringe.last(network, rate)
     if a.denoise and not video and not clip.photo:
         out += denoise.passes(a.size)
-    own = defringe.passes(a.defringe) + (enhance.passes(a.enhance, a.enhance_strength) if a.enhance else [])          # defringe first: brightened things look like blown out light
-    return out + own + adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS}), last
+    return out + defringe.passes(a.defringe) + colours(a), last            # defringe first: brightened things look like blown out light
+
+
+def colours(a):
+    """The last of the passes: all that --enhance and the sliders do"""
+    return (enhance.passes(a.enhance, a.enhance_strength) if a.enhance else []) + adjust.passes({k: getattr(a, k) for k in adjust.SLIDERS})
 
 
 def clip_options(q):

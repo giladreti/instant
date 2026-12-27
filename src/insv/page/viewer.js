@@ -5,21 +5,33 @@ const RAD=Math.PI/180,TURNS=["yaw","pitch","roll","fov","distance"],LIMITS={yaw:
 const cv=$("gl"),gl=cv.getContext("webgl2",{antialias:false,preserveDrawingBuffer:true}),video=$("v"),v3=$("v3");
 const VERTEX="#version 300 es\nin vec2 a;out vec2 q;void main(){q=a;gl_Position=vec4(a,0.,1.);}";
 const FRAGMENT=`#version 300 es
-precision highp float;in vec2 q;out vec4 o;uniform sampler2D pic,tab;uniform mat3 axes,turn;uniform vec2 reach;uniform float d;uniform bool whole,panini,real,thirds;
+precision highp float;in vec2 q;out vec4 o;uniform sampler2D pic,tab,more,soft,lattice;uniform vec2 part;uniform vec3 crisp;uniform bool table,screen,ready;uniform mat3 axes,turn;uniform vec2 reach;uniform float d;uniform bool whole,panini,real,thirds;
 const float PI=3.141592653589793;
 vec4 cell(ivec2 p,int plane){return texelFetch(tab,ivec2((p.x+200)%200,clamp(p.y,0,99)+100*plane),0);}
 vec4 look(vec2 p,int plane){ivec2 i=ivec2(floor(p));vec2 f=fract(p);return mix(mix(cell(i,plane),cell(i+ivec2(1,0),plane),f.x),mix(cell(i+ivec2(0,1),plane),cell(i+1,plane),f.x),f.y);}
+// the colour sliders, as kernels/adjust.cl: look_up in the lattice of adjust.table, tetrahedral, and definition
+vec3 knot(vec3 p){return texelFetch(lattice,ivec2(int(p.r)+9*int(p.g),int(p.b)),0).rgb*255.;}
+vec3 look_up(vec3 c){
+ c=clamp(c*255.,0.,255.)/32.;vec3 p=min(floor(c),7.),f=c-p;
+ vec3 one=f.r>f.g&&f.r>f.b?vec3(1,0,0):f.g>f.b?vec3(0,1,0):vec3(0,0,1),last=f.r<=f.g&&f.r<=f.b?vec3(1,0,0):f.g<=f.b?vec3(0,1,0):vec3(0,0,1);
+ if(one==last)last=one.r>.5?vec3(0,1,0):vec3(1,0,0);
+ vec3 two=1.-last,a=knot(p),b=knot(p+one),d=knot(p+two),e=knot(p+1.);
+ return(a+(b-a)*dot(f,one)+(d-b)*dot(f,two-one)+(e-d)*dot(f,last))/255.;}
+vec3 coloured(vec3 c,vec2 uv){
+ float gain=1.;
+ if(crisp.z>0.){float y=dot(c,vec3(.299,.587,.114))*255.,d=y-dot(texture(soft,uv).rg,part)*255.;gain=(d*(d>=0.?crisp.x:crisp.y)+y+1.)/(y+1.);}
+ return clamp((table?look_up(c):c)*gain,0.,1.);}
 void main(){
- vec3 c;vec2 p=q*reach;o=vec4(0.,0.,0.,1.);
+ vec3 c;vec2 p=q*reach,here=vec2(q.x*.5+.5,.5-q.y*.5);o=vec4(0.,0.,0.,1.);if(ready){o.rgb=textureLod(pic,here,0.).rgb;return;}
  if(whole){float t=q.x*PI,e=q.y*PI*.5;c=vec3(sin(t)*cos(e),sin(e),-cos(t)*cos(e));}
  else{
   if(panini){float k=p.x*p.x/((d+1.)*(d+1.)),r=1.+k*(1.-d*d);if(r<0.)return;float s=(sqrt(r)-k*d)/(k+1.),t=(d+s)/(d+1.);if(t<=0.)return;c=normalize(vec3(p*t,-s));}
   else{float a=dot(p,p)+1.,r=d*d-a*(d*d-1.);if(r<0.)return;float t=(d+sqrt(r))/a;c=vec3(p*t,d-t);}
   c=axes*c;}
- if(real)o.rgb=textureLod(pic,vec2(atan(c.x,-c.z)/(2.*PI)+.5,.5-asin(clamp(c.y,-1.,1.))/PI),0.).rgb;
+ if(real){vec2 at=vec2(atan(c.x,-c.z)/(2.*PI)+.5,.5-asin(clamp(c.y,-1.,1.))/PI);o.rgb=textureLod(pic,at,0.).rgb;if(part.y>0.)o.rgb=o.rgb*part.x+textureLod(more,screen?here:at,0.).rgb*part.y;o.rgb=coloured(o.rgb,screen?here:at);}
  else{
   c=turn*c;float t=atan(-c.x,c.z);if(t<0.)t+=2.*PI;vec2 at=vec2(t/(2.*PI)*200.,acos(clamp(c.y,-1.,1.))/PI*99.);
-  vec4 uv=look(at,0);float w=look(at,1).r;o.rgb=mix(textureLod(pic,uv.zw,0.).rgb,textureLod(pic,uv.xy,0.).rgb,w);}
+  vec4 uv=look(at,0);float w=look(at,1).r;o.rgb=mix(textureLod(pic,uv.zw,0.).rgb,textureLod(pic,uv.xy,0.).rgb,w);o.rgb=coloured(o.rgb,vec2(0.));}
  if(thirds){vec2 l=abs(abs(q)-1./3.)/fwidth(q);if(min(l.x,l.y)<.7)o.rgb=mix(o.rgb,vec3(1.),.5);}
 }`;
 let program=null;const U={};
@@ -27,15 +39,50 @@ function texture(filter){
  const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
  for(const[k,x]of[[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,filter],[gl.TEXTURE_MAG_FILTER,filter]])gl.texParameteri(gl.TEXTURE_2D,k,x);
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([20,22,26,255]));return t}
-let texSmall,texReal,texTable,texThumb;
+// an eighth of a sphere's size, grey: the mean of the four pixels in the middle of each 8x8, for definition
+const SHRINK=`#version 300 es
+precision highp float;out vec4 o;uniform sampler2D pic;
+float grey(ivec2 p){vec3 c=floor(texelFetch(pic,p,0).rgb*255.+.5);return floor((dot(c,vec3(9798.,19235.,3735.))+16384.)/32768.);}
+void main(){ivec2 q=8*ivec2(gl_FragCoord.xy)+3;o=vec4(vec3(floor((grey(q)+grey(q+ivec2(1,0))+grey(q+ivec2(0,1))+grey(q+1)+2.)/4.)/255.),1.);}`;
+let texSmall,texClean,texMore,texExact,texSoft,texLattice,texTable,texThumb,shrinker;
 if(gl){
- program=gl.createProgram();
- for(const[t,s]of[[gl.VERTEX_SHADER,VERTEX],[gl.FRAGMENT_SHADER,FRAGMENT]]){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));gl.attachShader(program,o)}
- gl.bindAttribLocation(program,0,"a");gl.linkProgram(program);gl.useProgram(program);
- for(const n of["pic","tab","axes","turn","reach","d","whole","panini","real","thirds"])U[n]=gl.getUniformLocation(program,n);
+ const build=(...both)=>{const p=gl.createProgram();
+  for(const[t,s]of both){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));gl.attachShader(p,o)}
+  gl.bindAttribLocation(p,0,"a");gl.linkProgram(p);return p};
+ shrinker=build([gl.VERTEX_SHADER,VERTEX],[gl.FRAGMENT_SHADER,SHRINK]);program=build([gl.VERTEX_SHADER,VERTEX],[gl.FRAGMENT_SHADER,FRAGMENT]);gl.useProgram(program);
+ for(const n of["pic","tab","axes","turn","reach","d","whole","panini","real","thirds","more","soft","lattice","part","crisp","table","screen","ready"])U[n]=gl.getUniformLocation(program,n);
  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
- texSmall=texture(gl.LINEAR);texReal=texture(gl.LINEAR);texThumb=texture(gl.LINEAR);texTable=texture(gl.NEAREST);gl.uniform1i(U.pic,0);gl.uniform1i(U.tab,1)}
+ texSmall=texture(gl.LINEAR);texClean=texture(gl.LINEAR);texMore=texture(gl.LINEAR);texExact=texture(gl.LINEAR);texSoft=texture(gl.LINEAR);texLattice=texture(gl.NEAREST);texThumb=texture(gl.LINEAR);texTable=texture(gl.NEAREST);gl.uniform1i(U.pic,0);gl.uniform1i(U.tab,1);gl.uniform1i(U.more,2);gl.uniform1i(U.soft,3);gl.uniform1i(U.lattice,4)}
 function put(tex,source){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source)}
+
+function putLattice(bytes){              // blue, green, red by blue, green, red
+ const t=new Uint8Array(9*9*9*4);for(let i=0;i<729;i++){const b=Math.floor(i/81),g=Math.floor(i/9)%9,r=i%9,k=4*(81*b+9*g+r);for(let j=0;j<3;j++)t[k+j]=bytes[3*i+2-j];t[k+3]=255}
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texLattice);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,81,9,0,gl.RGBA,gl.UNSIGNED_BYTE,t)}
+// what definition compares each pixel with: shrink, blur_across and blur_down of kernels/adjust.cl. Of one sphere, or of the two that a look is mixed from
+const softOf=new Map();
+function shrunk(tex,W,H,blur,turned){
+ const w=W/8,h=H/8,R=blur.length>>1,px=new Uint8Array(w*h*4),f=gl.createFramebuffer(),t=texture(gl.NEAREST);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+ gl.viewport(0,0,w,h);gl.useProgram(shrinker);gl.bindTexture(gl.TEXTURE_2D,tex);gl.drawArrays(gl.TRIANGLES,0,3);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);
+ gl.useProgram(program);gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.deleteFramebuffer(f);gl.deleteTexture(t);
+ const side=(i,n)=>{i=Math.abs(i);return i<n?i:2*(n-1)-i},across=new Uint32Array(w*h),out=new Uint8Array(w*h),row=new Uint8Array(w+2*R),sum=new Uint32Array(w);
+ for(let y=0;y<h;y++){for(let x=-R;x<w+R;x++)row[x+R]=px[4*(y*w+side(x,w))];for(let x=0;x<w;x++){let s=0;for(let i=0;i<=2*R;i++)s+=blur[i]*row[x+i];across[y*w+x]=s}}
+ for(let y=0;y<h;y++){sum.fill(32768);for(let i=-R;i<=R;i++){const k=blur[i+R],a=side(y+i,h)*w;for(let x=0;x<w;x++)sum[x]+=k*across[a+x]}for(let x=0;x<w;x++)out[(turned?h-1-y:y)*w+x]=sum[x]>>>16}
+ return out}
+let softSig="";
+function putSoft(layers,W,H,blur){       // [{sig, tex or draw() that gives one, bottom row first}, ...]
+ const sig=layers.map(l=>l.sig).join("|");if(sig===softSig)return;softSig=sig;
+ gl.activeTexture(gl.TEXTURE0);const all=layers.map(l=>{if(!softOf.has(l.sig)){if(softOf.size>3)softOf.clear();softOf.set(l.sig,shrunk(l.tex?l.tex:l.draw(),W,H,blur,!l.tex))}return softOf.get(l.sig)}),n=W*H/64,t=new Uint8Array(4*n);
+ for(let i=0;i<n;i++){t[4*i]=all[0][i];t[4*i+1]=(all[1]||all[0])[i]}
+ gl.bindTexture(gl.TEXTURE_2D,texSoft);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W/8,H/8,0,gl.RGBA,gl.UNSIGNED_BYTE,t)}
+
+let flatFrame=null;
+function flatPicture(tex,v,W,H){              // a view of a sphere, as large as it will be rendered
+ if(!flatFrame){flatFrame=gl.createFramebuffer();flatFrame.tex=texture(gl.LINEAR)}
+ gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,flatFrame.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,flatFrame);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,flatFrame.tex,0);gl.viewport(0,0,W,H);paint(tex,true,v,W/H,0,false);gl.bindFramebuffer(gl.FRAMEBUFFER,null);return flatFrame.tex}
+const blurs=new Map();
+function blurOf(radius){if(!blurs.has(radius)){blurs.set(radius,null);api("/api/blur/"+radius).then(b=>blurs.set(radius,b)).catch(()=>blurs.delete(radius))}return blurs.get(radius)}
 
 // ---- the camera of view.py
 const mode=n=>L.modes[n];
@@ -72,7 +119,11 @@ const perPixel=(v,r,h)=>2*reachOf(v,r)[1]*(paniniOn(v,r)?1:1+v.distance)/h/RAD; 
 let turns=null,tableReady=false;
 const turnAt=n=>{if(!turns)return[1,0,0,0,1,0,0,0,1];const m=turns.subarray(9*n,9*n+9);return[m[0],m[3],m[6],m[1],m[4],m[7],m[2],m[5],m[8]]};
 function frontAt(n){const m=turns?turns.subarray(9*n,9*n+9):[1,0,0,0,1,0,0,0,1],[x,y,z]=[-m[6],-m[7],-m[8]];return{yaw:Math.atan2(x,-z)/RAD,pitch:Math.asin(clamp(y,-1,1))/RAD}}    // draft.front
-function paint(tex,real,v,r,frame,thirds){
+// look: {part: how much of texMore is mixed in, up and down: definition, table: whether the lattice counts}, or none
+function paint(tex,real,v,r,frame,thirds,look){
+ const k=look||{part:0,up:0,down:0,table:false};
+ for(const[i,t]of[[2,texMore],[3,texSoft],[4,texLattice]]){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t)}
+ gl.uniform2f(U.part,1-k.part,k.part);gl.uniform3f(U.crisp,k.up,k.down,k.up||k.down?1:0);gl.uniform1i(U.table,k.table);gl.uniform1i(U.screen,!!k.screen);gl.uniform1i(U.ready,!!k.ready);
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,texTable);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
  gl.uniform1i(U.real,real);gl.uniform1i(U.whole,v.whole);gl.uniform1i(U.panini,paniniOn(v,r));gl.uniform1i(U.thirds,thirds);gl.uniform1f(U.d,v.distance);
  gl.uniform2f(U.reach,...reachOf(v,r));gl.uniformMatrix3fv(U.axes,false,axesOf(v));gl.uniformMatrix3fv(U.turn,false,turnAt(frame));gl.drawArrays(gl.TRIANGLES,0,3)}

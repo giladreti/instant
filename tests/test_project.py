@@ -119,6 +119,12 @@ def test_what_is_left_out(clip):
     s, = checked(clip, {"keys": [{"time": 0, "speed": 4}]}).shots; assert s.look is None and s.frames == 75
 
 
+def test_bitrate():
+    q = project._parser(False)
+    for v, good in (("60M", True), ("7.5M", True), (60000000, True), ("800k", True), ("lots", False), ("", False), ("-5M", False), ("0", False)):
+        faults = project._Faults(); project._options(faults, "options", q, {"bitrate": v}, True); assert (not faults) == good, (v, faults)
+    assert faults == ['options.bitrate: must be bits a second, such as 60M, not "0"']
+
 @pytest.mark.parametrize("shot,said", [
     ({"strat": 1}, "shots[0]: unknown name 'strat', did you mean 'start'?"),
     ({"start": "1"}, 'shots[0].start: must be a number, not "1"'),
