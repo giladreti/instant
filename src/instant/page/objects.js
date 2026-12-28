@@ -9,13 +9,13 @@ function way(a,b,k){                     // the part k of the way from a to b, a
  const w=angle(a,b);if(w<1e-6||w>3.1)return a;const x=Math.sin((1-k)*w)/Math.sin(w),y=Math.sin(k*w)/Math.sin(w);return a.map((v,i)=>x*v+y*b[i])}
 function carry(v,a,b){                   // v turned as a is to get to b
  const c=cross(a,b),d=dot(a,b),e=dot(c,v)/(1+d),f=cross(c,v);return d<-.999?v:v.map((x,i)=>d*x+f[i]+e*c[i])}
-function boundary(o,t){                  // {middle, pieces: [[direction, ...], ...]}, or null while it is out of sight
+function boundary(o,t){                  // {middle, pieces: [[direction, ...], ...], other: those of the farther sight, k: how far it is from the first to the second}, or null while it is out of sight
  const near=1e-3+.5/(typeof C!=="undefined"&&C?C.fps:1e3),s=o.seen.find(s=>s[0]-near<=t&&t<=s[1]+near);if(!s)return null;
  const there=o.sights.filter(x=>s[0]<=x.time&&x.time<=s[1]);if(!there.length)return null;
  let p=there.filter(x=>x.time<=t).pop(),q=there.find(x=>x.time>t);p=p||q;q=q||p;
- const k=p===q?0:(t-p.time)/(q.time-p.time),n=k<.5?p:q,size=x=>Math.max(x.width,x.height);
- const at=dir(n.yaw,n.pitch),middle=way(dir(p.yaw,p.pitch),dir(q.yaw,q.pitch),k),grow=size(p)**(1-k)*size(q)**k/size(n);
- return{middle,pieces:[n.outline,...(n.more||[])].map(l=>l.map(c=>way(middle,carry(dir(...c),at,middle),grow)))}}
+ const k=p===q?0:(t-p.time)/(q.time-p.time),size=x=>Math.max(x.width,x.height),middle=way(dir(p.yaw,p.pitch),dir(q.yaw,q.pitch),k);
+ const here=n=>{const at=dir(n.yaw,n.pitch),grow=size(p)**(1-k)*size(q)**k/size(n);return[n.outline,...(n.more||[])].map(l=>l.map(c=>way(middle,carry(dir(...c),at,middle),grow)))};
+ return{middle,k,pieces:here(k<.5?p:q),other:p===q?null:here(k<.5?q:p)}}
 
 // ---- from directions to the picture: viewer.js the other way round. 0 to 1 from the left and from the top, or null behind the camera
 function placer(v,r){
@@ -50,25 +50,34 @@ function marked(t,v,r,f,W,H){             // [{o, lines: [[x, y], ...] in pixels
  const turn=turner(f),place=placer(v,r),out=[];if(!turn)return out;
  for(const o of file.objects){
   const b=boundary(o,t);if(!b)continue;
-  const lines=b.pieces.flatMap(l=>runs(l.map(turn),place,v.whole)).map(l=>l.map(([x,y])=>[x*W,y*H]));
+  const seen=l=>l.flatMap(l=>runs(l.map(turn),place,v.whole)).map(l=>l.map(([x,y])=>[x*W,y*H])),lines=seen(b.pieces),round=edges(lines);if(!round)continue;
+  const far=b.other&&edges(seen(b.other)),k=Math.min(b.k,1-b.k),turnBy=v.whole&&far?W*Math.round((round[0]+round[2]-far[0]-far[2])/2/W):0;
+  const box=far?round.map((x,i)=>x*(1-k)+(far[i]+(i%2?0:turnBy))*k):round;                             // its sides go evenly from those of one sight to those of the next
   for(const by of v.whole?[-W,0,W]:[0]){
-   const l=lines.map(l=>l.map(([x,y])=>[x+by,y])),p=l.flat(),xs=p.map(p=>p[0]),ys=p.map(p=>p[1]);if(p.length<2)continue;
-   const x0=clamp(Math.min(...xs),0,W),x1=clamp(Math.max(...xs),0,W),y0=clamp(Math.min(...ys),0,H),y1=clamp(Math.max(...ys),0,H);
-   if(x1-x0>.5&&y1-y0>.5)out.push({o,lines:l,box:[x0,y0,x1,y1]})}}
+   const x0=clamp(box[0]+by,0,W),x1=clamp(box[2]+by,0,W),y0=clamp(box[1],0,H),y1=clamp(box[3],0,H);
+   if(x1-x0>.5&&y1-y0>.5)out.push({o,lines:lines.map(l=>l.map(([x,y])=>[x+by,y])),box:[x0,y0,x1,y1]})}}
  return out}
+function edges(lines){const p=lines.flat(),xs=p.map(p=>p[0]),ys=p.map(p=>p[1]);return p.length<2?null:[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]}
+// between two sights only a box moves evenly, the shape jumps from one to the next: outlines are for a picture that stands still
+let part=1,moved=0,drawnAt=0,last="";      // part: how much of the outline is there, 1 all of it, 0 the box
+function settled(now,sig){
+ if(sig!==last||playing()||video.seeking||drag||tlDrag){moved=now;last=sig}
+ const to=style==="box"?0:style==="off"||now-moved>250?1:0,step=Math.min(100,now-drawnAt)/150;drawnAt=now;
+ return part=to>part?Math.min(to,part+step):Math.max(to,part-step)}
 let drawn="";
 function draw(t,v,r,f){
- const W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1,on=style!=="off"&&file.objects.length>0||!!marking;if(!on){page.hidden=true;drawn="";marks=[];return}
- const sig=[!!marking,marking&&marking.clicks.length,t,W,H,cv.offsetLeft,cv.offsetTop,style,picked,from,r,v.whole,v.panini,!!other,turns?turns[9*f]:0,steadyOf(shot()),...TURNS.map(n=>v[n])].join();if(sig===drawn)return;drawn=sig;
+ const W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1,on=style!=="off"&&file.objects.length>0||!!marking,line=settled(performance.now(),[t,v.whole,v.panini,r,W,H,...TURNS.map(n=>v[n])].join());if(!on){page.hidden=true;drawn="";marks=[];return}
+ const sig=[line,!!marking,marking&&marking.clicks.length,t,W,H,cv.offsetLeft,cv.offsetTop,style,picked,from,r,v.whole,v.panini,!!other,turns?turns[9*f]:0,steadyOf(shot()),...TURNS.map(n=>v[n])].join();if(sig===drawn)return;drawn=sig;
  if(page.width!==Math.round(W*dpr)||page.height!==Math.round(H*dpr)){page.width=Math.round(W*dpr);page.height=Math.round(H*dpr)}
  Object.assign(page.style,{left:cv.offsetLeft+"px",top:cv.offsetTop+"px",width:W+"px",height:H+"px"});
  pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,W,H);pen.lineJoin=pen.lineCap="round";pen.font="600 12px system-ui,sans-serif";
  marks=(style==="off"?marked(t,v,r,f,W,H).filter(m=>m.o.id===marking.id):marked(t,v,r,f,W,H)).sort((a,b)=>(a.o.id===picked)-(b.o.id===picked));const taken=[];
  page.hidden=!marks.length&&!marking;                     // Chrome may show a canvas that was only cleared as it was before
  for(const m of marks){
-  const mine=m.o.id===picked,p=m.path=new Path2D(),[x0,y0,x1,y1]=m.box;
-  if(style==="box")p.rect(x0,y0,x1-x0,y1-y0);else for(const l of m.lines)l.forEach(([x,y],i)=>i?p.lineTo(x,y):p.moveTo(x,y));
-  pen.strokeStyle="rgba(0,0,0,.55)";pen.lineWidth=mine?5.5:4;pen.stroke(p);pen.strokeStyle=mine?"#fff3b0":"#e0a83a";pen.lineWidth=mine?3:1.8;pen.stroke(p)}
+  const mine=m.o.id===picked,box=new Path2D(),own=new Path2D(),[x0,y0,x1,y1]=m.box;
+  box.rect(x0,y0,x1-x0,y1-y0);for(const l of m.lines)l.forEach(([x,y],i)=>i?own.lineTo(x,y):own.moveTo(x,y));m.path=line<.5?box:own;
+  for(const[p,there]of[[box,1-line],[own,line]])if(there>0){pen.globalAlpha=there;pen.strokeStyle="rgba(0,0,0,.55)";pen.lineWidth=mine?5.5:4;pen.stroke(p);pen.strokeStyle=mine?"#fff3b0":"#e0a83a";pen.lineWidth=mine?3:1.8;pen.stroke(p)}
+  pen.globalAlpha=1}
  if(marking){
   const place=placer(v,r);if(frameOf(t)===marking.frame)for(const[yaw,pitch,on]of marking.clicks){const p=place(dir(yaw,pitch));if(!p)continue;pen.beginPath();pen.arc(p[0]*W,p[1]*H,5,0,7);pen.fillStyle=on?"#7ee081":"#ff7a6b";pen.fill();pen.strokeStyle="#000";pen.lineWidth=1.5;pen.stroke()}
   if(marking.drag){const[[a,b],[c,d]]=marking.drag;pen.setLineDash([6,4]);pen.strokeStyle="#fff";pen.lineWidth=1.5;pen.strokeRect(Math.min(a,c)*W,Math.min(b,d)*H,Math.abs(c-a)*W,Math.abs(d-b)*H);pen.setLineDash([])}}
@@ -183,5 +192,5 @@ async function steer(o,how){
   s.keys=[...kept,...made].sort((a,b)=>a.time-b.time);selK=-1});
  refresh();const n=byId(j.objects[0])||o;tell(`The camera keeps ${n.name} in view from ${j.start.toFixed(1)} to ${j.end.toFixed(1)} s, with ${j.keys.length} keyframes.${how==="follow"&&j.end<s.end-.1?" There it goes out of sight.":""}`)}
 function clear(){file={objects:[]};from=picked=drawn="";marks=[];removed=[];busy=null;marking=null;cv.classList.remove("pick");page.hidden=true;tell("")}
-for(const[k,t]of[["outline","Outline"],["box","Box"],["off","Off"]]){const b=el("button",{textContent:t,onclick:()=>{style=k;store.set("marks",k);rows()}});b.dataset.style=k;$("markstyle").append(b)}
-return{place:(v,r,yaw,pitch)=>placer(v,r)(dir(yaw,pitch)),down,move,up,endMarking,get marking(){return!!marking},aim,draw,hit,pick,load,clear,boundary,marked,get marks(){return marks},get picked(){return picked}}})();
+for(const[k,t,title]of[["outline","Outline","A box while the picture moves, the outline when it stands still"],["box","Box","Always a box"],["off","Off","No lines"]]){const b=el("button",{textContent:t,title,onclick:()=>{style=k;store.set("marks",k);rows()}});b.dataset.style=k;$("markstyle").append(b)}
+return{place:(v,r,yaw,pitch)=>placer(v,r)(dir(yaw,pitch)),down,move,up,endMarking,get marking(){return!!marking},aim,draw,hit,pick,load,clear,boundary,marked,get marks(){return marks},get picked(){return picked},get outlined(){return part}}})();

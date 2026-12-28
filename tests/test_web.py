@@ -359,7 +359,8 @@ def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSTANT_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); at = synthetic.MARKS
     (tmp_path / "out/projects").mkdir(parents=True); still = [thing(n, sight(0, *at[n][:2]), sight(.9, *at[n][:2])) for n in ("red", "yellow", "magenta", "cyan")]
     moving = thing("moving", sight(.1, 20, 0), sight(.3, 40, 20), sight(.7, -5, 5), seen=((.1, .4), (.6, .8)))
-    (tmp_path / "out/projects/a.objects.json").write_text(json.dumps(objects_of("a.insv", *still, moving)))
+    changing = thing("changing", *({**sight(t, 0, -40), "width": w, "height": h, "outline": [[-w / 2, -40 - h / 2], [w / 2, -40 - h / 2], [w / 2, -40 + h / 2], [-w / 2, -40 + h / 2]]} for t, w, h in ((.1, 4, 20), (.9, 20, 8))), seen=((.1, .9),))
+    (tmp_path / "out/projects/a.objects.json").write_text(json.dumps(objects_of("a.insv", *still, moving, changing)))
     s, app = web.server(film, tmp_path / "out", 0); app.prepare(); threading.Thread(target=s.serve_forever, daemon=True).start()
     try:
         with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/") as b:
@@ -378,8 +379,14 @@ def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
             b.js("change(()=>setOpt(shot(),'flowstate',true))"); b.wait("geometry.startsWith('flowstate')"); time.sleep(.5); fits("red", yaw=0)
             there = lambda t: b.js(f"(m=>m&&m.middle.map(x=>+x.toFixed(3)))(Objects.boundary({json.dumps(moving)},{t}))"); assert there(.05) is None and there(.5) is None and there(.9) is None and there(.7) == there(.65) == [-.087, .087, -.992]
             half = np.array(there(.2)); assert 25 < np.degrees(np.arctan2(half[0], -half[2])) < 33 and 9 < np.degrees(np.arcsin(half[1])) < 12                                         # half the way, on the sphere
+            box = lambda t, whole="false": b.js(f"(m=>m&&[m.box[2]-m.box[0],m.box[3]-m.box[1]])(Objects.marked({t},{{...viewAt(T),pitch:-40,whole:{whole}}},ratio(),15,1600,900).find(m=>m.o.name==='changing'))")      # its sides, at any time
+            for whole in ("false", "true"):
+                sides = np.array([box(t, whole) for t in np.linspace(.1, .9, 33)]); assert abs(np.diff(sides, axis=0)).max() < 1.6 * abs(sides[-1] - sides[0]).max() / 32 and sides[0][1] > 2 * sides[-1][1] and sides[-1][0] > 3 * sides[0][0]      # no jump half-way
+            assert box(.05) is None and box(.95) is None and b.js("Objects.outlined") == 1
+            b.js("window.least=[1,1];(function look(){const i=playing()?0:1;least[i]=Math.min(least[i],Objects.outlined);requestAnimationFrame(look)})()"); b.choose("#rate", "0.25"); b.click("#play"); b.wait("least[0]===0")            # boxes while it plays,
+            b.js("video.pause()"); b.wait("!playing()&&Objects.outlined===1"); b.js("least[1]=1;seek(.2)"); b.wait("least[1]===0&&Objects.outlined===1"); b.js("seek(.5)"); b.wait("!video.seeking&&seen===15&&Objects.outlined===1")
             middle = b.middle("#gl"); keys = b.js("JSON.stringify(shot().keys)"); b.drag(middle, middle, 0); assert b.js("Objects.picked") == "red" and b.js("JSON.stringify(shot().keys)") == keys
-            b.click("[data-tab=objects]"); assert b.js("document.querySelector('.thing.sel input').value") == "red" and b.js("document.querySelectorAll('.thing').length") == 5
+            b.click("[data-tab=objects]"); assert b.js("document.querySelector('.thing.sel input').value") == "red" and b.js("document.querySelectorAll('.thing').length") == 6
             b.drag(middle, (middle[0] + 60, middle[1])); assert b.js("shot().keys.length") == 2 and b.js("Objects.picked") == "red"                                                   # a drag that begins on an object steers
             b.click(".thing:nth-child(2) button"); assert b.js("Objects.picked") == "yellow"; b.click("[data-style=off]"); b.wait("$('marks').hidden&&!Objects.marks.length&&store.get('marks')==='off'"); b.click("[data-style=box]")
             b.click("#play"); time.sleep(.4); assert b.js("Objects.marks.length") >= 0 and not b.errors

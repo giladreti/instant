@@ -118,6 +118,10 @@ Sights are about 0.67 s apart (the X4's keyframes), closer where something is qu
 5. The outline on the screen is those corners through the view's projection. **The box in the view is the least and greatest x and y of them**, cut to the picture. Corners
    behind the camera are left out; with fewer than 2 in the picture nothing is drawn.
 
+**While the picture moves the page draws a box instead of the outline** (it plays, is scrubbed or steered, and for a quarter of a second after that; then the outline fades in). The
+shape of step 4 changes all at once half-way between two sights, which nobody minds in a picture that stands still. The box takes steps 4 and 5 for both p and q, and each
+of its sides is 1 - k of p's and k of q's, so it moves and grows without a jump. The switch below the list keeps it a box always, or shows nothing.
+
 In Python `objects.at(list_of_objects, t)` does 1 to 4 and `objects.box(view, size, outline)` 5. In JavaScript:
 
 ```js
