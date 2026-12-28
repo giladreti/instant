@@ -2,16 +2,22 @@
 passes()   blue and violet rims on dark things next to blown out light: a pass after the stitch
 lateral()  red and blue that a lens puts further in or out than green: measured in the clip, corrected in its lens pictures"""
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from . import lens, meta
+from . import jpeg, lens, meta, programs
 
+F = np.float32
 KERNELS = Path(__file__).parent / "kernels"
 BINS, CELL = 8, 32                             # as in defringe.cl: steps of brightness, pixels to a side of a cell
 RADII = np.linspace(0, 1, 26)                  # of half the lens picture's width
+LEAST = .3                                     # pixels of the colour planes. Of 371 pictures from good lenses none gave more than 0.22, those of the one bad camera 0.44 and more
+ENOUGH = 100                                   # tiles with edges near the rim; fewer gave up to 1.3 with good lenses
+GOOD = "X4",                                   # cameras that correct it themselves, in 50 clips and 38 photos, so nobody has to wait for it
 
 
 def source(strength, size, ten=False):
@@ -102,38 +108,88 @@ def corrected(y, u, v, centre, shift):
     return y, u + (more[1] - light) / 1.8556, v + (more[0] - light) / 1.5748
 
 
-def fit(pictures, centre, least=.15, rounds=2):
-    """The table of a lens from planes (y, u, v), all 0 if it has no error worth correcting. One round finds too little where a shift
-    is as wide as an edge, so what is left after correcting is measured again."""
-    shift = table(np.concatenate([shifts(*p, centre) for p in pictures]))
-    if abs(shift).max() < least:
-        return np.zeros_like(shift)
+def verdict(rows):
+    """Whether a picture shows that its lens has an error worth correcting; None if there are too few edges towards the rim to tell"""
+    if (np.isfinite(rows[:, 1:3]).all(1) & (rows[:, 0] > .7) & (rows[:, 0] < .95)).sum() < ENOUGH:
+        return None
+    return bool(abs(table(rows)).max() >= LEAST)
+
+
+def fit(pictures, centre, rounds=2, least=1):
+    """The table of a lens from planes (y, u, v), all 0 if one of them shows it to be good, or fewer than `least` different ones show it to be bad. One round finds too little where
+    a shift is as wide as an edge, so what is left after correcting is measured again."""
+    rows, used = [], []
+    for n, p in enumerate(pictures):
+        r = shifts(*p, centre)
+        bad = verdict(r)
+        if bad is False:
+            return np.zeros((2, len(RADII)))
+        if bad and len(used) < 3 and not any(np.array_equal(r, o) for o in rows):
+            rows.append(r)
+            used.append(p)
+        if n == 2 and not used:                                # a clip without edges: more pictures would only take time
+            break
+    if len(used) < least:
+        return np.zeros((2, len(RADII)))
+    shift = table(np.concatenate(rows))
     for _ in range(rounds - 1):
-        shift += table(np.concatenate([shifts(*corrected(*p, centre, shift), centre) for p in pictures]))
+        shift += table(np.concatenate([shifts(*corrected(*p, centre, shift), centre) for p in used]))
     return shift
 
 
-def measure(clip, times=(.1, .4, .7)):
-    """The table of the left and the right lens, from pictures at these parts of the clip"""
+def _planes(clip, track, second):
+    """A keyframe near this second of one lens, as `shifts` wants it, or the first of the clip where ffmpeg finds none. Other frames take seconds"""
     w, h = clip.size
     kind, top = (np.dtype("<u2"), 4) if clip.ten_bit else (np.dtype("u1"), 1)
-    out = []
-    for track, l in zip((1, 0), lens.parse(meta.offset(clip.meta))):
-        centre, pictures = [c / 2 for c in l.resized(w, h).c], []
-        for t in times:
-            second = t * clip.frames * int(clip.rate.split("/")[1]) / int(clip.rate.split("/")[0])
-            for only in (["-skip_frame", "nokey"], []):        # keyframes alone are quick, but after the last one there is none
-                raw = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *only, "-noaccurate_seek", "-ss", f"{second:.3f}", "-i", str(clip.path), "-map", f"0:v:{track}",
-                                      "-frames:v", "1", "-pix_fmt", "yuv420p10le" if clip.ten_bit else clip.pix_fmt, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
-                if raw:
-                    break
-            a = np.frombuffer(raw, kind).astype(np.float32) / top
-            y = a[:w * h].reshape(h // 2, 2, w // 2, 2).mean((1, 3))
-            u, v = a[w * h:].reshape(2, h // 2, w // 2) - 128
-            if not clip.full_range:
-                y, u, v = (y - 16) * (255 / 219), u * (255 / 224), v * (255 / 224)
-            pictures.append((y, u, v))
-        out.append(fit(pictures, centre))
+    for at in (second, 0):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-skip_frame", "nokey", "-noaccurate_seek", "-ss", f"{at:.3f}", "-i", str(clip.path), "-map", f"0:v:{track}",
+                              "-frames:v", "1", "-pix_fmt", "yuv420p10le" if clip.ten_bit else clip.pix_fmt, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+        if raw:
+            break
+    a = np.frombuffer(raw, kind).astype(np.float32) / top
+    if len(a) != w * h * 3 // 2:
+        raise ValueError(f"no picture at second {second:.1f}")
+    y = a[:w * h].reshape(h // 2, 2, w // 2, 2).mean((1, 3))
+    u, v = a[w * h:].reshape(2, h // 2, w // 2) - 128
+    return (y, u, v) if clip.full_range else ((y - 16) * (255 / 219), u * (255 / 224), v * (255 / 224))
+
+
+def _halves(picture):
+    """The same of both lenses of a photo, from its RGB"""
+    h, w = picture.shape[0], picture.shape[1] // 2
+    for a in (picture[:, :w], picture[:, w:]):
+        r, g, b = cv2.split(cv2.resize(a[:h // 2 * 2, :w // 2 * 2], (w // 2, h // 2), interpolation=cv2.INTER_AREA).astype(np.float32))
+        y = .2126 * r + .7152 * g + .0722 * b
+        yield y, (b - y) / 1.8556, (r - y) / 1.5748
+
+
+def measure(clip, times=(.4, .1, .7, .02, .25, .55, .85, .97)):
+    """The tables of the left and the right lens, float (2, 2, 26), from pictures at these parts of the clip. A lens has its error always: a single
+    picture without it, mostly the first, ends the search. Water on the lens guard shifts colours just so, but comes and goes"""
+    photo = list(_halves(jpeg.decode(clip.path.read_bytes()))) if clip.photo else None
+
+    def one(track, l):
+        pictures = [photo[1 - track]] if photo else (_planes(clip, track, t * float(clip.frames / Fraction(clip.rate))) for t in times)
+        return fit(pictures, [c / 2 for c in l.resized(*clip.size).c], least=1 if photo else 2)
+    with ThreadPoolExecutor(2) as pool:
+        return np.stack(list(pool.map(one, (1, 0), lens.parse(meta.offset(clip.meta)))))
+
+
+def in_photo(clip, picture, tables):
+    """What lateral.cl does, for the RGB picture of a photo"""
+    w, out = clip.size[0], picture.copy()
+    for i, (l, shift) in enumerate(zip(lens.parse(meta.offset(clip.meta)), tables)):
+        if np.any(shift):
+            a, c = picture[:, i * w:(i + 1) * w], l.resized(*clip.size).c
+            dx, dy = np.meshgrid(np.arange(w, dtype=np.float32) + .5 - F(c[0]), np.arange(len(a), dtype=np.float32) + .5 - F(c[1]))
+            r = np.hypot(dx, dy) + F(1e-3)
+            more = []
+            for k, s in zip((0, 2), shift):
+                s = np.interp(r / (w / 2), RADII, 2 * s).astype(F) / r
+                x, y = (np.arange(n, dtype=F) for n in (w, len(a)))
+                more.append(cv2.remap(a[..., k], x - s * dx, y[:, None] - s * dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).astype(F) - a[..., k])
+            light = F(.2126) * more[0] + F(.0722) * more[1]
+            out[:, i * w:(i + 1) * w] = np.rint(a + np.dstack([more[0] - light, -light, more[1] - light])).clip(0, 255)
     return out
 
 
@@ -147,14 +203,16 @@ def lateral_source(clip, l, shift):
             f"#define BINS {len(RADII)}\nconstant float SHIFT[] = {{{', '.join(f'{float(x):.6f}f' for x in np.ravel(shift))}}};\n" + (KERNELS / "lateral.cl").read_text())
 
 
-def lateral(clip, folder, tables):
-    """For the filter graph: the lines that take the planes [ly] [lu] [lv] [ry] ... to [lyc] [luc] [lvc] ..., corrected"""
+def lateral(clip, folder, tables, made=""):
+    """For the filter graph: the lines that take the planes [ly] [lu] [lv] [ry] ... to [lyx] [lux] [lvx] ..., corrected. made: what the names end in before"""
     w, h = clip.size
     g = []
     for n, l, t in zip("lr", lens.parse(meta.offset(clip.meta)), tables):
-        path = Path(folder) / f"lateral_{n}.cl"
-        path.write_text(lateral_source(clip, l, t))
+        if not np.any(t):
+            g += [f"[{n}{p}{made}]null[{n}{p}x]" for p in "yuv"]
+            continue
+        path = programs.file(folder, f"lateral{n}", lateral_source(clip, l, t))
         cl = lambda k: f"program_opencl=source={path}:kernel=lateral_{k}:inputs=3:size={w // 2}x{h // 2}"
-        g += [f"[{n}{p}]split=3[{n}{p}0][{n}{p}1][{n}{p}2]" for p in "y"] + [f"[{n}{p}]split=2[{n}{p}1][{n}{p}2]" for p in "uv"]
-        g += [f"[{n}y0]null[{n}yc]", f"[{n}u1][{n}y1][{n}v1]{cl('u')}[{n}uc]", f"[{n}v2][{n}y2][{n}u2]{cl('v')}[{n}vc]"]
+        g += [f"[{n}y{made}]split=3[{n}yx][{n}y1][{n}y2]", *(f"[{n}{p}{made}]split=2[{n}{p}1][{n}{p}2]" for p in "uv"),
+              f"[{n}u1][{n}y1][{n}v1]{cl('u')}[{n}ux]", f"[{n}v2][{n}y2][{n}u2]{cl('v')}[{n}vx]"]
     return g

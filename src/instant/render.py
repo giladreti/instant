@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, aistitch, alpha, autostitch, blockdenoise, color, coolingshell, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, programs, tap, view, watch
+from . import accessory, aistitch, alpha, autostitch, blockdenoise, color, coolingshell, defringe, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, programs, tap, view, watch
 
 F = np.float32
 MAP = 200, 100
@@ -75,6 +75,7 @@ class Clip:
     photo = False
     accessory = 0          # in front of the lenses, see accessory.TYPES
     fog = None             # a fog.Fog takes the veil of a fogged lens off the decoded pictures
+    lateral = None         # defringe.measure's tables take each lens's colour shift out of its pictures
 
     @property
     def ten_bit(self):
@@ -492,7 +493,11 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             g.append(sel + (",split[m0][l0];[m0]crop=16:16:0:0" + (",split[formats]" if video else "") + f",format={rgba},hwupload[main];[l0]" if name == "l" else ",") + f"{raw}extractplanes=y+u+v[{name}ya][{name}ua][{name}va]")
             g += [f"[{name}{p}a]format={gray},hwupload[{name}{p}]" for p in "yuv"]
         g += [f"[1:v]{clock},hwupload[params]", f"[2:v]{clock},hwupload[maps]"]
-        planes = "".join(f"[{l}{p}{'c' if lamp else ''}]" for l in "lr" for p in "yuv")
+        made = "c" if lamp else ""
+        if clip.lateral is not None:
+            g += defringe.lateral(clip, d, clip.lateral, made)
+            made = "x"
+        planes = "".join(f"[{l}{p}{made}]" for l in "lr" for p in "yuv")
         g.append(f"[main][params][maps]{planes}program_opencl=source={stitcher}:kernel=stitch:inputs=9:size={w}x{h}[rgb]")
         chain, taps = _chain(d, [*(p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)], size, rgba)
         for t in taps:

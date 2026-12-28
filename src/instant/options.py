@@ -127,7 +127,7 @@ def stitch_options(q, moving=False):
     g = q.add_argument_group("corrections", "defringe, deflicker and defog are our own, not the SDK's; see docs/own")
     g.add_argument("--denoise", action=argparse.BooleanOptionalAction, help="the SDK's denoisers; on by default\n"
                    "There is one for single pictures, another over 7 frames for video. A 10 bit clip gives a 10 bit video. For photos it is a local contrast, and from ISO 400 on a network, which needs --sdk")
-    add(g, "--defringe", type=percent, metavar="N", help=f"less blue and violet at bright edges, 0 to 100; default {DEFRINGE}\nThese are the rims next to blown out light. The default is 0 with --sdk-defringe")
+    add(g, "--defringe", type=percent, metavar="N", help=f"less blue and violet at bright edges, 0 to 100; default {DEFRINGE}\nThese are the rims next to blown out light. At any strength above 0 it also corrects a colour shift of the lenses, where the clip shows one. The default is 0 with --sdk-defringe")
     g.add_argument("--no-defringe", dest="defringe", action="store_const", const=0, help="as --defringe 0")
     g.add_argument("--deflicker", choices=FLICKER, metavar="HOW", help="take away the bands of flickering lamps: %(choices)s\n"
                    "Off by default. In place of the SDK's deflicker; not for photos. auto removes only what it recognises, 50 and 60 are the mains' Hz and remove without asking: "

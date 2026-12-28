@@ -70,13 +70,41 @@ def lens_picture(shift):
     red, b = moved(shift[0]), moved(shift[1]); luma = .2126 * red + .7152 * g + .0722 * b
     return luma, (b - luma) / 1.8556, (red - luma) / 1.5748
 
-def test_lateral():
+@pytest.mark.parametrize("ten", (False, True))
+def test_lateral(ten):
     y, u, v = lens_picture((.4, -.6)); t = defringe.fit([(y, u, v)], (300, 300)); far = (defringe.RADII > .78) & (defringe.RADII < .91)
     assert np.allclose(t[0, far], -.4, atol=.09) and np.allclose(t[1, far], .6, atol=.09) and abs(t[:, defringe.RADII < .45]).max() < .02
-    P = build(defringe.lateral_source(CLIP, LENS, t)); b8 = lambda a: a.round().clip(0, 255).astype(np.uint8)
+    P = build(defringe.lateral_source(SimpleNamespace(**{**vars(CLIP), "ten_bit": ten}), LENS, t)); k, kind, form = (4, np.uint16, cl.channel_type.UNORM_INT16) if ten else (1, np.uint8, cl.channel_type.UNORM_INT8); b8 = lambda a: (a * k).round().clip(0, 256 * k - 1).astype(kind)
     y_, u_, v_ = (img(b8(a)) for a in (cv2.resize(y, (1200, 1200), interpolation=cv2.INTER_LINEAR), u + 128, v + 128))
-    def run(k, *i): o = cl.Image(ctx, mf.WRITE_ONLY, cl.ImageFormat(cl.channel_order.R, cl.channel_type.UNORM_INT8), shape=(600, 600)); k(q, (600, 600), None, o, np.uint32(0), *i); a = np.empty((600, 600), np.uint8); cl.enqueue_copy(q, a, o, origin=(0, 0), region=(600, 600)); return a.astype(np.float32) - 128
+    def run(f, *i): o = cl.Image(ctx, mf.WRITE_ONLY, cl.ImageFormat(cl.channel_order.R, form), shape=(600, 600)); f(q, (600, 600), None, o, np.uint32(0), *i); a = np.empty((600, 600), kind); cl.enqueue_copy(q, a, o, origin=(0, 0), region=(600, 600)); return a.astype(np.float32) / k - 128
     u2, v2 = run(P.lateral_u, u_, y_, v_), run(P.lateral_v, v_, y_, u_); left = defringe.shifts(y, u2, v2, (300, 300)); left = left[left[:, 0] > .78]
     assert abs(np.nanmedian(left[:, 1:3], 0)).max() < .12
 
 def test_lateral_leaves_a_good_lens_alone(): assert (defringe.fit([lens_picture((0, .05))], (300, 300)) == 0).all()
+
+LENSES = [LENS, LENS]
+def rgb_of(planes, size=1200): return np.dstack([cv2.resize(c, (size, size), interpolation=cv2.INTER_LINEAR) for c in defringe.rgb(*planes)]).round().clip(0, 255).astype(np.uint8)
+
+def photo(monkeypatch, tmp_path, *shifts):
+    """A photo whose lenses have these shifts"""
+    a = np.hstack([rgb_of(lens_picture(s)) for s in shifts]); (tmp_path / "a.insp").write_bytes(b"")
+    monkeypatch.setattr(defringe.jpeg, "decode", lambda data: a); monkeypatch.setattr(defringe.lens, "parse", lambda offset: LENSES); monkeypatch.setattr(defringe.meta, "offset", lambda m: "")
+    return SimpleNamespace(size=(1200, 1200), photo=True, path=tmp_path / "a.insp", meta={}, camera="X5"), a
+
+def test_photo(monkeypatch, tmp_path):
+    c, a = photo(monkeypatch, tmp_path, (.5, -.7), (0, 0)); t = defringe.measure(c); far = (defringe.RADII > .78) & (defringe.RADII < .91)
+    assert np.allclose(t[0, 0, far], -.5, atol=.1) and np.allclose(t[0, 1, far], .7, atol=.1) and not t[1].any()
+    b = defringe.in_photo(c, a, t); assert (b[:, 1200:] == a[:, 1200:]).all() and (b[500:700, 500:700] == a[500:700, 500:700]).all()
+    left = defringe.shifts(*next(defringe._halves(b)), (300, 300)); left = left[(left[:, 0] > .78) & (left[:, 0] < .91)]; assert abs(np.nanmedian(left[:, 1:3], 0)).max() < .12
+    good = rgb_of(lens_picture((0, 0))).astype(int); m = 40; assert abs(b[m:-m, m:1200 - m] - good[m:-m, m:-m]).mean() < .6 * abs(a[m:-m, m:1200 - m] - good[m:-m, m:-m]).mean()
+
+def test_one_good_picture_clears_a_lens():
+    """Water on the lens guard shifts colours too, but not all the time"""
+    bad, other, good, dull = lens_picture((.6, -.6)), lens_picture((.5, -.6)), lens_picture((0, 0)), tuple(np.full((600, 600), v, np.float32) for v in (90, 0, 0)); fit = lambda *p, **k: defringe.fit(p, (300, 300), **k).any()
+    assert fit(bad, other, least=2) and fit(dull, bad, other, least=2) and not fit(bad, other, good) and not fit(dull, dull)
+    assert not fit(bad, bad, dull, least=2)                          # twice the same picture is one
+
+def test_few_edges_prove_nothing():
+    y, u, v = lens_picture((1.5, -1.5)); y[:, :450] = y[:, :450].mean(); u[:, :450] = v[:, :450] = 0
+    assert not defringe.fit([(y, u, v)], (300, 300)).any()
+    noise = np.random.default_rng(3).normal(0, 6, (3, 600, 600)).astype(np.float32); assert not defringe.fit([(noise[0] + 60, noise[1], noise[2])], (300, 300)).any()

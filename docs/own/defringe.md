@@ -12,14 +12,17 @@ Two different things put false colour at edges:
 - **Lateral colour error.** The lens images red, green and blue at slightly different sizes: blue on one side of a thing, orange on the other,
   growing towards the rim of the lens.
 
-Measured in the clips, shift of red and blue against green, in pixels of the colour planes (half the lens picture's resolution):
+Measured in 55 clips and 38 photos, the largest shift of red or blue against green, in pixels of the colour planes (half the lens picture's resolution), from three pictures a clip:
 
-| Clip | Largest shift |
+| | Largest shift |
 |---|---|
-| X4, X4 Air (two clips), X5 second clip, X6 | 0.15 at most: nothing to correct |
-| X5, first clip | red 0.7, blue 0.7, from 0.65 to 0.86 of the half width; inside that nothing |
+| X4, 48 of the user's clips, day, night and at sea, and all 38 photos | 0.13 at most, mostly 0.01: nothing to correct |
+| X4, two clips at sea, probably by water on the lens guards | 0.5 to 1.3, but **not all the time**: 0.02 at other moments of the same clip |
+| X4 Air (two clips), X5 second clip, X6 | 0.11 at most: nothing to correct |
+| X5, first clip | **0.6 on both lenses**, from 0.65 to 0.9 of the half width; inside that nothing. 0.44 to 0.76 at each of five moments |
 
-Two X5 clips differ, and so do the two lenses of one camera. So this **cannot be a table per camera model**; most clips look corrected already.
+(One more file of the 51 on the X4's card is an empty recording.) Two X5 clips differ, and so do the two lenses of one camera. So this **cannot be a table per camera model**; most cameras correct it themselves.
+Whether every clip of that X5 is like it is unknown: there is only the one, 3 seconds long.
 
 ## The method
 
@@ -33,9 +36,15 @@ Two X5 clips differ, and so do the two lenses of one camera. So this **cannot be
 
 There is no switch that a frame could flip and nothing carried between frames.
 
-**Lateral** (`measure(clip)`, then `lateral(...)` before the stitch): three pictures of each lens are cut into tiles; in each, red = a green + b + a shift d(green)/d(radius)
-by least squares, and the median by radius, strong edges counting more, is the shift. It is measured twice, the second time in the corrected planes.
-A lens with less than 0.15 pixel everywhere is left alone. Only the colour planes are changed.
+**Lateral** (`measure(clip)`, then `lateral(...)` before the stitch): pictures of each lens are cut into tiles; in each, red = a green + b + a shift d(green)/d(radius)
+by least squares, and the median by radius, strong edges counting more, is the shift. It is measured twice, the second time in the corrected planes. Only the colour planes are changed.
+
+A lens has its error always, water on it does not, and few edges prove nothing. So a picture counts only if it has 100 tiles with edges near the rim, and a lens is corrected only
+if **every** picture that counts, of eight over the clip, shows 0.3 pixel or more, and at least two different ones do. The first one that shows less ends the search, and so do three that do not count.
+With the median of three pictures alone, as at first, the two clips at sea would have been "corrected" by up to 1.3 pixels, also where they had no error.
+Of 371 pictures from good lenses that count, none shows more than 0.22; those of the bad X5 show 0.44 and more.
+
+Left alone, though they may need it: clips with a single keyframe, as other frames take seconds each to get, and clips with lens pictures of 1920x1920, as the X6 clip has, where too few tiles count.
 
 ## Results
 
@@ -57,10 +66,12 @@ By eye: on the X4 clip violet trunks and twigs turn grey, where the SDK leaves s
 X5 clip the SDK dulls the blue tank and patches of blue sky between twigs, ours does not. "Blue left" also counts things that are blue, so 0 is not the aim.
 Green fringes: none found in the clips, and nothing is done about them.
 
-Lateral, on the first X5 clip: the difference of blue and red across strong unclipped edges near the rim goes from 14.0 to 0.4 on one lens and from 24.5 to 7.8 on the other (one picture).
-Next to clipped light more of it stays (38 to 18). With all shifts 0 the output is that of the plain stitch, byte for byte.
+Lateral, on the first X5 clip, in flat views across the seam (1920x1080, 80 degrees): false colour at strong edges goes from 27 to 15, 33 to 17 and 25 to 17 of 255 where it changes anything.
+Orange and blue rims get about half as strong; next to clipped light more of them stays. **At normal size one has to look for it**; enlarged it is plain. Nothing got worse in these views.
+With all shifts 0 the output is that of the plain stitch, byte for byte.
 
-Time on Intel Iris Xe: 42 ms a frame at 5760x2880 for the pass, 4 ms for both lenses' colour planes. The measurement runs once per clip: 7 to 17 s where nothing needs correcting; the version that measures twice was not timed on the clip that does.
+Time on Intel Iris Xe: 42 ms a frame at 5760x2880 for the pass, 4 ms for both lenses' colour planes. In whole exports of 50 frames on a busy machine the graphics chip took about 10 ms more a frame (132 and 117 against 124 and 106).
+The measurement, on that busy machine: 1 to 2 s where nothing needs correcting, 15 s for the X5 that does (about twice that when it was busier). Once per clip, and never for an X4.
 
 ## Other ways
 
@@ -95,15 +106,15 @@ The gain in the room is small: the spill lies on light walls there, which ours s
 - Magenta fringes stay, for the sake of magenta things.
 - Orange rims are corrected only by the lateral part, and beside clipped light not fully.
 
-## Connecting it
+## How it is connected
 
-The pass: `passes=[*defringe.passes(50), *adjust.passes(sliders)]` for `render.frames` and `render.video`. Before the sliders, as the SDK does it, or a raised exposure looks like blown out light.
+The pass goes in front of the sliders, as the SDK does it, or a raised exposure looks like blown out light.
 
-The lateral part needs a hook in `render._run`, with `planes` handed down from `frames` and `video` (tried on a copy, not merged):
+The lateral part belongs to `--defringe`, at any strength: `cli.settle` asks `cli.lens_colour`, which puts the tables in `clip.lateral`, or None. `render._run` then has the lines of `defringe.lateral` between the upload
+(or our deflicker) and the stitch, for videos and frames, and so for the web page's full-quality picture; `Photo.stitch` corrects the decoded picture (`in_photo`). With None nothing in the graph differs.
+`--plain`, `--no-defringe` and `--sdk-defringe` leave it out, and so does the quick preview. `instant` says so when it corrects a clip.
 
-```python
-g += planes(d) if planes else []                 # before the stitch's own line
-lenses = "".join(f"[{i}{'c' if planes else ''}]" for i in ("ly", "lu", "lv", "ry", "ru", "rv"))
-```
-
-`lenses` then takes the place of `[ly][lu][lv][ry][ru][rv]`, and the caller gives `planes=lambda d: defringe.lateral(clip, d, tables)` where `tables = defringe.measure(clip)` is not all 0.
+- An **X4 is not measured at all** (`GOOD`), as none ever needed it: its clips cost no time.
+- Other cameras are measured once per clip; the result is kept in `~/.cache/instant`.
+- The stitches that look at the pictures see them uncorrected: they go by brightness, which is the same. Fusion sees colours, but means of large areas.
+- Not tried on a real photo that needs it: there is none. Tested on a made-up one.

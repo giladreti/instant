@@ -1,6 +1,9 @@
 """instant: stitch Insta360 clips with the MediaSDK's own arithmetic."""
+import contextlib
+import hashlib
 import json
 import os
+import subprocess
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -75,6 +78,7 @@ def settle(a, c, start=0, count=0):
     if a.defringe is None:
         w, h = a.size
         a.defringe = DEFRINGE if on and not a.sdk_defringe and w % 4 == h % 4 == 0 else 0
+    c.lateral = lens_colour(a, c) if a.defringe else None
     if a.denoise is None:
         a.denoise = on
         if on and c.photo and c.camera == "X4" and photodenoise.iso(c.path.read_bytes()) >= photodenoise.NETWORK_FROM and not has_sdk(a):
@@ -87,6 +91,33 @@ def settle(a, c, start=0, count=0):
         a.sdk_deflicker = False                                   # it smears what moves: a fan's five blades became ten pale ones
         if on and count and any(deflicker.frames(c, start, count)):
             say(a, "the camera noted lamps that flicker; if you see it, try --deflicker auto, or --sdk-deflicker, which smears moving things")
+
+
+def lens_colour(a, c):
+    """What corrects the colour shift of this clip's lenses, or None if they have none to speak of. Kept, as measuring takes seconds"""
+    if c.camera in defringe.GOOD:
+        return None
+    try:
+        kept = draft.folder(c.path) / f"lens-colour-{hashlib.sha256(Path(defringe.__file__).read_bytes()).hexdigest()[:8]}.npy"
+        with contextlib.suppress(OSError, ValueError, EOFError):
+            return shifted(a, np.load(kept))
+        tables = defringe.measure(c)
+    except (ValueError, OSError, subprocess.CalledProcessError) as e:
+        say(a, f"the colour shift of the lenses could not be measured and is not corrected: {e}")
+        return None
+    with contextlib.suppress(OSError):
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        part = kept.with_name(f"{os.getpid()}.npy")
+        np.save(part, tables)
+        part.replace(kept)
+    return shifted(a, tables)
+
+
+def shifted(a, tables):
+    if not tables.any():
+        return None
+    say(a, f"the lenses of this clip put red and blue up to {2 * abs(tables).max():.1f} pixels beside green, which defringe corrects")
+    return tables
 
 
 def lamp(a, c, start, count):

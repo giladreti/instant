@@ -86,3 +86,18 @@ def test_no_name_is_defined_twice(path):
     brought = {a.asname or a.name.split(".")[0] for n in body if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
     assert len(made) == len(set(made)) and not brought & set(made)
 
+
+
+def test_lens_colour(monkeypatch, tmp_path, capsys):
+    """Measured once for a clip, and only where defringe is on and the camera may need it"""
+    import numpy as np
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); asked = []; bad = np.zeros((2, 2, 26)); bad[0, 1, 20] = .6
+    monkeypatch.setattr(cli.defringe, "measure", lambda c: asked.append(c) or bad)
+    for camera, *options in ("X4",), ("X5", "--plain"), ("X5", "--no-defringe"), ("X5", "--sdk-defringe"): assert ask(monkeypatch, *options, c=clip(camera, tmp=tmp_path))[1].lateral is None
+    assert not asked
+    c = clip("X5", tmp=tmp_path)
+    for _ in range(2): assert (ask(monkeypatch, c=c)[1].lateral == bad).all()
+    assert len(asked) == 1 and "up to 1.2 pixels" in capsys.readouterr().err
+    (tmp_path / "a.insv").write_bytes(b"other"); monkeypatch.setattr(cli.defringe, "measure", lambda c: 0 * bad); assert ask(monkeypatch, c=clip("X5", tmp=tmp_path))[1].lateral is None
+    def fails(c): raise ValueError("no picture")
+    (tmp_path / "a.insv").write_bytes(b"a third"); monkeypatch.setattr(cli.defringe, "measure", fails); assert ask(monkeypatch, c=clip("X5", tmp=tmp_path))[1].lateral is None and "no picture" in capsys.readouterr().err

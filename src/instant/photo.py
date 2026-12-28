@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import coolingshell, fusion as fuser, jpeg, meta, parallax, photodenoise, programs, render
+from . import coolingshell, defringe, fusion as fuser, jpeg, meta, parallax, photodenoise, programs, render
 
 F = np.float32
 
@@ -28,6 +28,7 @@ class Photo:
     space = "bt709", 3          # not used: the picture is RGB already
     photo = True
     accessory = 0
+    lateral = None              # as in render.Clip
 
     @classmethod
     def open(cls, path):
@@ -62,6 +63,8 @@ class Photo:
         """The stitched picture, uint8 (h, w, 3), RGB. fusion, passes, look, shell: as in render.frames. denoise: see photodenoise.denoise, also for sdk"""
         data = self.path.read_bytes()
         picture = jpeg.decode(data)
+        if self.lateral is not None:
+            picture = defringe.in_photo(self, picture, self.lateral)
         tables = self.tables(size, picture, stabilise, stitch, look, fusion, coolingshell.on(self, shell))
         (w, h), (sh, sw) = size, picture.shape[:2]
         with tempfile.TemporaryDirectory(prefix="instant-") as d, contextlib.ExitStack() as ends:

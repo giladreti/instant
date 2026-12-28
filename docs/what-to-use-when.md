@@ -47,6 +47,7 @@ More: [parallax](own/aiflow.md), [AI stitch](sdk/ai-stitch.md).
 | Dark ground under a bright sky, or a dramatic picture | `--look hdr`, with `--look-strength 50` for less |
 | Black and white | `--look bw` |
 | Violet rims at bright edges | nothing, `--defringe` is on; give a number above 50 for more |
+| Orange and blue rims towards the seam | nothing: `--defringe` measures the lenses and corrects them if they need it |
 | Flickering lamps that you can see, and the SDK is installed | `--sdk FOLDER --sdk-deflicker`; it acts where the camera noted flicker. Off by default, as it smears whatever moves: a fan's five blades became ten pale ones |
 | A milky patch that stays put while the camera moves | `--defog 100`, less if shaded ground gets too dark; clips of 24 seconds or more ([how](own/fog.md)) |
 | Grain or blocks in a very narrow view | a wider view or a smaller output; [a stronger clean-up only smears](own/clean.md) |
