@@ -7,9 +7,8 @@ from . import optflow
 from .alpha import F
 
 ROWS, COLS = 1080, 60
-N, STRIDE, H, SEARCH = 60, 17, 35, 52                # rows of blocks and their distance, block height, height searched
-DEG = F(400) / F(ROWS)                               # degrees per pixel
-MAX_TAN, FAR, MAX_RIGHT = F(1), F(.37) / DEG * F(1.414), F(1.111) / DEG
+N = 60                                               # rows of blocks
+MAX_TAN = F(1)
 EXCLUDED = [1, 2, 3, 58, 59]                         # rows of blocks at -190 to -170 and 170 to 190 degrees, less one
 HISTORY, PERIOD = 10, 20
 _lr = lambda v: int(np.rint(v))
@@ -19,17 +18,17 @@ def _norm(d):
     return F(np.sqrt(float(d[0]) * float(d[0]) + 0. + float(d[1]) * float(d[1])))
 
 
-def _cut(x, y, w, h, bw, bh=ROWS):
+def _cut(x, y, w, h, bw, bh):
     """The part of a rectangle inside the strip"""
     a, b, c, d = max(x, 0), max(y, 0), min(x + w, bw), min(y + h, bh)
     return (a, b, c - a, d - b) if c > a and d > b else (0, 0, 0, 0)
 
 
-def _keep_inside(rect, d, cols):
+def _keep_inside(rect, d, cols, rows):
     """Shorten a block so that it stays inside the strip after the move d; also returns where it lands"""
     dx, dy = _lr(d[0]), _lr(d[1])
     x, y, w, h = rect
-    to = _cut(x + dx, y + dy, w, h, cols) if w > 0 and h > 0 else (0, 0, 0, 0)
+    to = _cut(x + dx, y + dy, w, h, cols, rows) if w > 0 and h > 0 else (0, 0, 0, 0)
     return (rect if to[2] >= w and to[3] >= h else (to[0] - dx, to[1] - dy, to[2], to[3])), to
 
 
@@ -83,17 +82,23 @@ def likeness(block, window):
 class Dynamic:
     """One clip. Frames must come in order."""
 
-    def __init__(self, maps, blur, excluded=EXCLUDED, farthest=28., angle=.99, shortest=3, across=7):
-        """maps: the two unstabilised strips of lens coordinates (left, right). across: blocks side by side"""
-        self.cols = cols = maps[0].shape[1]
+    def __init__(self, maps, blur, excluded=EXCLUDED, farthest=28., angle=.99, shortest=3, across=7, deg=F(400) / F(ROWS), right=None, apart=None):
+        """maps: the two unstabilised strips of lens coordinates (left, right), or where the two have no picture. across: blocks side by side.
+        deg: degrees per pixel. right: how far a match may be to the right. apart: how much the rows of one stretch may differ on the first frame"""
+        self.rows, self.cols = rows, cols = maps[0].shape[:2]
         self.w = w = cols // across
+        self.h = h = 2 * rows // (N + 1)
+        self.stride, self.tall = stride, tall = h // 2, int(h * 1.5)          # distance of the rows of blocks, height searched
+        self.deg, self.far = deg, F(.37) / deg * F(1.414)
+        self.right = F(1.111) / deg if right is None else F(right)
+        self.apart = F(2.963) / deg if apart is None else F(apart)
         self.blur, self.excluded, self.shortest = blur, excluded, shortest
         self.farthest, self.angle = F(farthest), F(angle)
         self.frame_no = 0
-        self.valid, self.search = usable(*maps)
-        self.blocks = [[(w * c, r * STRIDE, w, H) for c in range(across) if w * c <= right]
-                       + ([(cols - w, r * STRIDE, w, H)] if cols - right <= 2 else []) for r, right in enumerate(self.valid)]
-        self.windows = [_cut(x, r * STRIDE - (SEARCH - H) // 2, cols, SEARCH, cols) for r, x in enumerate(self.search)]
+        self.valid, self.search = usable(*maps, stride, h)
+        self.blocks = [[(w * c, r * stride, w, h) for c in range(across) if w * c <= right]
+                       + ([(cols - w, r * stride, w, h)] if cols - right <= 2 else []) for r, right in enumerate(self.valid)]
+        self.windows = [_cut(x, r * stride - (tall - h) // 2, cols, tall, cols, rows) for r, x in enumerate(self.search)]
         self.final = [None] * N                     # per row (likeness, move, rect)
         self.status = [None] * N                    # per row its last results (kind, likeness): 0 lost, 1 followed, 2 new, 3 not renewed
         self.failed = np.zeros(N, bool)
@@ -126,10 +131,11 @@ class Dynamic:
     def _match(self, left, right, rows, texture):
         """Per row the candidates (CoarseBlockMatching, CalcPossibleMatches)"""
         out = [[] for _ in range(N)]
+        H, SEARCH = self.h, self.tall
         for r in rows:
             blocks, (sx, sy, sw, sh) = self.blocks[r], self.windows[r]
             area = right[sy:sy + SEARCH]
-            pad = np.zeros((54, cv2.getOptimalDFTSize(self.cols)), F)
+            pad = np.zeros((cv2.getOptimalDFTSize(SEARCH), cv2.getOptimalDFTSize(self.cols)), F)
             pad[:SEARCH, :self.cols] = area
             spec = cv2.dft(pad, nonzeroRows=SEARCH)
             s, q = cv2.integral2(area, sdepth=cv2.CV_32S, sqdepth=cv2.CV_64F)
@@ -168,7 +174,7 @@ class Dynamic:
         """The best place for a block within a quarter of its width of the hint"""
         hx, hy = hint
         ix = _lr((F(self.w // 2 + block[0]) + hx) - F(origin[0] + self.w // 2))
-        iy = _lr((F(H // 2 + block[1]) + hy) - F(origin[1] + H // 2))
+        iy = _lr((F(self.h // 2 + block[1]) + hy) - F(origin[1] + self.h // 2))
         n = self.w // 2
         if m is None or min(ix, iy) < -n or ix >= m.shape[1] + n or iy >= m.shape[0] + n:
             return None
@@ -186,7 +192,7 @@ class Dynamic:
         x = self.blocks[r][min(j for *_, j in run)][0]
         if n == 1:
             score, d, _ = run[0]
-            agree, rect = F(.261), (x, r * STRIDE, self.w, H)
+            agree, rect = F(.261), (x, r * self.stride, self.w, self.h)
         else:
             total, sx, sy = F(0), F(0), F(0)
             for v, d, _ in run:
@@ -203,12 +209,12 @@ class Dynamic:
                         a, b = run[i][1], run[j][1]
                         agree = agree + (((a[0] * b[0]) + F(0)) + a[1] * b[1]) / norms[i] / norms[j]
             agree = agree / F(n * (n - 1) // 2) * F(.3)
-            rect = _cut(x, r * STRIDE, n * self.w, H, self.cols)
+            rect = _cut(x, r * self.stride, n * self.w, self.h, self.cols, self.rows)
         size = _norm(d)
         with np.errstate(divide="ignore", invalid="ignore"):
-            if size > FAR and abs(d[1] / d[0]) > MAX_TAN or size > self.farthest or d[0] > MAX_RIGHT:
+            if size > self.far and abs(d[1] / d[0]) > MAX_TAN or size > self.farthest or d[0] > self.right:
                 return None
-        rect, _ = _keep_inside(rect, d, self.cols)
+        rect, _ = _keep_inside(rect, d, self.cols, self.rows)
         return Match(rect, d, score, (F(rect[2]) / F(self.cols) * F(.2) + agree) + score * F(.5))
 
     # rows that move alike
@@ -230,7 +236,7 @@ class Dynamic:
                 if angle is not None:
                     a, b = _norm(means[r - 1]), _norm(d)
                     together = apart <= limit
-                    if a > FAR and b > FAR:
+                    if a > self.far and b > self.far:
                         p = means[r - 1]
                         together &= not angle > ((p[0] * d[0] + F(0)) + d[1] * p[1]) / a / b
                 if together:
@@ -255,19 +261,19 @@ class Dynamic:
 
     def _follow(self, r, d):
         """FindFriendMatch: the candidate of row r that fits the move d best"""
-        wide, size, found = F(5.926) / DEG, _norm(d), []
+        wide, size, found = F(5.926) / self.deg, _norm(d), []
         for m in self.possible[r]:
             n = _norm(m.d)
             same = (((m.d[0] * d[0]) + F(0)) + m.d[1] * d[1]) / size / n if size > F(1e-8) and n > F(1e-8) else F(.87)
             near = F(1) - abs(size - n) / wide
-            if FAR <= size or F(1) - (F(.8889) / DEG) / wide <= near:
-                a, b = (F(0), F(1)) if FAR > size else (F(.5), F(.5))
+            if self.far <= size or F(1) - (F(.8889) / self.deg) / wide <= near:
+                a, b = (F(0), F(1)) if self.far > size else (F(.5), F(.5))
                 found.append(m.ranked((same * a + near * b) * F(.3) + F(.7) * m.rank))
         return best(found) if found else None
 
     def _next(self, last, r):
         """FindFriendMatch: the candidate of row r that carries on from the match `last` of a neighbouring row"""
-        wide, size, tiny, found, small = F(5.926) / DEG, _norm(last.d), F(.926) / DEG, [], False
+        wide, size, tiny, found, small = F(5.926) / self.deg, _norm(last.d), F(.926) / self.deg, [], False
         for m in self.possible[r]:
             n = _norm(m.d)
             if tiny > size or tiny > n:
@@ -281,7 +287,7 @@ class Dynamic:
                 ok = self.angle <= same
             dx, dy = float(m.d[0] - last.d[0]), float(m.d[1] - last.d[1])
             near = F(1. - np.sqrt(dx * dx + 0. + dy * dy) / float(wide))
-            if ok and F(1) - (F(2.963) / DEG) / wide <= near and (F(1) - (F(1.185) / DEG) / wide <= near or not small):
+            if ok and F(1) - (F(2.963) / self.deg) / wide <= near and (F(1) - (F(1.185) / self.deg) / wide <= near or not small):
                 found.append(m.ranked((same * F(.5) + near * F(.5)) * F(.3) + F(.7) * m.rank))
         return best(found) if found else None
 
@@ -316,7 +322,7 @@ class Dynamic:
                 self.winners[a:b + 1] = [None] * (b - a + 1)
 
     def _filter_regions(self):
-        limit = F(2.963) / DEG
+        limit = self.apart
         self._drop_short(self._of_winners(limit))
         self._drop_short(self._of_winners(limit, self.angle))
         self.failed |= [w is None for w in self.winners]
@@ -360,7 +366,7 @@ class Dynamic:
                 dx = lambda s, r: s[r].d[0] if r in s else F(0)
                 parts = []
                 for r in range(lo, hi + 1):
-                    if abs(dx(one, r) - dx(two, r)) <= F(1.4815) / DEG:
+                    if abs(dx(one, r) - dx(two, r)) <= F(1.4815) / self.deg:
                         continue
                     if parts and parts[-1][1] == r - 1:
                         parts[-1][1] = r
@@ -448,7 +454,7 @@ class Dynamic:
         for r, f in enumerate(self.final):
             if f is None:
                 continue
-            (x, y, w, h), to = _keep_inside(f[2], f[1], self.cols)
+            (x, y, w, h), to = _keep_inside(f[2], f[1], self.cols, self.rows)
             v = likeness(left[y:y + h, x:x + w], right[to[1]:to[1] + h, to[0]:to[0] + w])
             self.final[r] = v, f[1], (x, y, w, h)
             self._push(r, int(v > F(.8)), v)
@@ -462,7 +468,7 @@ class Dynamic:
         if self.frame_no % PERIOD == 0:
             again |= ~self.still
         again[self.excluded] = False
-        regions, out = self._of_final(F(1.4815) / DEG), []
+        regions, out = self._of_final(F(1.4815) / self.deg), []
         for a, b in _spans(again):
             hints = []
             for ra, rb, d in regions:
@@ -507,7 +513,7 @@ class Dynamic:
         for r, v in enumerate(votes):
             if v:
                 self.winners[r], kind[r] = best(v), 2
-        for a, b, _ in self._of_winners(F(1.4815) / DEG, self.angle):
+        for a, b, _ in self._of_winners(F(1.4815) / self.deg, self.angle):
             if b - a + 1 < self.shortest:
                 for r in range(a, b + 1):
                     if kind[r]:
@@ -517,7 +523,7 @@ class Dynamic:
                 self._renew(r, self.winners[r])
             elif k == 3 and self.status[r] is not None:
                 self._push(r, 3, self.final[r][0])
-        for a, b, _ in self._of_final(F(5.926) / DEG):
+        for a, b, _ in self._of_final(F(5.926) / self.deg):
             if b - a + 1 < self.shortest:
                 for r in range(a, b + 1):
                     self._clear(r)
@@ -527,10 +533,10 @@ class Dynamic:
     def _flow(self):
         """UpdateFlowMapAveForMergedPtdis2: the moves of this frame and the last averaged, on a grid ten times coarser"""
         now, before = (self.mean, self.failed.copy()), self.before or (self.mean, self.failed.copy())
-        out, half, one = np.zeros((ROWS // 10, COLS // 10, 2), F), F(.5), F(1)
+        out, half, one = np.zeros((self.rows // 10, COLS // 10, 2), F), F(.5), F(1)
         for k in range(1, N + 1):
             i, j = k - 1, k % N
-            y0, y1 = F(k * STRIDE) / F(10), F((ROWS if k == N else k * STRIDE) + STRIDE) / F(10)
+            y0, y1 = F(k * self.stride) / F(10), F((self.rows if k == N else k * self.stride) + self.stride) / F(10)
             if before[1][i] and before[1][j] and now[1][i] and now[1][j]:
                 continue
             ends = []
@@ -539,14 +545,14 @@ class Dynamic:
                 a = b if failed[i] else a
                 ends.append((a, a if failed[j] else b))
             (p, q), (a, b) = ends
-            for y in range(int(y0), ROWS):
+            for y in range(int(y0), self.rows):
                 if not y1 > F(y):
                     break
                 u = (F(y) - y0) / (y1 - y0) - half
                 t = min(max(u + u + half, F(0)), one)
                 out[y % len(out), 1:5] = (p * (one - t) + q * t) * half + (t * b + (one - t) * a) * half
         self.before = now
-        return cv2.resize(out, (COLS, ROWS), interpolation=cv2.INTER_LINEAR)
+        return cv2.resize(out, (COLS, self.rows), interpolation=cv2.INTER_LINEAR)
 
     def __call__(self, left, right):
         """The flows left to right and right to left between the two strips"""
@@ -594,12 +600,16 @@ def _spans(flags, end=True):
     return out
 
 
-def usable(left, right):
-    """InitNoBlackArea: how far to the right the left lens has a picture, and from where on the right lens has, for every row of blocks"""
+def usable(left, right, stride, h):
+    """InitNoBlackArea, InitNoBlackAreaUsingMask: how far to the right the left lens has a picture, and from where on the right lens has, for every row of blocks"""
     ends = []
     for m, back in ((left, True), (right, False)):
         m = cv2.resize(m, None, fx=.5, fy=.5, interpolation=cv2.INTER_LINEAR)
         w = m.shape[1]
+        if m.ndim == 2:
+            good = m == 0
+            ends.append(np.where(good.any(1), w - 1 - good[:, ::-1].argmax(1) if back else good.argmax(1), 0))
+            continue
         good = (np.abs(np.diff(m, axis=1)) < .1).all(2)                     # between columns c and c + 1
         here = m[:, 1:] if back else m[:, :-1]
         good &= ((here > F(1e-8)) & (F(1) - here > F(.001))).all(2)
@@ -608,7 +618,7 @@ def usable(left, right):
             ends.append(np.where(good.any(1), w - 1 - good[:, ::-1].argmax(1), 0))
         else:
             ends.append(np.where(good.any(1), good.argmax(1), 0))
-    rows = [(r * STRIDE // 2, (r * STRIDE + H) // 2) for r in range(N)]
+    rows = [(r * stride // 2, (r * stride + h) // 2) for r in range(N)]
     return [int(ends[0][a:b].min()) * 2 + 1 for a, b in rows], [int(ends[1][a:b].max()) * 2 for a, b in rows]
 
 

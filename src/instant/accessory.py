@@ -68,29 +68,13 @@ def _scale(kind, xi, k, focal, at90):
             return num / den
 
 
-FOUND = {1: 11, 4: 11, 3: 10, 5: 12}           # offset_state -> type, GetMetaAccessoryType (0x4ffe760)
-
-
-def number(name, camera, state=0):
-    """The SDK's number for one of TYPES on this camera, or for "auto" what the clip's offset_state says"""
-    if name == "auto":
-        if camera != "X4" or state not in FOUND:
-            raise ValueError("this clip does not say what was in front of the lenses; choose it")
-        return FOUND[state]
+def number(name, camera):
+    """The SDK's number for one of TYPES on this camera"""
     n = 21 if name == "nd-filter" and camera == "X4 Air" else TYPES[name]
     known = {**TARGET.get(camera, {}), **({14: 115} if camera == "X5" else AIR[131] if camera == "X4 Air" else {})}
     if n not in known:
         raise ValueError(f"the SDK knows no {name} for the {camera}")
     return n
-
-
-def noted(clip):
-    """One of TYPES, what the clip itself says was in front of the lenses, or None where it says nothing or leaves it open"""
-    try:
-        n = number("auto", clip.camera, clip.meta.get("offset_state", 0))
-    except ValueError:
-        return None
-    return next(k for k, v in TYPES.items() if v == n)
 
 
 def target(camera, lens, kind, state=0):

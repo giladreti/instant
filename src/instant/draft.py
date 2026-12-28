@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, flowstate, gyro, meta, render, view
+from . import accessory, flowstate, guess, gyro, meta, render, view
 
 F = np.float32
 THUMBS, THUMB = 6, (480, 270)                  # pictures along a clip and their size
@@ -101,9 +101,8 @@ def make(clip, progress=None):
 def table(clip, front="auto"):
     """float32 (100, 200, 5): for directions seen from the camera, where they are in the two lenses side by side (u, v and u, v, 0 to 1)
     and how much the left one counts. front: what was on the lenses, as --accessory has it"""
-    name = accessory.noted(clip) if front == "auto" else front
     c = replace(clip, path=clip.path)
-    c.accessory = accessory.number(name, clip.camera, clip.meta.get("offset_state", 0)) if name not in (None, "none") else 0
+    c.accessory = guess.front(clip, front)
     t = render.Template(c, (320, 160), stabilise=False)
     _, maps = t.tables(*t.geometry(0))
     return np.stack(np.split(maps[:500], 5), -1).astype(F)

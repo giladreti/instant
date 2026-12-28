@@ -61,22 +61,110 @@ FlowState, the draw call and the colour matrix know nothing of accessories.
 
 ## `-1`: found by the SDK itself
 
-With type -1 `RenderModelCreator::DetectedAccessoryType` (0x4fdcfb0) chooses. Read, not rebuilt: the last step is a classifier.
+With type -1 `RenderModelCreator::DetectedAccessoryType` (0x4fdcfb0) chooses. Ours: `guess`. *Run* means seen in the running SDK, on our clips and on copies whose notes were
+changed (`tools/oracle/renote.py`, captures with `tools/oracle/accauto.gdb`); *read* means only read in its code.
 
-1. A lens type in the clip's offset that already belongs to an accessory gives 1, 7 or 8.
-2. `GetMetaAccessoryType` (0x4ffe760): the clip's `offset_state` (field 68): 1 and 4 give type 11, 2: 8, 3: 10 (X4 Air 20), 5: 12, 6: 13 (X3, X4), 7, 8, 9: 14, 15, 16 (X4 Air 21),
-   10: 10, 11: 9, anything else 0. A type the camera does not support becomes 0.
-3. On X5, X4 Air and X6 a hall sensor's value in the metadata (`GetMetaAccessoryTypeByHall`, 0x4ffd240) of 1 or 2 means guard A or S and wins; 3 and 4 mean undecided.
-4. Where that leaves it open (state 6 on X4, no hall value on the others) frames of the clip go through a HOG and SVM classifier
-   (`AlgDetectedAccessoryType`, 0x4fdc110, with `models/cameraaccessory/*.xml`).
+### Who decides
 
-Our X4 clip and all 38 photos have a 4 there, which gives lens guard A; the X5 clip has 10, those of X4 Air and X6 have 0.
+| | Rule | Where | |
+|---|---|---|---|
+| 1 | The lens type in the clip's own offset, 17 to 29, belongs to an accessory of an older camera: types 1, 7 or 8. None of our four cameras has such a lens, so ours leaves this out. | `GetEAccessoryTypeFromlensType` 0x4ffd2a0, `OffsetUtil::GetAccessoryType` 0x61902e0 | read |
+| 2 | Sensor, on X5, X4 Air and X6 only: metadata field 104 (`guard_detected_type`). 1: guard A (11), 2: guard S (12), 5 to 8: nothing; 3, 4, none or anything else leave it open. | `GetMetaAccessoryTypeByHall` 0x4ffd240, table 0x4776B80 | run: X5 1, 2, 3, 4, 5, 8, X4 Air 1, 5, X6 2, 5; the rest read. X4 ignores it: run |
+| 3 | Note: `offset_state`, field 68. 1 and 4: 11, 2: 8, 3: 10 (X4 Air 20), 5: 12, 6: 13, 7, 8, 9: 14, 15, 16 (X4 Air 21), 10: 10, 11: 9, else 0. | `GetMetaAccessoryType` 0x4ffe760 | run: X4 none and 0 to 11; behind a sensor's 5: X5 5, 6, 8, 10, 11, X4 Air 3, 5, 7, 10, X6 4, 7, 10; the rest read |
+| 4 | A type the camera does not have becomes 0. X4 has 9 to 13, X5 9 to 12 and 14 to 16, X4 Air 11, 12 and 19 to 21, X6 9 to 12. | the same, with `Supported...Accessories` | run for X4 2, 7, 8, 9, X5 6, X6 7 |
+| 5 | X4: the note stands, but for 13 (state 6) the pictures decide. | 0x4fdcfb0 | run, all states |
+| 6 | X5, X4 Air, X6: a sensor's 1 or 2 wins over everything. | 0x4fdcfb0 | run, also against a note of 10 |
+| 7 | The sensor leaves it open: the pictures decide, whatever the note says. | 0x4fdcfb0 | run: X5 with every state, X4 Air 0, 1, 3, 5, 7, 10, 11, X6 0, 3, 4, 10 |
+| 8 | The sensor says nothing is on (5 to 8): the note stands, but if it is a dive case the pictures decide. | 0x4fdcfb0 | run |
 
-Without the option (type 0, the SDK's default) none of this is looked at. `--accessory auto` does the first two steps where they decide, on X4, and says so where the
-SDK would go on to the hall sensor or the classifier.
+So the note alone counts on X4 only. An X5 clip that notes a guard but has no sensor value gets what its pictures say, which can only be a dive case or nothing.
 
-Run with `-1`, the SDK chose guard A for our X4 clip (from the clip's note), the dive case in air for X5 (hall value 100, then the classifier), and nothing for X6 and X4 Air;
-the pictures equal ours with these types.
+### The pictures
+
+`AlgDetectedAccessoryType` (0x4fdc110) takes them from `GetFramesForAlgorithm` (0x5002030) to `RunAlgoForProtector` (0x4fda1a0). Trimming the export changes nothing: they are the clip's.
+
+- Clip: the up to three pictures the camera stored in record 22 of the trailer, as for the [cooling shell](cooling-shell.md): NV12, both lenses side by side, 1664x832 on our clips. *Run.*
+- Clip without them, or with another form of the record, as X6 has: frames of the video, at a tenth, half and nine tenths of its length in whole milliseconds: of each the key frame before it
+  (`ExtractVideoSamples` 0x4ffef40, `FrameExporter::Seek` 0x5188600). They stay at full size and become BGR with FFmpeg's `fast_bilinear`, by BT.601 whatever the clip says. *Run* on X6 (10 bit), and on X4, X5 and
+  X4 Air with the record hidden.
+- Photo: the file as `cv::imread` gives it, at full size. That is libjpeg, not the stb_image that photos are stitched from. *Run.*
+
+### X6
+
+The classifier has no case for it, the answer is always nothing. *Run.* So a dive case on an X6 is never found, even if the clip notes one: rule 8 asks the pictures too.
+
+### X5 and X4 Air
+
+`compareOffsetWithStreamImgVoteImplOnInvisibleDiveColorPrior` (0x5aa6db0), every picture:
+
+1. **Belt** of the right lens, seen through the lens type of a guard (115, 140): `getOriginBeltForCompareOffset` (0x5aa0960), `DirectMatcher::getImage` (0x5a566f0), `Dewarper::getLongitudeImage` (0x5989c20).
+   The picture is made grey, then the rim of the lens from 84.5 to 90 degrees is unrolled to 1200x36, bilinear, cut to whole levels; black where the lens has no picture. *Run.*
+2. Scaled to 400x36 (`cv::resize`, linear); rows 2 to 33 are described by `cv::HOGDescriptor`: window 400x32, blocks of 16x16, steps and cells of 8x8, 9 directions, clip 0.2, with gamma: 5292 numbers
+   (`classify_on_belt` 0x59cf9a0, `ComputeHOGs` 0x59cf740). *Run.*
+3. Linear classifier `models/cameraaccessory/2780de8f.xml`, or `761dd84e.xml` where the clip's field 96 (`bTorchmode`) is set. Above 0: a dive case. *Run*;
+   the second file by telling the function that the lamp was on, as `MediaSDKTest` refuses a clip with that field set (error 11).
+4. Only for pictures with a case: **under water?** `DetectUnderWater` (0x59d4920, 0x59d21b0). Each lens is scaled to 50x50; inside 0.7 of its circle red/blue and green/blue are averaged over both lenses
+   (`InitFisheyeMaskv` 0x59d5ab0, `CalcColorRate` 0x59d0cf0). Red against green below 0.85 is water. *Run.*
+5. If so, the belts of both lenses through the lens in water (117, 147) and in air (118, 149) are compared by their **moves**, below; air has to be better and sure of it to take the vote back. *Run* with step 3 made to say yes.
+
+More than half of the pictures must show a case (a tie is nothing). It is in water if any vote for water is left, else in air: types 10 and 9, on X4 Air 20 and 19. The end of `DetectedAccessoryType` turns the lens type into
+these numbers (`LensTypeToCameraAccessoryType` 0x4fd6360). The function also works out the likeness of the belts, but nothing depends on it.
+
+**X5 with `offset_state` 10 or 11** is a dive case already, only the water is looked for: `detect_under_water` (0x5aa9b10), the first picture only, colour as in 4 and then the moves between the lens types 119 and 120 (at most 18 pixels
+to the right). *Run* in air; in water with the colour check made to say yes. No classifier, so no file of the SDK. **X4 Air with 10 or 11**: nothing. *Run.*
+
+### X4 with `offset_state` 6
+
+`compareOffsetWithStreamImgVote` (0x5aae5e0), two votes for every picture:
+
+1. **Dive case** (`...OnInvisibleDive` 0x5aa8b90). The [cube face](cooling-shell.md) below the camera is made 100x100 through lens type 106; 16 rows of the right lens's (from 36) and under them 16 of the left's (from 48), grey, are described with a window of 96x32
+   from column 2 and go to `79e7d25b.xml` (`SVMClassify::Classify` 0x59d0e50). Not above 0, or a mean below 2: no case. *Run.*
+   Else the belts through the lens types 71, 106, 86 and 87 are compared: if 86 or 87 has the highest **likeness**, 0.1 above both others, it is a case; if not, the moves of 86 have to beat both 71 and 106, or those of 87 have to and be sure.
+   *Run* with the classifier made to say yes; there the moves said no. A yes from here on is only read.
+2. In water or not: of the pictures where likeness decided, any for 86, if the moves were ever sure; otherwise the colour as above, any picture. *Run* with pictures of the X5 in its case on an X4: 9, and 10 when tinted like water.
+3. **Guard** (`compareOffset` 0x5aaaed0): likeness through 71, 106 and 107. If the bare lens is best: none. If the best two are less than 0.1 apart the moves decide between them, and once more between the winner and the bare lens
+   if these are less than 0.1 apart. Any guard becomes type 13, guard AS. *Run.* With battery type 2 (field 45) these belts begin a quarter
+   turn further, and the SDK stops with an OpenCV error; ours goes on as with other batteries. *Run.* It then works out `getStructureScore` (0x5a99ed0) for both lenses and does not use it. *Run.*
+
+The dive case goes first; for both, most pictures win, and of equals the better mean likeness.
+
+### Likeness and moves
+
+- **Likeness** (`compareOffsetUsingSSIM` 0x5aa1d30, `getMSSIM` 0x5a97050): columns 100 to 1099 of both belts without 7 rows above and below (lens types 86 and 107, whose belts start at 80.7 degrees and have 62 rows: 19 and 21).
+  Structural similarity as in OpenCV's example (blur 11x11, 1.5), averaged where neither is black within 9x9; 0.7 of that and 0.3 of the share of pixels above 20.
+- **Moves** (`compareUsingDisparity` 0x5aa6370, `calcDisparityDynamicStitch` 0x5aa5f60): the [dynamic stitch](dynamic-stitch.md) on the two belts, stood on end, one frame: 60 rows of 3 blocks, 0.37 degrees per pixel, direction 0.97,
+  rows of one stretch at most 4 pixels apart. It gives a move for each row and how much texture it had (`GetRowTexRichness` 0x599c960). Over the rows that both candidates have, |move 1| - |move 2| is weighted by the mean texture,
+  twice where the first is negative and the second positive; the sum's sign chooses. It is sure if the winner has 15 rows or more. If one has no rows, the other must have more than 15, or there is no answer.
+  The guard's comparison also gives the first its way when more than 3 rows have signs like that and the second above 5 pixels.
+
+### How sure it is
+
+Scores of the classifier, above 0 is a dive case:
+
+| Clip | Scores |
+|---|---|
+| X5, in a dive case (its notes: state 10) | 0.81, 1.08, 0.93 |
+| X5, bare | -1.10, -1.04, -1.07 |
+| X4 Air, bare | -1.02, -0.98, -1.11 and -0.66, -0.48, -0.66 |
+| the same X5 clips and X4 Air with the lamp's model | 0.34, 0.61, 0.49; -1.30, -1.50, -1.65; -1.56, -1.37, -1.37 |
+| X4 behind guard A, taken as state 6 | -1.05, -0.97, -0.94; a photo -0.63 |
+
+Black pictures count as a dive case on X5 and X4 Air, in the SDK and in ours: a belt without anything scores 0.17. A clip whose stored pictures are black, the lens covered at the start, gets type 9 or 19.
+
+A wrong yes needs two of three pictures on the wrong side. That is far off here, but these are four clips. State 6 only separates bare from guarded: our X4 clip and a photo with guard A get 13, as from the SDK.
+
+### Ours
+
+`--accessory auto`, the default, uses all of this; `guess.found` is the only place that decides, for the command line, projects, object finding and the web page. The classifier's files are read from the SDK's folder (`--sdk` or
+`INSTANT_SDK`). Without it, or if the classifier's file is missing or damaged, the notes, the sensor, X5's state 10 and 11 and the guard's comparison of X4's state 6 still decide, as in the SDK without its file; a dive case is then not looked for, and a line says so. `--plain` does not look, as the SDK does without the option.
+What it adds: nothing on X6 and where note or sensor decide; for one 1024x512 picture 0.1 s on X5 and 0.1 to 0.25 s on X4 Air; about 1 s on X4 with state 6, and some 4 s more on a clip without the camera's own pictures. Once per clip: it is
+kept for as long as the program runs.
+
+**Compared with the running SDK** (`tests/test_guess.py`): the same choice in all 77 captures: our clips and a photo, copies of them with other notes and sensor values, and runs whose checks were made to say yes; also for five more X4 clips and three photos,
+each noting guard A. End to end six frames in a row at 1024x512 with `-1`, 0 differing pixels: X5 (gets 9), X4 (11), X4 as state 6 (13), X4 Air (nothing). In detail: the pictures, belts, strips and colour ratios are equal;
+moves and texture equal for every pair of belts; likeness to 6e-8 and the descriptors to 9e-8, by which the SDK's own runs differ from each other too. An [independent check](accessory-detection-check.md) read the SDK without these notes, came to the same rules and compared more than 150 further runs; the SDK's answers on 108 of its changed copies are a test too
+(`tools/oracle/accchoices.txt`, `test_copies`). Its only copies with another answer have a lens type of an older camera, rule 1, which ours leaves out, or belong to runs that the SDK refuses or that end in its error. Not checked, for want of a clip: a real dive case on X4, X4 Air and X6, any clip in water, and a clip
+that notes guard AS.
 
 ## Compared
 

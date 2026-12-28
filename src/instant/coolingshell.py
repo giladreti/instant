@@ -23,13 +23,13 @@ SHELLED = {
 LIMITS = {"X4": (0., F(.1), F(.4)), "X5": (0., 0., F(.4))}
 
 
-def models():
+def models(kind="coolingshell", what="looking for a cooling shell"):
     """The SDK's folder of classifiers"""
     root = Path(os.environ.get("INSTANT_SDK", ".sdk/sdk")).expanduser()
-    for d in (root / "bin/models/coolingshell", root / "models/coolingshell", root / "coolingshell"):
+    for d in (root / "bin/models" / kind, root / "models" / kind, root / kind):
         if d.is_dir():
             return d
-    raise ValueError(f"looking for a cooling shell needs the SDK's models; set INSTANT_SDK to its folder ({root} has none)")
+    raise ValueError(f"{what} needs the SDK's models; set INSTANT_SDK to its folder ({root} has none)")
 
 
 def on(clip, detect=False):
@@ -88,10 +88,11 @@ def _poly(kind, a):
     return (((c[1] * a + c[0]) + c[2] * b) + c[3] * (a * b)) + (a * (a * b)) * c[4]
 
 
-def face(l, fov, n=FACE):
-    """Where the pixels of the downward cube face are in the right lens (0 to 1 over both lens images) (`ins::Dewarp::getCubeMap`)"""
+def face(l, fov, n=FACE, first=False, extra=2.):
+    """Where the pixels of the downward cube face are in the right lens, or in the first one (0 to 1 over both lens images) (`ins::Dewarp::getCubeMap`)"""
     yaw, pitch, roll = l.euler
     r = _turn(_turn(_turn(np.eye(3, dtype=F), "pitch", F(F(pitch) + F(90))), "yaw", yaw), "roll", roll)
+    r = _turn(r, "yaw", 180) if first else r
     at = (2. * np.arange(n) - n) / n
     x, y = np.meshgrid(at, at, indexing="ij")
     x, y, z = x.astype(F), y.astype(F), F(-1)
@@ -101,9 +102,10 @@ def face(l, fov, n=FACE):
     around = atan2f(p[1] / norm, p[0] / norm)
     scale = mask.edge_radius(l, fov) / _poly(l.type, fov / 2)
     d = _poly(l.type, deg) * scale
-    u, v = cosf(around) * d + F(l.c[0] + l.size[0]), sinf(around) * d + F(l.c[1])
+    x0 = 0 if first else l.size[0]
+    u, v = cosf(around) * d + F(l.c[0] + x0), sinf(around) * d + F(l.c[1])
     w, h = 2 * l.size[0], l.size[1]
-    inside = (deg <= fov / 2 + 2.) & (u >= w // 2) & (u < w - 1) & (v >= 0) & (v < h - 1)
+    inside = (deg <= fov / 2 + extra) & (u >= x0) & (u < x0 + w // 2 - 1) & (v >= 0) & (v < h - 1)
     return np.dstack([np.where(inside, u, 0), np.where(inside, v, 0)]).astype(F) * np.array([F(1) / F(w), F(1) / F(h)])
 
 
@@ -147,9 +149,9 @@ def describe(grey):
     return np.concatenate(out, None)
 
 
-def _model(name):
+def _model(name, folder=None):
     """(weights, offset) of a linear support vector machine as OpenCV writes it"""
-    m = ElementTree.parse(models() / name).getroot().find("opencv_ml_svm")
+    m = ElementTree.parse((folder or models()) / name).getroot().find("opencv_ml_svm")
     return np.array(m.find("support_vectors/_").text.split(), F), float(m.find("decision_functions/_/rho").text)
 
 

@@ -105,7 +105,7 @@ Maybe later: **music**. The raw sound is already a stage of its own between deco
 
 Small or rare; each is described in its file in `docs/sdk/`.
 
-- [ ] **`--accessory auto` on every camera** (the user, 2026-12-28; branch `accessory-auto`). **Not merged before an independent agent, which reads the SDK without our notes (branch `accessory-check`), confirms that it is the SDK's logic** (the user). On X5, X6 and X4 Air, and on X4 in state 6, the SDK goes on to a sensor value and a picture classifier ([accessories](docs/sdk/accessories.md)). The classifier's files are plain XML in the SDK's folder.
+- [x] **`--accessory auto` on all cameras**: notes, sensor and pictures, as the SDK decides ([accessories](docs/sdk/accessories.md)).
 - [ ] **HDR photo brackets.** The SDK merges three or more photos before the stitch. Only read, as there is no sample ([photos](docs/sdk/photos.md)).
 - [ ] **Clips with both lenses in one video track** are refused, as are clips without exposure records and with an off-centre window crop. We have none.
 - [ ] **AI stitch on other model versions**: those branches do not run with this SDK's model ([AI stitch](docs/sdk/ai-stitch.md)).
@@ -117,6 +117,7 @@ Cannot be finished or checked without it; no hurry.
 
 - [ ] **Flickering lamps:** about 10 seconds indoors, shutter 1/500 s or faster, for our own deflicker. The user films it when the camera is at hand.
 - [ ] **HDR brackets:** one bracketed set of photos.
+- [ ] **`--accessory auto` with a real one**: a dive case on X4, X4 Air or X6, any clip in water, guard AS on an X4. The rules are the SDK's; what its classifier says of such pictures is not tried.
 - [ ] **Accessories without a comparison:** some X5 lens types (117, 118), ND filters on X5, guard S on X4 Air, X5 and X6.
 
 ## 9. Housekeeping

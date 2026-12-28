@@ -11,7 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, finder, fog, lampflicker, looks, meta, objects, parallax, photodenoise, player, project, redate, render, sdkdeflicker, sdkdefringe, sdknet, sheet, sphere, suggest, terminal, track, view, watch, web
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, finder, fog, guess, lampflicker, looks, meta, objects, parallax, photodenoise, player, project, redate, render, sdkdeflicker, sdkdefringe, sdknet, sheet, sphere, suggest, terminal, track, view, watch, web
 from .names import DEFRINGE
 from .options import clip_options, parser, size, stitch_options          # which others look for here
 from .start import main
@@ -35,8 +35,8 @@ def info(a):
         print(f"{c.path.name}: Insta360 {c.camera}, 2 x {c.size[0]}x{c.size[1]}, {c.rate} fps, {c.frames} frames, {10 if c.ten_bit else 8} bit")
     print(f"firmware {c.meta.get('fw_version', '?')}, rolling shutter {c.meta.get('rolling_shutter_time', 0):.3f} ms")
     print(f"lens offset {meta.offset(c.meta)}")
-    if name := accessory.noted(c):
-        print(f"on the lenses: {name}")
+    f = guess.found(c)
+    print(f"on the lenses: {f.name}, {f.how}" if f.name else f"on the lenses: {f.lacks or 'nothing found'}")
 
 
 def opened(path, a):
@@ -45,13 +45,14 @@ def opened(path, a):
 
 
 def guard(c, a):
-    if a.accessory is None and not a.plain:
-        name = accessory.noted(c)
-        if name:
-            say(a, f"{name}, as the clip notes; --accessory none leaves it out")
-            c.accessory = accessory.TYPES[name]
-    elif a.accessory not in (None, "none"):
-        c.accessory = accessory.number(a.accessory, c.camera, c.meta.get("offset_state", 0))
+    name = a.accessory or ("none" if a.plain else "auto")
+    if name == "auto":
+        if getattr(a, "sdk", None):
+            os.environ["INSTANT_SDK"] = str(sdknet.folder(a.sdk))
+        f = guess.found(c)
+        if f.name or f.lacks:
+            say(a, f"{f.name}, {f.how}; --accessory none leaves it out" if f.name else f.lacks)
+    c.accessory = guess.front(c, name)
     return c
 
 

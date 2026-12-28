@@ -115,7 +115,8 @@ def stitch_options(q, moving=False):
                    "dynamic uses block matching. All three build on the frames since --start. template is faster. sdk-ai asks the network of the MediaSDK, which has to be there, see --sdk. "
                    "parallax is our own and experimental: it draws near things once, from a view between the lenses, but cuts what is nearer than about 9 cm, leaves jagged edges and can tear; see docs/own/aiflow.md")
     g.add_argument("--accessory", choices=("auto", "none", *ACCESSORIES), metavar="NAME", help="what was in front of the lenses: %(choices)s\n"
-                   "Not every camera has all of them. By default as the clip says, which only X4 does; auto insists on that")
+                   "Not every camera has all of them. auto, the default, finds out on X4, X4 Air, X5 and X6: from the clip's notes, a sensor in the camera or pictures of the clip, and says what it found. "
+                   "Telling a dive case in pictures takes a file of the MediaSDK, see --sdk; without it that is left out")
     g.add_argument("--fusion", action=argparse.BooleanOptionalAction, help="even out the lenses' colours at the seam; on by default\nThis is the SDK's image fusion")
     g.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="without stabilisation and rolling shutter correction")
     if moving:
@@ -167,7 +168,7 @@ def looking_options(q):
     g = q.add_argument_group("as for the video", "these change where things are in the stitched picture")
     g.add_argument("--no-flowstate", dest="flowstate", action="store_false", help="without stabilisation")
     g.add_argument("--direction-lock", dest="lock", action="store_true", help="follow the camera's heading")
-    g.add_argument("--accessory", choices=("auto", "none", *ACCESSORIES), metavar="NAME", help="what was in front of the lenses: %(choices)s")
+    g.add_argument("--accessory", choices=("auto", "none", *ACCESSORIES), metavar="NAME", help="what was in front of the lenses: %(choices)s\nauto, the default, finds out by itself; the environment's INSTANT_SDK names the MediaSDK's folder, where telling a dive case needs it")
     g.add_argument("--plain", action="store_true", help="the SDK's own defaults")
 
 

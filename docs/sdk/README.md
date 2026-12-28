@@ -13,7 +13,7 @@ frames of each of the six clips, with FlowState and without, and on eight later 
 | 1 | Read clip metadata, pick the lens offset, apply the window crop | `ins_video_metadata.cc`, `extra_info.proto` | `meta` | exact (offset string equal) |
 | 2 | Decode both tracks; the left lens is the second track | `FFmpegDecoderImpl` (software HEVC in our runs) | ffmpeg | exact, all planes |
 | 3 | Parse offset string | `Insta360Lens::OffsetParser::Parse` | `lens.parse` | exact (through step 4) |
-| 3a | [Lens guards, dive cases, filters](accessories.md) | `ProtectionCaseOffset`, `OffsetConvert::convertOffset` | `accessory` | exact when the type is given; `-1`, which looks for it, only for X4 |
+| 3a | [Lens guards, dive cases, filters](accessories.md) | `ProtectionCaseOffset`, `OffsetConvert::convertOffset` | `accessory`, `guess` | exact, also what `-1` finds by itself |
 | 4 | Lens map: equirect grid to lens texture coordinates | `CalFlowstateMap` -> `FlowstateRender2::FlowMapCpu` -> `OmniProjection<RadtanDistortPro>::Project` | `lens.lens_map` | exact |
 | 5 | Seam weights on the sphere | `TemplateBlenderImpl::getAlpha` -> `getLeftSphereAlpha` | `alpha.seam` | exact |
 | 5a | Seam rotation (IMU to body) from the offset | `getRotationFromIMUToBody` | `alpha.rotation` | exact |

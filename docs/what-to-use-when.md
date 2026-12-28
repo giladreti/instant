@@ -41,8 +41,8 @@ More: [parallax](own/aiflow.md), [AI stitch](sdk/ai-stitch.md).
 
 | What you have, or want | Use |
 |---|---|
-| Lens guards on an X4 | nothing, the clip says so and `instant` follows it |
-| Lens guards or a dive case on another camera | name it with `--accessory`; those clips are not read for it yet |
+| Lens guards or a filter | nothing: `instant` follows what the clip's notes or the camera's sensor say, and tells you. If it says nothing although guards were on, name them with `--accessory` |
+| A dive case | nothing on X4; X5 and X4 Air are judged by pictures of the clip, which takes the SDK's folder in `INSTANT_SDK`. Otherwise, and on an X6, where it is never found, name it with `--accessory` |
 | Flat or dull colours | `--enhance vivid`, or `natural` for less |
 | Dark ground under a bright sky, or a dramatic picture | `--look hdr`, with `--look-strength 50` for less |
 | Black and white | `--look bw` |

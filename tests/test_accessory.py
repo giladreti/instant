@@ -31,6 +31,6 @@ def test_encoder_input(d, tmp_path):
     for i in range(n): assert (ours[i] != np.concatenate([np.fromfile(O / d / f"enc{i}_{p}.bin", T) for p in range(3)])).sum() == 0, i
 
 def test_names():
-    assert accessory.number("nd-filter", "X4 Air") == 21 and accessory.number("auto", "X4", 4) == 11
-    for a in (("lens-guard-as", "X5"), ("nd-filter", "X6"), ("auto", "X5", 10), ("auto", "X4", 0)):
+    assert accessory.number("nd-filter", "X4 Air") == 21
+    for a in (("lens-guard-as", "X5"), ("nd-filter", "X6")):
         with pytest.raises(ValueError): accessory.number(*a)

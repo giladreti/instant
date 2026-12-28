@@ -429,6 +429,7 @@ def _settled(cli, shot, clip, note, start=0, count=0):
     a = copy.copy(shot.options)
     a.size, a.note = shot.size, note
     c = cli.guard(copy.copy(clip), a)
+    clip.__dict__.update({k: v for k, v in c.__dict__.items() if k == "_front"})          # looked for once, not for every shot
     cli.settle(a, c, start, count)
     return a, c
 

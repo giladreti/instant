@@ -1,0 +1,115 @@
+# clip | edits (accmeta.py) | pictures (accframes.py; none: the clip's own) | the SDK's choice with -camera_accessory_type -1
+x5 | state=0 hall=1 |  | 11
+x5 | state=10 hall=2 |  | 12
+x5 | state=0 hall=4 |  | 9
+x5 | state=4 hall=5 |  | 11
+x5 | state=5 hall=8 |  | 12
+x5 | state=1 hall=6 |  | 11
+x5 | state=2 hall=5 |  | 0
+x5 | state=3 hall=5 |  | 9
+x5 | state=6 hall=5 |  | 0
+x5 | state=7 hall=5 |  | 14
+x5 | state=8 hall=5 |  | 15
+x5 | state=9 hall=5 |  | 16
+x5 | state=10 hall=5 |  | 9
+x5 | state=11 hall=5 |  | 9
+x5 | state=12 hall=5 |  | 0
+x5 | state=13 hall=5 |  | 0
+x5 | state=7 hall=9 |  | 9
+x5 | state=none hall=5 |  | 0
+x5 | state=4 hall=5 torch=none lens=1041 |  | 1
+x5 | state=4 hall=1 lens=1041 |  | 11
+x5 | state=4 hall=5 lens=1051 |  | 1
+x5 | state=4 hall=5 lens=1053 |  | 7
+x5 | state=4 hall=5 lens=1048 |  | 8
+x4 | state=0 |  | 0
+x4 | state=1 |  | 11
+x4 | state=2 |  | 0
+x4 | state=3 |  | 10
+x4 | state=5 |  | 12
+x4 | state=6 |  | 13
+x4 | state=7 |  | 0
+x4 | state=10 |  | 10
+x4 | state=11 |  | 9
+x4 | state=12 |  | 0
+x4 | state=none |  | 0
+x4 | state=0 hall=1 |  | 0
+x4 | state=4 hall=none lens=1048 |  | 8
+air | state=0 hall=1 |  | 11
+air | state=0 hall=2 |  | 12
+air | state=4 hall=none |  | 0
+air | state=4 hall=5 |  | 11
+air | state=3 hall=5 |  | 0
+air | state=7 hall=5 |  | 21
+air | state=8 hall=5 |  | 21
+air | state=9 hall=5 |  | 21
+air | state=10 hall=5 |  | 0
+air | state=11 hall=5 |  | 0
+air | state=10 hall=3 |  | 0
+x6 | state=4 hall=5 |  | 11
+x6 | state=5 hall=5 |  | 12
+x6 | state=7 hall=5 |  | 0
+x6 | state=10 hall=5 |  | 0
+x6 | state=11 hall=5 |  | 0
+x6 | state=3 hall=5 |  | 0
+x6 | state=0 hall=1 |  | 11
+x6 | state=0 hall=2 |  | 12
+x6 | state=5 hall=3 |  | 0
+x6 | state=0 hall=3 |  | 0
+x5 | lens=1137 state=0 hall=none | x5b:0 x5b:1 x5:1 | 0
+x5 | lens=1137 state=0 hall=none | x5:0 x5:1 x5b:1 | 9
+x5 | lens=1137 state=0 hall=none | x5:0 x5b:1 | 0
+x5 | lens=1137 state=0 hall=none | x5b:1 x5:0 | 0
+x5 | lens=1137 state=0 hall=none | x5:0 | 9
+x5 | lens=1137 state=0 hall=none | x5:0w x5:1 x5:2 | 10
+x5 | lens=1137 state=0 hall=none | x5:0 x5:1 x5:2w | 10
+x5 | lens=1137 state=0 hall=none | x5b:0 x5b:1 x5:2w | 0
+x5 | lens=1137 state=0 hall=none | x5:0w x5:1w x5:2w | 10
+x5 | lens=1137 state=10 hall=none | x5:0w x5:1 x5:2 | 10
+x5 | lens=1137 state=11 hall=none | x5:0 x5:1w x5:2w | 9
+x5 | lens=1137 state=10 hall=none | x5b:0 x5b:1 x5b:2 | 10
+air | state=0 hall=3 | x5:0 x5:1 x5:2 | 0
+air | state=0 hall=3 | x5:0w x5:1w x5:2w | 0
+air | state=10 hall=3 | x5:0w x5:1w x5:2w | 0
+air | state=3 hall=5 | x5:0w x5:1w x5:2w | 0
+air | state=3 hall=5 | air:0 air:1 air:2 | 0
+x5 | lens=1137 state=3 hall=5 | x5b:0 x5b:1 x5b:2 | 0
+x5 | lens=1137 state=0 hall=none | count=0 | 9
+x5 | lens=1137 state=0 hall=none | version=2 | 9
+x4 | lens=1095 state=6 | x4:0 x4:1 x4:2 | 13
+x4 | lens=1095 state=6 | x5:0 x5:1 x5:2 | 9
+x4 | lens=1095 state=6 | x5:0w x5:1w x5:2w | 10
+x4 | lens=1095 state=6 | x5b:0 x5b:1 x5b:2 | 0
+x4 | lens=1095 state=6 | version=2 | 13
+x5 | lens=1137 state=0 hall=5 torch=0 | x5:0 x5:1 x5:2 | 0
+air | state=0 hall=3 torch=none | version=2 | 0
+x5 | lens=1137 state=10 hall=none torch=none | version=2 | 9
+x5 | lens=1137 state=0 hall=none torch=none | x5b:0 x5:1 | 0
+x5 | lens=1137 state=0 hall=none torch=none | count=4 | 9
+x4 | lens=1095 state=6 battery=none | x5b:1 x5b:0 air:2k | 0
+x4 | lens=1095 state=6 battery=none | x5b:1 x5b:1 x5:0w | 0
+x4 | lens=1095 state=6 battery=none | x5b:2d air2:1r air:1d | 13
+x4 | lens=1095 state=6 battery=none | x5b:0 air2:2r x5:0 | 0
+x4 | lens=1095 state=6 battery=none | air:2s air:0d x5b:1s | 13
+x4 | lens=1095 state=6 battery=none | air2:0 x5:1w air2:2 | 0
+x5 | lens=1137 state=10 hall=none torch=none battery=none | x5b:0 x5b:2 x5:1 | 10
+x5 | lens=1137 state=10 hall=none torch=none battery=none | x4:2r air2:2 x5:0k | 9
+x5 | lens=1137 state=11 hall=none torch=none battery=none | x4:1r x5:1d x5:1d | 9
+x5 | lens=1137 state=10 hall=none torch=none battery=none | x5:0k x5:1 x5:0w | 9
+x5 | lens=1137 state=0 hall=none torch=none battery=none | x5:1 x5:0s air:2r | 9
+x5 | lens=1137 state=0 hall=none torch=none battery=none | x5:0k x5:1k x5:2k | 9
+x5 | lens=1137 state=10 hall=none | x5:0k x5:1k x5:2k | 9
+air | state=0 hall=3 | air:0k air:1k air:2k | 19
+x4 | state=6 | x4:0k x4:1k x4:2k | 0
+x4 | state=4 battery=none | x4:0 x4:1 x4:2 | 11
+x5 | camera=X5 lens=1137 state=7 hall=7 torch=none battery=none | x5:0 x5:1 x5:2 | 14
+x5 | lens=1137 state=0 hall=7 | x5:0 x5:1 x5:2 | 0
+x5 | lens=1137 state=10 hall=6 | x5:0w x5:1 x5:2 | 10
+air | state=4 hall=7 | air:0 air:1 air:2 | 11
+air | state=7 hall=8 | air:0 air:1 air:2 | 21
+air | state=11 hall=none | x5:0 x5:1 x5:2 | 0
+air | state=10 hall=none | air:0k air:1k air:2k | 0
+x5 | camera=X6 lens=1137 state=0 hall=none | x5:0 x5:1 x5:2 | 0
+x5 | camera=X6 lens=1137 state=10 hall=none | x5:0w x5:1w x5:2w | 0
+x5 | camera=X6 lens=1137 state=3 hall=5 | x5:0 x5:1 x5:2 | 0
+x5 | camera=X5 lens=1137 state=0 hall=none | x5:0 x5:1 x5:2 | 9

@@ -2,7 +2,7 @@
 from pathlib import Path
 import numpy as np, pytest
 import cv2
-from instant import accessory, optflow, parallax as px, render
+from instant import guess, optflow, parallax as px, render
 
 R, C = px.ROWS, px.COLS
 MODEL = Path(__file__).resolve().parent.parent / ".oracle/own_aiflow/las2_s_2944x192.onnx"
@@ -115,7 +115,7 @@ def test_all_far_away_is_the_template_stitch(k, fusion, tmp_path, monkeypatch):
     path = PHOTO if k == "photo" else CLIPS.get(k)
     if not path or not Path(path).exists(): pytest.skip("no clip")
     monkeypatch.setattr(px, "Network", Far); monkeypatch.setattr(px, "model", lambda: None)
-    c = render.Clip.open(path); name = accessory.noted(c); c.accessory = accessory.TYPES[name] if name else 0
+    c = render.Clip.open(path); c.accessory = guess.front(c)
     a, b = [], []
     for out, stitch in ((a, "template"), (b, "parallax")):
         render.frames(c, (1920, 960), tmp_path / f"{stitch}%d.png", 0, 2, ["-start_number", "0"], stitch=stitch, fusion=fusion, workers=2)

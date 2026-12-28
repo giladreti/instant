@@ -135,7 +135,8 @@ With `--from 5 --to 40` it follows each of them all through that stretch, also w
 Our own, with networks that are fetched once: `uv sync --extra track`, then `uv run tools/track/models.py` ([how](docs/tracking.md)).
 
 `--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
-`auto`, the default, takes what an X4 noted in the clip. `none` assumes nothing, as the SDK does by default.
+`auto`, the default, finds out as the SDK can: from the clip's notes, a sensor in the camera, or pictures of the clip, and says what it found and by what. Telling a dive case in the pictures
+takes the SDK's classifier, so on X5 and X4 Air name the SDK's folder with `--sdk` or `INSTANT_SDK`; without it that is left out, and a line says so ([how](docs/sdk/accessories.md)). `none` assumes nothing, as the SDK does by default.
 
 Not the SDK's but our own is `--enhance natural` or `--enhance vivid`, with `--enhance-strength` 0 to 100: it sets brightness, contrast and colour by what is in the
 picture ([how](docs/own/enhance.md)). It is off by default, and with it the pictures are no longer those of the SDK.
@@ -150,7 +151,7 @@ recognises. `50` and `60` (the mains' Hz) remove without asking, so use them onl
 
 The SDK's colour plus, defringe and deflicker are neural networks that we do not have, only what is around them. `--sdk-colorplus`, `--sdk-defringe` and
 `--sdk-deflicker` (videos only, and only where the camera noted flickering lamps) run the networks in your own copy of the MediaSDK 3.2.0 for Linux, in a process of its own: name its folder, the one with `lib` and `bin/models`, with
-`--sdk` (also for `instant web`) or the environment variable `INSTANT_SDK`. See [how](docs/sdk/defringe-colour-plus.md). So does the AI stitch, `--stitch sdk-ai` ([how](docs/sdk/ai-stitch.md)). The only other use of the SDK is `--denoise` for photos taken at ISO 400 or more; below that it needs none.
+`--sdk` (also for `instant web`) or the environment variable `INSTANT_SDK`. See [how](docs/sdk/defringe-colour-plus.md). So does the AI stitch, `--stitch sdk-ai` ([how](docs/sdk/ai-stitch.md)). Its other uses are `--accessory auto`, which reads one small file of it, and `--denoise` for photos taken at ISO 400 or more; below that it needs none.
 
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.

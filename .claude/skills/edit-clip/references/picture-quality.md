@@ -13,7 +13,7 @@ Find out which problem it is before you change anything. Look at a still at full
 | a milky patch that stays put while the camera moves | fog or a smear on a lens | `"defog": 100`; clips of 24 seconds or more |
 | bands or flicker under lamps | mains light | `"deflicker": "auto"`, `"50"` or `"60"`; tested on simulated light only |
 | violet rims at bright edges | the lens | `"defringe"` above 50, its default |
-| wrong picture outside, tilted horizon | `flowstate` off, or the wrong `accessory` | take those options out |
+| wrong picture outside, tilted horizon | `flowstate` off, or the wrong `accessory` | take those options out. If `accessory` was not given, compare what `instant info` says was on the lenses with what the person knows, and name the right one |
 
 These names stand in `"options"`, of the project or of one shot. A veil of real mist moves with the scene; fog on a lens does not. That tells them apart.
 

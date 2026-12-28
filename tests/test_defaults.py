@@ -5,7 +5,7 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from instant import cli, render, sdknet
+from instant import cli, guess, render, sdknet
 
 
 class Clip(render.Clip):
@@ -44,12 +44,25 @@ def test_each_can_be_turned_off(monkeypatch):
     assert (a.fusion, a.denoise, a.defringe, a.sdk_deflicker, c.accessory) == (False, False, 0, False, 0)
 
 
-@pytest.mark.parametrize("camera, state, kind", [("X4", 4, 11), ("X4", 3, 10), ("X4", 0, 0), ("X5", 10, 0), ("X6", 0, 0), ("X4 Air", 0, 0)])
-def test_accessory(monkeypatch, camera, state, kind): assert ask(monkeypatch, c=clip(camera, state))[1].accessory == kind
+@pytest.mark.parametrize("camera, state, kind", [("X4", 4, 11), ("X4", 3, 10), ("X4", 0, 0), ("X5", 10, 9), ("X6", 0, 0), ("X4 Air", 0, 0)])
+def test_accessory(monkeypatch, camera, state, kind):
+    monkeypatch.setattr(guess, "pictures", lambda c: [None]); monkeypatch.setattr(guess, "_wet_x5", lambda p, t: 9); monkeypatch.setenv("INSTANT_SDK", "/nowhere")
+    assert ask(monkeypatch, c=clip(camera, state))[1].accessory == kind
 
 
-def test_accessory_asked_for_must_be_known(monkeypatch):
-    with pytest.raises(SystemExit, match="does not say"): ask(monkeypatch, "--accessory", "auto", c=clip("X5", 10))
+def test_accessory_says_what_is_missing(monkeypatch, capsys):
+    monkeypatch.setattr(guess, "pictures", lambda c: [None]); monkeypatch.setenv("INSTANT_SDK", "/nowhere")
+    for more in ([], ["--accessory", "auto"]):
+        assert ask(monkeypatch, *more, c=clip("X5"))[1].accessory == 0
+        said = [l for l in capsys.readouterr().err.splitlines() if "dive case" in l]; assert len(said) == 1 and "INSTANT_SDK" in said[0]
+    for more in (["--accessory", "none"], ["--plain"], ["--accessory", "lens-guard-a"]):
+        assert ask(monkeypatch, *more, c=clip("X5"))[1].accessory == 11 * ("lens-guard-a" in more) and "dive case" not in capsys.readouterr().err
+
+
+def test_accessory_says_what_was_found(monkeypatch, capsys):
+    ask(monkeypatch, c=clip(state=4)); assert "lens-guard-a, as the clip notes; --accessory none leaves it out" in capsys.readouterr().err
+    c = clip("X6"); c.meta["guard_detected_type"] = 2
+    ask(monkeypatch, c=c); assert "lens-guard-s, as the camera's sensor noted" in capsys.readouterr().err
 
 
 def test_deflicker_is_only_offered(monkeypatch, capsys):

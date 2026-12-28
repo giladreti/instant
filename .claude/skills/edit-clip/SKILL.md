@@ -20,6 +20,7 @@ Sheets, `find`, `track`, stills, project files and the editor all use the same n
 
 - **yaw** is degrees to the right, 0 ahead, ±180 behind. **pitch** is up. The horizon is levelled and shake is taken out already. That holds as long as the
   options that change directions are the same everywhere: `--no-flowstate`, `--direction-lock`, `--accessory`, `--plain`. Leave them at their defaults.
+  Lens guards, dive cases and filters are found on every camera (X4, X4 Air, X5, X6) and named in a line, also by `instant info`; name one with `--accessory` only if the person says that line is wrong.
 - **fov** is from top to **bottom**, not across: 60 shows 91 degrees across in 16:9.
 - **Times are seconds of the clip**, never of the film. Only `--start` and `--count` of `frames` and `video` count frames.
 
