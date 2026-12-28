@@ -99,7 +99,7 @@ All of these can be left out.
 
 ### Options
 
-Those of `instant video` ([README](../README.md), [what to use when](what-to-use-when.md)) without the two dashes, with the same defaults: `"exposure": 20`, `"stitch": "template"`. Those without a value are
+Those of `instant video` ([using instant](using.md), [what to use when](what-to-use-when.md)) without the two dashes, with the same defaults: `"exposure": 20`, `"stitch": "template"`. Those without a value are
 `true` or `false`: `"plain": true`, `"denoise": false`, `"flowstate": false`.
 
 - `codec`, `bitrate`, `10bit`, `crf` and `preset` can only stand in the project's options: a film has one encoder.

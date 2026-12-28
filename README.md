@@ -1,184 +1,104 @@
 # instant
 
-Stitches Insta360 clips (`.insv`) into 360 video or pictures, on the command line or in a browser. Unless you ask for
-something of our own, it uses only the algorithms of Insta360's MediaSDK 3.2.0, rebuilt step by step in Python with the pixel work in ffmpeg's OpenCL filter,
-and checked against the SDK frame by frame. The SDK is not needed to run it.
+Turns Insta360 clips (`.insv`) and photos (`.insp`) into finished films: 360 video, or ordinary flat video aimed afterwards. In a browser editor, or on the command line. Everything runs on your own computer.
 
-[docs/sdk](docs/sdk/README.md) describes what the SDK does: an overview that says for each step whether ours is exact, and a file per feature.
+[![The walkthrough film](docs/media/walkthrough.jpg)](docs/media/walkthrough.mp4)
 
-## What matches the SDK
+*Three minutes: how two round pictures become one film. Click to watch.*
 
-With the SDK run on the same computer (Intel GPU, software decoding), 1024x512 pictures, clips from X4, X4 Air, X5 and X6:
+## Start
 
-- pictures with the template, optical flow and dynamic stitch, with and without FlowState: every pixel equal;
-- the colour sliders on top of that: every pixel equal;
-- the AI stitch, colour plus, defringe and deflicker, with their networks run in your copy of the SDK: every pixel equal;
-- video, whole clips: every decoded frame and every sound sample equal, also with H.265, a bitrate of your own, and 10 bits.
-
-Another GPU may round differently, both here and in the SDK.
-
-- photos (`.insp`): every pixel equal, and the JPEG files byte for byte;
-- direction lock, lens guards and dive cases, and clips with other colour spaces: every pixel equal.
-
-Flat views use the projections of the SDK's viewer. That viewer cannot be run on its own, so there is no picture to compare with;
-[flat views](docs/sdk/flat-views.md) says what was checked.
-
-Not there yet: HDR photo sets.
-
-Not sure which option to pick? See [what to use when](docs/what-to-use-when.md).
-
-## Install
-
-Linux with [uv](https://docs.astral.sh/uv/), and ffmpeg with `program_opencl` and a GPU OpenCL driver (tested: ffmpeg 6.1.1, Intel).
+Linux with [uv](https://docs.astral.sh/uv/), a graphics chip with an OpenCL driver, and an ffmpeg that has `program_opencl` (tested: ffmpeg 6.1.1 on Intel graphics).
 
 ```bash
 uv sync
+uv run instant web ~/Videos --out ~/Videos/exports     # the editor: http://127.0.0.1:8360/
+uv run instant video clip.insv out.mp4                 # or straight to a 5760x2880 video
 ```
 
-## Use
+## The web editor
+
+![The editor: a clip with two outlined objects, the list of objects, and the timeline](docs/media/editor.jpg)
+
+- **A folder of moving previews.** Run the mouse over a card to run through the clip; sort, filter, star, and render several projects in one go.
+- **Steer while it plays.** Drag the picture and the way you look is recorded as keyframes. Or set keyframes one by one.
+- **A real timeline:** shots, cuts, speed, fades, one film out of many shots, undo.
+- **Live colours,** and a line across the picture for before and after.
+- **A quick draft while it plays, full quality when it stops:** the same stitch as the finished video.
+- Only this computer can reach the page, and it loads nothing from the internet. Your clips are only read.
+
+## It finds people, and follows them
+
+![People and cars in a frame, each with its outline](docs/media/found.jpg)
+
+`instant` looks in every direction at once and finds people, animals, vehicles and boats, and shapes that stand apart, such as a rock in the sea. Each gets a box, an outline and a name.
+Click one, and the camera keeps it in the picture, also after it was hidden for a while. What has no name, a bag or a kite, you mark yourself.
+
+![The sphere with the frame that follows a hiker, and the flat picture beside it](docs/media/follow.jpg)
 
 ```bash
-uv run instant info clip.insv
-uv run instant video clip.insv out.mp4                          # 5760x2880, optical flow, FlowState
-uv run instant video clip.insv out.mp4 --size 3840x1920 --codec libx265 --bitrate 60M
-uv run instant video clip.insv out.mp4 --crf 20 --preset slow --sound copy      # our own encoder settings, the clip's own sound
-uv run instant frames clip.insv folder --start 100 --count 5     # folder/100.png ...
-uv run instant photo picture.insp out.jpg                        # quality 100, as the SDK writes it
-uv run instant video clip.insv flat.mp4 --view fisheye --yaw 90   # an ordinary 1920x1080 video
-uv run instant photo picture.insp world.jpg --view small-world --size 2160x2160 --exposure 20
-uv run instant web ~/Videos --out ~/Videos/exports               # http://127.0.0.1:8360/
+uv run instant find clip.insv --at 12.5 --picture found.jpg
+uv run instant track clip.insv --at 12.5 --yaw -58 --pitch -8 -o keys.json
+uv run instant video clip.insv follow.mp4 --view perspective --keys keys.json
 ```
 
-`instant --help` lists the commands and `instant video --help` the options of one, in groups; `instant help video stitch` says all about one of them. In a terminal they are in colour, unless `NO_COLOR` is set.
+The networks run on your computer too; [fetch them once](docs/tracking.md): `uv sync --extra track`, then `uv run tools/track/models.py`.
+In the editor, outlines are looked up about every 0.7 seconds and carried along in between.
 
-**Tab** completes commands, options, their values, and the files that fit (`.insv`, `.insp`, project files, folders). For fish, once, then open a new shell:
+## Film first, aim later
+
+| | |
+|---|---|
+| ![A fisheye view, and where it lies on the sphere](docs/media/fisheye.jpg) | ![A small world](docs/media/small-world.jpg) |
+| **Fisheye:** `--view fisheye` | **Small world:** `--view small-world` |
+
+Also flat, Panini and magic ball. Keyframes move the view, with a soft start and stop or in one smooth glide.
+
+## A better picture
+
+![One frame as stitched, with vivid, with HDR, and in black and white](docs/media/looks.jpg)
+
+- **Steady:** the shake is undone from the camera's own motion data, row by row, and the horizon stays level.
+- **A clean seam:** near things are matched between the two lenses, so that they appear once. Several ways to stitch, for [when one fails](docs/what-to-use-when.md).
+- **Lens guards, dive cases and filters** are recognised and corrected by themselves.
+- **Denoise, defringe, and one exposure for both lenses,** on by default.
+- **Fog on the lens** is measured and taken off. **Flickering lamps** can be evened out (so far tested on simulated light only).
+- **Colour:** eleven sliders, `--enhance natural` or `vivid`, which look at the picture first, and the looks HDR and black and white.
+- **10 bit** video, H.264 or H.265, and the clip's sound.
+
+## Rendered on the graphics chip
+
+Stitching, colours and views run on the graphics chip through OpenCL, also on one built into the processor. It decodes the clip, too. Seam search, denoise's search and the video encoder run on the processor.
+
+On a laptop with Intel Iris Xe graphics (i7-1165G7) a 5760x2880 export with the default corrections makes about three frames a second. `--codec hevc_vaapi` lets the chip encode as well: about twice as fast
+for 10 bit clips, with a slightly different picture. [Where the time goes](docs/speed.md).
+
+## On the command line
 
 ```bash
-uv run instant completion fish > ~/.config/fish/conf.d/instant.fish
+uv run instant info clip.insv                                    # what the camera noted
+uv run instant frames clip.insv folder --start 100 --count 5     # single frames
+uv run instant photo picture.insp world.jpg --view small-world --size 2160x2160
+uv run instant sheet clip.insv sheet.jpg                         # a whole clip in one picture
+uv run instant suggest clip.insv -o plan.json                    # shots where something moves
+uv run instant render plan.json --join film.mp4                  # a film from a project file
+uv run instant player film.mp4 --play                            # watch a 360 video as a sphere
 ```
 
-That works for `uv run instant ...` and for `instant` alone. To have the latter everywhere: `ln -s "$PWD/.venv/bin/instant" ~/.local/bin/instant`. bash and zsh need it, and then a line in
-`~/.bashrc` or, below `compinit`, in `~/.zshrc`: `source <(instant completion bash)`, or `zsh`.
+Coloured help in groups, a progress bar with the time left, a hint when a word is misspelt, and [Tab completion](docs/using.md) for fish, bash and zsh. The editor and the command line share one [project file](docs/projects.md).
 
-### Several shots, cuts and speed
+**For AI agents:** [a skill](.claude/skills/edit-clip/SKILL.md) teaches them to look through a clip, plan shots, check the framing and render.
 
-A project file describes shots of a clip: where the camera looks, what is cut out, what plays faster, fades. `render` makes a video of each, or one film:
+## Cameras
 
-```bash
-uv run instant edit clip.insv -o plan.json                       # then change plan.json
-uv run instant check plan.json                                   # what is wrong, or the shots and their lengths
-uv run instant render plan.json --join film.mp4                  # --preview: small and quick
-```
+Tested with clips from the X4, X4 Air, X5 and X6. Not tested on real footage: dive cases on the X4, X4 Air and X6, and anything under water. HDR photo sets are not supported yet.
 
-[Projects](docs/projects.md) explains the file with a full example. Keyframes for `instant video --keys` can have a `"move"` too: `ease`, `linear`, `smooth` or `hold`.
+A few options, all off by default, use networks from Insta360's MediaSDK and need [your own copy of it](docs/using.md#options). Experimental: `--stitch parallax`.
 
-### The web page
+## More
 
-`instant web FOLDER` shows every clip and photo of a folder as a card; move the mouse over a card to run through the clip, click it to edit. `instant web CLIP` opens the editor at once.
-Only this computer can reach the page, and it loads nothing from the internet.
-
-- **Folder page:** three sizes of cards, order by date or length, a filter, and a star for favourites. Stars are kept in `~/.config/instant/favourites.json`, never with your clips. Files that cannot be read are
-  folded away at the end.
-- **Render several clips:** tick them and press "Render projects". All their saved projects are rendered, one after another; a failure does not stop the rest, and a list says what was made, what failed and what was
-  left out. Clips without a project are left out. Nothing is replaced: if a project was rendered before, the page asks first, and new files lie beside the old ones.
-- **Aim** by dragging the picture, zoom with the wheel. Paused, that sets a keyframe at the playhead. While the clip plays it steers: the way is recorded as keyframes until you let go.
-- What plays is a **draft** from the camera's small copy (`.lrv`; without one, a copy is made when you open the clip). When the picture stands still, **full quality** replaces it after some seconds: the same
-  stitch as a render, with your settings. The corner of the picture says which one you see. Renders never use the draft.
-- **Colours show at once** while you move a slider; the exact picture follows when you let go. "Before | after" (key B) puts a line across the picture: the original on the left, colours and corrections on the right.
-- **Lens fog** (Corrections) takes off the veil of a fogged lens. The page first measures the lenses, some seconds for every ten seconds of a clip, and keeps the result. The draft does not show it, full quality does.
-- **Looks** (Color & effects): HDR, and black and white, with a strength, after enhance and before the colours ([looks](docs/own/looks.md)). They need full quality; the draft plays without them, and says so.
-- **Contact sheet:** the button ▦ on a card, or in Info, shows the whole clip in one picture.
-- **Suggest shots: movement** (Timeline) writes a new project with shots where something moves, and opens it. It finds movement, not what is interesting. A project that is there is never written over.
-- **Play as a sphere:** the link beside a finished render of the whole sphere. Drag to look around, wheel to zoom out to a small world.
-- Click a keyframe on the timeline and the panel shows that one alone; click beside it and the shot is back.
-- **Objects** ([tracking](docs/tracking.md)): "Suggest in this frame" and "Find everyone in this shot" look for people, animals, vehicles and boats; "Mark one myself" takes clicks (with Alt for what does not belong to it) or a box.
-  Then *aim* points the camera at an object, *follow* keeps it in the picture from the playhead on, and *track shot* does so for the whole shot, as keyframes that can be changed and undone. Objects are kept in `NAME.objects.json` beside the project.
-  Outlines or boxes with their names are only on the page, never in a render. The search needs the networks: `uv sync --extra track`, then `uv run tools/track/models.py`. It is slow on a busy computer; everything else works meanwhile.
-- Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
-  "Whole sphere" under View. Help lists the keys.
-- The page says left / right and up / down where project files and the command line say `yaw` and `pitch`; the tooltips name both.
-- **Save** writes a [project file](docs/projects.md) to `projects` in the `--out` folder, the same as `instant render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.
-- Card pictures and small copies are kept in `~/.cache/instant`, small copies up to 1 GB; delete it whenever you like. Your clips are only read, with one exception, which asks first:
-- **Recording date** (Info) corrects the date inside a camera file after a wrong clock. It shows the change, writes only exactly that when you confirm it, one clip at a time, and can take it back ([how](docs/date.md)).
-
-### Small tools
-
-```bash
-uv run instant sheet clip.insv sheet.jpg                         # the clip in one picture: time down, directions across
-uv run instant suggest clip.insv -o plan.json                    # a project with shots where something moves
-uv run instant player film.mp4 --play                            # a page beside a 360 video that plays it as a sphere
-uv run instant date clip.insv --set 2026                         # corrects the recording date; writes only with --write
-```
-
-[Small tools](docs/small-tools.md) and [the recording date](docs/date.md) say more. `instant date` is the only command that ever writes to a camera file.
-
-### Options
-
-The SDK's colour sliders are `--exposure`, `--highlights`, `--shadows`, `--contrast`, `--brightness`, `--blackpoint`, `--saturation`, `--vibrance`,
-`--warmth`, `--tint` (-100 to 100) and `--definition` (0 to 100, local contrast), for `frames`, `video` and `photo` and on the web page.
-
-`--view perspective|fisheye|small-world|magic-ball|panini` makes an ordinary picture out of the sphere, of any `--size`. `--yaw`, `--pitch`, `--roll`, `--fov` (from top to bottom)
-and `--distance` (how far the camera is behind the centre) change it. `--keys moves.json` moves it, easing from each keyframe to the next; what a key leaves out stays as before:
-
-```json
-[{"time": 0, "yaw": 0}, {"time": 4, "yaw": 90, "fov": 60}]
-```
-
-A key can also say how the view gets to the next one: `"move": "ease"` (the default), `"linear"`, `"smooth"` (without stopping at the keys between) or `"hold"`.
-
-The times are seconds of the clip. All of this works for photos too, but for the movement. On the web page, aim with the mouse.
-
-`instant find clip.insv --at 12.5` lists the people, animals, vehicles and boats of a frame, wherever on the sphere, with direction and size, and shapes that stand apart, such as a rock in the sea.
-With `--from 5 --to 40` it follows each of them all through that stretch, also when it is hidden for a while. `--picture all.jpg` draws them in with boxes, outlines and names, `-o NAME.objects.json` keeps them.
-`instant track clip.insv --at 12.5 --yaw -58 --pitch -8 -o keys.json` follows what is in that direction, a bag or a kite as well (`--box 10x20` where a point leaves unclear what is meant), and writes the keyframes that keep a view on it:
-`instant video clip.insv out.mp4 --view perspective --keys keys.json`. It says when it lost it.
-Our own, with networks that are fetched once: `uv sync --extra track`, then `uv run tools/track/models.py` ([how](docs/tracking.md)).
-
-`--accessory` says what was in front of the lenses: `lens-guard-a`, `lens-guard-s`, `lens-guard-as`, `dive-case-air`, `dive-case-water` or `nd-filter`, as far as the camera has it.
-`auto`, the default, finds out as the SDK can: from the clip's notes, a sensor in the camera, or pictures of the clip, and says what it found and by what. Telling a dive case in the pictures
-takes the SDK's classifier, so on X5 and X4 Air name the SDK's folder with `--sdk` or `INSTANT_SDK`; without it that is left out, and a line says so ([how](docs/sdk/accessories.md)). `none` assumes nothing, as the SDK does by default.
-
-Not the SDK's but our own is `--enhance natural` or `--enhance vivid`, with `--enhance-strength` 0 to 100: it sets brightness, contrast and colour by what is in the
-picture ([how](docs/own/enhance.md)). It is off by default, and with it the pictures are no longer those of the SDK.
-
-`--look hdr` and `--look bw` are ready-made looks, our own as well, with `--look-strength` 0 to 100 ([how](docs/own/looks.md)). For clarity there is `--definition`.
-
-`--deflicker auto|50|60` is our own too: it takes away the bands that flickering lamps leave in short exposures, worked out from the clip's exposure times and gyro
-([how](docs/own/deflicker.md)). **Tested on simulated light only**, as we have no clip with such lamps. Off by default; with it the SDK's deflicker is left out. `auto` changes only what it
-recognises. `50` and `60` (the mains' Hz) remove without asking, so use them only where you see bands: `60` at 30 or 60 frames a second and `50` at 25 or 50, where `auto` cannot tell bands from the scene.
-
-`--defog 100` is our own as well: it takes off the grey veil of a fogged or smeared lens ([how](docs/own/fog.md)). Off by default, for videos of 24 seconds or more.
-
-The SDK's colour plus, defringe and deflicker are neural networks that we do not have, only what is around them. `--sdk-colorplus`, `--sdk-defringe` and
-`--sdk-deflicker` (videos only, and only where the camera noted flickering lamps) run the networks in your own copy of the MediaSDK 3.2.0 for Linux, in a process of its own: name its folder, the one with `lib` and `bin/models`, with
-`--sdk` (also for `instant web`) or the environment variable `INSTANT_SDK`. See [how](docs/sdk/defringe-colour-plus.md). So does the AI stitch, `--stitch sdk-ai` ([how](docs/sdk/ai-stitch.md)). Its other uses are `--accessory auto`, which reads one small file of it, and `--denoise` for photos taken at ISO 400 or more; below that it needs none.
-
-`--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
-`--direction-lock` lets the view follow the camera's heading, smoothed.
-`--stitch dynamic` does that with block matching. `--fusion`, with any of them, evens out the lenses' colours at the seam.
-
-`--stitch auto` is optical flow that stops before it pulls both lenses past the end of their pictures. Without that, near things below the camera, such as the hand that holds it, can get a dark line ([how](docs/own/auto-stitch.md)). Our own, so not the default.
-
-`--stitch parallax` is our own and experimental: a stereo network finds the distance at the seam, and near things are drawn once instead of twice. Known limits: what is nearer than about 9 cm is cut, edges can be jagged, and a wrong distance tears the picture. It is slow and needs a model file ([how](docs/own/aiflow.md)).
-
-Optical flow builds on the frames before, so a picture depends a little on the frame the run started at; the SDK has this too.
-The web preview starts at the frame it shows.
-
-Without `--crf` or `--preset` the encoder's settings are the SDK's: x264 or x265 at the bitrate of the clip's first video track, and the
-sound encoded anew. `--10bit` makes 10 bit H.265 from a 10 bit clip. As in the SDK, the video has one frame more than the clip: the
-last picture comes twice. H.264 files depend on the number of processors, as the SDK's do.
-
-`--codec hevc_vaapi` has the graphics chip encode, in H.265. That is much faster for 10 bit clips, but its pictures are not the SDK's encoder's, and it goes by `--bitrate` only.
-
-An export at 5760x2880 makes about three frames a second on an Intel laptop GPU, and one of a 10 bit clip, or two with that encoder ([where the time goes](docs/speed.md)).
-
-## Tests
-
-```bash
-uv run pytest
-```
-
-They compare with captures of the SDK in `.oracle/`, which `tools/oracle/` makes and which are not in the repository.
-Without them the comparisons are not run.
-
-To see what a change does to the colours, there is a [colour report](docs/colour-report.md): chosen moments of your own clips before and after, side by side, with numbers. It judges nothing.
+- [Using instant](docs/using.md): every feature and option · [What to use when](docs/what-to-use-when.md)
+- [Projects](docs/projects.md) · [Objects](docs/tracking.md) · [Small tools](docs/small-tools.md) · [Recording date](docs/date.md)
+- [How Insta360's MediaSDK works, and how closely this follows it](docs/sdk/README.md) · [our own methods](docs/own)
+- [How the film was made](film/README.md), and how to change it
+- Tests: `tools/run_tests.py` runs what a change can touch, `--all` everything. Comparisons need captures that are not in the repository. [What is open](TODO.md)

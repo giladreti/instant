@@ -132,6 +132,8 @@ Cannot be finished or checked without it; no hurry.
 
 ## Last of all, when everything above is done
 
+- [ ] **The film, committed so that it can be updated later** (the user, 2026-12-29): the finished video once (`docs/media/walkthrough.mp4`, below 95 MB, never a draft), its script with all captions and times,
+  and the whole program in `film/`: change a caption, swap a clip, redraw one scene. Clips and frames stay out.
 - [ ] **New README** (the user, 2026-12-28). About what the program can do, not about whether it matches the SDK: that stays in `docs/sdk/`, with one link. In this order:
   1. The walkthrough film at the top: a picture out of it that opens the video. It needs the finished film.
   2. What it does, in a few lines, with ordinary pictures, and how to start it.
@@ -142,6 +144,6 @@ Cannot be finished or checked without it; no hurry.
   Say plainly what is experimental or untested. Every command in it is run once before it is called done. Pictures and film show the user's own clips and other people's faces: fine here (the user),
   but to be looked at again before the project is ever put online. No pictures from the X5 and X6 test clips.
 - [x] **The skill for agents** (the user, 2026-12-28): `.claude/skills/edit-clip`, adapted from look360, so that an agent can edit footage with `instant`. Tried by an agent that knew nothing else; what it stumbled over is in it now.
-- [ ] **A private GitHub project, and `main` pushed to it** (the user, 2026-12-28). The very last step, after the README. Private, only `main`, no other branch. Before the push look through the whole history, not only the last
+- [ ] **A private GitHub project, and `main` pushed to it** (the user, 2026-12-28). After the film and the README; the picture work in our own process (branch `own-process`) comes later and does not hold it up (the user, 2026-12-29). Private, only `main`, no other branch. Before the push look through the whole history, not only the last
   version: no clips, frames of the X5 and X6 test clips, SDK files, captures, networks, or keys. Say what footage is in it (film, pictures) and its size; GitHub refuses files above 100 MB.
 

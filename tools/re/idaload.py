@@ -1,6 +1,6 @@
 """Load the SDK library into an IDA database without auto-analysis (it exports its symbols)."""
-import sys, time
-sys.path.insert(0, "/home/gilad/ida-pro-9.5/idalib/python")
+import os, sys, time
+sys.path.insert(0, os.path.expanduser("~/ida-pro-9.5/idalib/python"))
 import idapro
 t = time.time()
 print("open", idapro.open_database(sys.argv[1], False))
