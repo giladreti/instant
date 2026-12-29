@@ -8,6 +8,10 @@ from pathlib import Path
 MOST = 500                                     # programs; every setting of a slider makes another
 
 
+# Intel's driver watches the graphics chip's memory while it waits, on one of the processor's threads. With these it sleeps until the kernel wakes it.
+WAIT = {"NEOReadDebugKeys": "1", "OverrideEnableKmdNotify": "1", "OverrideKmdNotifyDelayMicroseconds": "0"}
+
+
 def home():
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "instant" / "programs"
 
@@ -31,6 +35,6 @@ def file(folder, name, text):
         path = Path(folder) / f"{name}.cl"
         path.write_text(text)
         return path
-    for key, value in ("NEO_CACHE_PERSISTENT", "1"), ("NEO_CACHE_DIR", str(path.parent)), ("NEO_CACHE_MAX_SIZE", "200000000"):
+    for key, value in ("NEO_CACHE_PERSISTENT", "1"), ("NEO_CACHE_DIR", str(path.parent)), ("NEO_CACHE_MAX_SIZE", "200000000"), *WAIT.items():
         os.environ.setdefault(key, value)
     return path

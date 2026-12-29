@@ -1,6 +1,66 @@
 # Where the time of an export goes
 
-Measured on 27 December 2026 on the user's laptop (i7-1165G7, 4 cores, 8 threads, its own graphics chip) while others worked on it, so the wall clock says little: old and new
+Two rounds of work: 27 December 2026, from "The first round" on, and 28 December, "Against the SDK". Everything on the user's laptop (i7-1165G7, 4 cores, 8 threads, its own graphics chip).
+
+## Against the SDK
+
+The X4 clip, 95 frames, 5760x2880, optical flow, FlowState, sound: `MediaSDKTest` with its software decoder and encoder, and `instant video --plain`. By turns, the order swapped in the second of three
+rounds, with all places of the queue held so that nothing else heavy ran. "Before" is commit 2c05d14, "now" 9a03f9e.
+
+| | runs that count | wall, middle | wall, all runs | processor (user + sys), middle |
+|---|---|---|---|---|
+| SDK | 3 | 17.1 s | 16.8 to 17.7 | 110 s, 4 of them sys |
+| before | 3 | 20.1 s | 20.0 to 21.2 | 98 s, 14 sys |
+| now | 2 of 7 | 19.1 s | 19.1 to 20.9 | 117 s, 16 sys |
+| prototype, see below | **0 of 8** | 16.4 s | 16.1 to 17.6 | 91 s, 6 sys |
+
+**An export is still about 12 % slower than the SDK's.** What to know about these numbers:
+
+- A run counted if everything else used at most half a thread meanwhile. No run of the prototype passed: 0.83 to 1.35 threads were not accounted for, and in most runs of "now" 0.66 to 1.06. For the SDK and
+  "before" it was never above 0.35. A look at the processes during one run of "now" showed no other program above 0.25, so it may be work of ours that the count misses. That is not proven.
+- Two runs of the SDK after a pause of the computer took 12.2 and 13.0 s, with 74 and 78 processor seconds; no run of ours was made in that state. So the SDK's lead may be larger on a rested computer.
+- Processor seconds grow when more runs side by side, as two threads share a core and the clock goes down. They compare like with like only.
+- On a busy computer the times scatter by a quarter, and the SDK's lead was larger.
+
+With everything that is on by default there was no quiet round. Three rounds on a busy computer (load 9 to 18): the SDK with denoise and fusion 33.6, 38.2 and 33.5 s; ours, which also corrects colour fringes, before 31.3, 36.6
+and 34.8 s, now 31.7, 32.8 and 34.7 s. So about as fast as the SDK there, and no gain shown from this round of work.
+
+Files of "before" and "now" are the same byte for byte: 12 frames each of X4, X4 Air, X5 and X6, plain and with the defaults, X6 in 10 bits also plain, and the whole X4 clip plain.
+
+**What holds it up.** The encoder, x264 with the SDK's settings, takes about 110 ms a frame when it runs alone. ffmpeg 6 does nothing else while it encodes, so stitching, 85 ms, waited for it. Now they overlap.
+With other work on the graphics chip the stitch is the slowest instead. For 10 bits it is x265, as below.
+
+**System time**, 170 to 200 ms a frame, 4 or 5 times the SDK's, which does everything in one process:
+
+| | ms a frame |
+|---|---|
+| three hops of 24.9 MB through pipes: decoder, Python, stitch, encoder | 25 to 35 for both ends together |
+| the stitching ffmpeg, its pipes included: to and from the graphics chip, new memory for every picture (7,500 page faults), waiting | 100, now 60 to 70 |
+| the decoder, its pipe included: from the video engine, new memory | 40 to 55 |
+
+These were measured one by one and overlap, so they do not add up.
+
+**What was done:**
+
+- **The encoder has an ffmpeg of its own** (`detour.Apart`), and the last picture leaves the graphics chip with its bytes as in a file, so nothing takes it apart and puts it together again.
+- **ffmpeg sleeps while the graphics chip works** (`programs.WAIT`). Intel's driver asked 2,800 times a frame. 1.9 of 53.6 processor seconds less for 40 frames.
+- **The strips along the seam** are read in loops that the compiler does several numbers at a time: X4 5.3 in place of 13.7 ms a strip.
+
+Only the first showed in the wall time. The other two showed step by step; a later comparison of both together on a busy computer, 53 to 56 processor seconds, did not show them.
+
+**Left out,** as the whole export gained less than the noise:
+
+- Decoding, reading the strips and moving the seam side by side, also on top of the prototype.
+- The last two passes in one kernel: the stitching ffmpeg took 83 in place of 94 ms, the export the same.
+- Larger pipes, a lower priority for all but the encoder, the lens maps as compiled code (9.5 in place of 15 ms), giving out the first pictures earlier.
+
+**The next step, undecided: the stitch in our own process.** A prototype for X4 with `--plain` runs the same kernels through pyopencl, on memory that processor and graphics chip share. That stage alone took 8 ms of
+processor time a frame in place of about 90, and the file was the same byte for byte. No other camera, 10 bits or option was tried. It would be a module of about 200 lines, changes in `render.py` and `detour.py`, and pyopencl
+as a dependency. The defaults (denoise, defringe, fusion) would gain nothing until they are moved, too, which is the larger part.
+
+## The first round, 27 December
+
+Measured while others worked on it, so the wall clock says little: old and new
 code took turns, and processor time counts for more. 5760x2880, everything that is on by default. `tools/times.py video CLIP OUT --count 40` prints all of it again.
 
 ## Before and after
@@ -61,7 +121,7 @@ and no new `GPU HANG` in the kernel's log. That is a short test; a long export h
 
 ## Tried and left out
 
-- **The encoder in a process of its own**, beside the filters: the same files, byte for byte, but not faster.
+- **The encoder in a process of its own** was left out here, as it was not faster then. Since 28 December it is in, see above.
 - **The denoiser's search in OpenCL**: only few blocks could be searched at once, as each starts from its neighbours' results, and it no longer holds the export up most.
 - **Reading the seam's strips with weights worked out beforehand**: 10 to 20 % of a step that is 5 % of the whole.
 

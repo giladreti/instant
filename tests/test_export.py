@@ -19,6 +19,11 @@ def planar(luma, chroma):
     """The SDK's luma and interleaved chroma textures as our single picture"""
     return np.vstack([luma, np.hstack([chroma[:, ::2], chroma[:, 1::2]])])
 
+def filed(a):
+    """The same with u and v one after the other, as the last picture has them"""
+    h, w = a.shape[0] * 2 // 3, a.shape[1] // 2
+    return np.concatenate([a[:h].ravel(), a[h:, :w].ravel(), a[h:, w:].ravel()]).reshape(a.shape)
+
 def setup(k):
     c = Cap(ROOT / f".oracle/{k}_video/gl"); ten = k == "x6"
     return c, ten, build(export_kernels(not ten, ten)), lambda *p: [i for i, r in enumerate(c.r) if r["prog"] in p]
@@ -53,7 +58,8 @@ def test_pack(k):
             src = image(rgb, "rgba16" if t else "rgba8")
             a = run(P.pack1 if first else P.pack2, (w, h * 3 // 2), "gray16" if t else "gray8", src, src)
             j = [j for j in range(i + 1, len(c.r)) if c.r[j]["prog"] == pair]
-            if j and c.r[j[0]]["uniforms"]["tex"]["blob"] == c.r[i]["uniforms"]["tex"]["blob"]: assert (a != packed(c, i, pair, t)).sum() == 0, (first, i)
+            if j and c.r[j[0]]["uniforms"]["tex"]["blob"] == c.r[i]["uniforms"]["tex"]["blob"]:
+                b = packed(c, i, pair, t); assert (a != (b if first else filed(b))).sum() == 0, (first, i)
 
 @pytest.mark.parametrize("k", CASES)
 def test_unpack(k):
@@ -108,3 +114,11 @@ def test_ten_bit_input(name, sliders, tmp_path):
     render.video(render.Clip.open(clip), (1024, 512), tmp_path / "o.yuv", 0, n, ["-f", "rawvideo"], True, 2, sound="none", ten=True, passes=adjust.passes(sliders) if sliders else ())
     ours = np.fromfile(tmp_path / "o.yuv", "<u2").reshape(n, -1)
     assert (ours != np.fromfile(sdk, "<u2", ours.size).reshape(n, -1)).sum() == 0
+
+@pytest.mark.parametrize("which", ["first", "second"])
+def test_one_of_two_stops(which):
+    """The stitch and the encoder are two programs: when either fails, the other ends, too, and the export fails"""
+    from instant import detour
+    endless, bad = ["ffmpeg", "-v", "quiet", "-nostdin", "-f", "lavfi", "-i", "testsrc=s=640x640", "-filter_complex", "format=gray[out]"], ["ffmpeg", "-v", "quiet", "-nostdin", "-i", "/nothing"]
+    read = ["ffmpeg", "-v", "quiet", "-nostdin", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "640x640", "-i", "pipe:0", "-f", "null", "-"]
+    assert detour.Apart(*((bad, read) if which == "first" else (endless, bad))).wait(20) != 0

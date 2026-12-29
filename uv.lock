@@ -82,6 +82,7 @@ dependencies = [
     { name = "numba" },
     { name = "numpy" },
     { name = "opencv-python-headless" },
+    { name = "pyopencl" },
     { name = "rich" },
     { name = "rich-argparse" },
 ]
@@ -98,7 +99,6 @@ track = [
 dev = [
     { name = "capstone" },
     { name = "pillow" },
-    { name = "pyopencl" },
     { name = "pytest" },
     { name = "scipy" },
 ]
@@ -112,6 +112,7 @@ requires-dist = [
     { name = "opencv-python-headless", specifier = "==4.11.0.86" },
     { name = "openvino", marker = "extra == 'parallax'", specifier = ">=2026.5.1" },
     { name = "openvino", marker = "extra == 'track'", specifier = ">=2026.5.1" },
+    { name = "pyopencl", specifier = ">=2026.1.5" },
     { name = "rich", specifier = ">=15" },
     { name = "rich-argparse", specifier = ">=1.8" },
 ]
@@ -121,7 +122,6 @@ provides-extras = ["parallax", "track"]
 dev = [
     { name = "capstone" },
     { name = "pillow" },
-    { name = "pyopencl" },
     { name = "pytest" },
     { name = "scipy" },
 ]

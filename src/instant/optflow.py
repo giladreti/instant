@@ -234,51 +234,62 @@ def strip_mask(*args):
 
 
 @numba.njit(cache=True, nogil=True)
-def _corner(v, n):
-    """Clamped position on an axis of n: index, next index, the two weights as `corners` has them, and whether v is positive"""
-    v = min(v, np.float32(n - 1))
-    if v > 0:
-        i = int(v)
-        a = (np.float32(1) - v) + np.float32(i)
-        return i, min(i + 1, n - 1), a, np.float32(1) - a, True
-    return 0, min(1, n - 1), np.float32(1), np.float32(0), False
+def _corners(v, n, i, i1, a, b, inside):
+    """Clamped positions on an axis of n: index, next index, the two weights as `corners` has them, and whether v is positive"""
+    for k in range(len(v)):
+        x = min(v[k], F(n - 1))
+        inside[k] = x > 0
+        x = x if x > 0 else F(0)
+        i[k] = np.int32(x)
+        i1[k] = min(i[k] + 1, n - 1)
+        a[k] = (F(1) - x) + F(i[k])
+        b[k] = F(1) - a[k]
+
+
+@numba.njit(cache=True, nogil=True)
+def _room(n):
+    return np.empty(n, np.int32), np.empty(n, np.int32), np.empty(n, F), np.empty(n, F), np.empty(n, np.bool_)
 
 
 @numba.njit(cache=True, nogil=True)
 def _read(luma, line, ten_bit, fine):
+    """In short loops over a row, which the compiler does several numbers at a time"""
     h, w = luma.shape
     rows, cols = line.shape[:2]
-    out = np.zeros((3 * rows, 3 * cols) if fine else (rows, cols), np.uint8)
-    third = np.float32(cols) / np.float32(3 * cols), np.float32(rows) / np.float32(3 * rows)
-    scale, ninth = np.float32(255) / np.float32(1023), np.float32(1) / np.float32(9)
-    for r in range(rows):
-        for c in range(cols):
-            total = 0
-            for y in range(3 * r, 3 * r + 3):
-                j, j1, b, _, py = _corner(np.float32(y) * third[1], rows)
-                for x in range(3 * c, 3 * c + 3):
-                    i, i1, a, fx, _ = _corner(np.float32(x) * third[0], cols)
-                    w00 = a * b if py else a
-                    w01 = b - a * b if py else fx
-                    w10, w11 = a - w00, (fx - b) + w00
-                    u = ((line[j, i, 0] * w00 + line[j, i1, 0] * w01) + w10 * line[j1, i, 0]) + w11 * line[j1, i1, 0]
-                    v = ((line[j, i, 1] * w00 + line[j, i1, 1] * w01) + w10 * line[j1, i, 1]) + w11 * line[j1, i1, 1]
-                    if not ten_bit and not (u > 0 and v > 0):
-                        continue             # the 8 bit reader blanks what is left of or above the picture
-                    k, k1, p, fp, _ = _corner(u * np.float32(w), w)
-                    m, m1, q, _, qy = _corner(v * np.float32(h), h)
-                    w00 = p * q if qy else p
-                    w01 = q - p * q if qy else fp
-                    w10, w11 = p - w00, (fp - q) + w00
-                    t = ((np.float32(luma[m, k]) * w00 + np.float32(luma[m, k1]) * w01) + w10 * np.float32(luma[m1, k])) + w11 * np.float32(luma[m1, k1])
-                    n = int(t)
-                    if ten_bit:              # getImageNormUchar
-                        n = int(np.float32(n) * scale + np.float32(.5))
-                    total += min(n, 255)
-                    if fine:
-                        out[y, x] = min(n, 255)
-            if not fine:
-                out[r, c] = np.uint8(np.rint(np.float32(total) * ninth))
+    n = 3 * cols
+    out = np.zeros((3 * rows, n) if fine else (rows, cols), np.uint8)
+    scale, ninth = F(255) / F(1023), F(1) / F(9)
+    across, down, along_x, along_y = _room(n), _room(3 * rows), _room(n), _room(n)
+    _corners(np.arange(n).astype(F) * (F(cols) / F(n)), cols, *across)
+    _corners(np.arange(3 * rows).astype(F) * (F(rows) / F(3 * rows)), rows, *down)
+    (i, i1, a, fx, _), (j, j1, b, _, py), (k, k1, p, fp, _), (m, m1, q, _, qy) = across, down, along_x, along_y
+    u, v, near, got = np.empty(n, F), np.empty(n, F), np.empty((4, n), F), np.empty((3, n), np.int32)
+    for r in range(3 * rows):
+        up, low, y, on = line[j[r]], line[j1[r]], b[r], py[r]
+        for x in range(n):
+            w00 = a[x] * y if on else a[x]
+            w01 = y - a[x] * y if on else fx[x]
+            w10, w11 = a[x] - w00, (fx[x] - y) + w00
+            u[x] = ((up[i[x], 0] * w00 + up[i1[x], 0] * w01) + w10 * low[i[x], 0]) + w11 * low[i1[x], 0]
+            v[x] = ((up[i[x], 1] * w00 + up[i1[x], 1] * w01) + w10 * low[i[x], 1]) + w11 * low[i1[x], 1]
+        _corners(u * F(w), w, *along_x)
+        _corners(v * F(h), h, *along_y)
+        for x in range(n):
+            near[0, x], near[1, x], near[2, x], near[3, x] = luma[m[x], k[x]], luma[m[x], k1[x]], luma[m1[x], k[x]], luma[m1[x], k1[x]]
+        row = got[r % 3]
+        for x in range(n):
+            w00 = p[x] * q[x] if qy[x] else p[x]
+            w01 = q[x] - p[x] * q[x] if qy[x] else fp[x]
+            w10, w11 = p[x] - w00, (fp[x] - q[x]) + w00
+            t = np.int32(((near[0, x] * w00 + near[1, x] * w01) + w10 * near[2, x]) + w11 * near[3, x])
+            if ten_bit:                      # getImageNormUchar
+                t = np.int32(F(t) * scale + F(.5))
+            row[x] = min(t, 255) if ten_bit or (u[x] > 0 and v[x] > 0) else 0             # the 8 bit reader blanks what is left of or above the picture
+        if fine:
+            out[r] = row
+        elif r % 3 == 2:
+            for c in range(cols):
+                out[r // 3, c] = np.uint8(np.rint(F(got[:, 3 * c:3 * c + 3].sum()) * ninth))
     return out
 
 

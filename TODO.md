@@ -53,7 +53,7 @@ An export at 5760x2880 with optical flow made about 2 frames per second. Measure
 - [x] **Starting**: 3 to 4 s in place of 8 to 15 on a busy computer. The driver keeps the compiled OpenCL programs.
 - [x] **GPU encoder, opt-in**: `--codec hevc_vaapi`. Worth it for 10 bits, where x265 holds the export up. The video differs from the SDK's, so never the default.
 - [x] **The SDK's networks go on running for the web preview**, for five minutes. That saves about 1 s a preview with the AI stitch and hardly anything with the others; more (opening one took 7 s) when the SDK's library has left the memory.
-- [ ] **As fast as the SDK, or faster.** Measured for the first time on 2026-12-28 (X4, 95 frames, 5760x2880, both by turns on a very busy computer): `MediaSDKTest` with software decoder and encoder 38 and 31 s, `instant --plain` 55 and 39 s. Measure again on a quiet computer, per frame and for the start; then find where the rest goes.
+- [ ] **As fast as the SDK, or faster.** Not yet: on a quiet computer 19.1 s against the SDK's 17.1 for the X4 clip (95 frames, 5760x2880, `--plain`), 20.1 before ([numbers and their limits](docs/speed.md)). Open, and the user's to decide: the stitch in our own process through pyopencl. A prototype, only for X4 with `--plain`, took 16.4 s and gave the same file, but none of its runs was as undisturbed as asked for. The plain path would come first; the defaults gain only when they are moved, too.
 
 ## 4. Tests that do not force one look
 

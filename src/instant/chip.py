@@ -1,0 +1,410 @@
+"""The picture work of a video export in our own process: the same kernels that ffmpeg would run, through pyopencl, on memory that the processor
+and the graphics chip share. ffmpeg only decodes and encodes. See docs/speed.md"""
+import collections
+import contextlib
+import ctypes
+import fcntl
+import mmap
+import os
+import queue
+import struct
+import subprocess
+import sys
+import threading
+import time
+import weakref
+
+import numpy as np
+
+UNDER_WAY = 3                                  # pictures on the chip, or finished and waiting for the encoder
+LIMIT = 60                                     # seconds for a picture; one takes a tenth of a second
+STEP = .001
+FORMS = {"gray": ("R", "UNORM_INT8", 1), "gray16le": ("R", "UNORM_INT16", 2), "grayf32le": ("R", "FLOAT", 4), "rgba": ("RGBA", "UNORM_INT8", 4), "rgba64le": ("RGBA", "UNORM_INT16", 8)}     # by ffmpeg's names
+
+# One kernel, called as ffmpeg's program_opencl does. text: the program; inputs, output: names of pictures; form: of the output, by default that of the first input
+Step = collections.namedtuple("Step", "text kernel inputs output size form", defaults=[None])
+AHEAD = 2                                      # pictures that the first part of the work is further than the second needs, while the processor reckons
+
+
+class Lacks(Exception):
+    """Why it cannot be done here; ffmpeg can perhaps"""
+
+
+class Feed:
+    """What the stitch waits for: a queue that no longer takes anything, and keeps nobody waiting, once it is released"""
+
+    def __init__(self, size=0):
+        self.queue, self.broken, self.error = queue.Queue(size), False, None
+
+    def start(self):
+        pass
+
+    def put(self, data):
+        while not self.broken:
+            try:
+                return self.queue.put(data, timeout=.2)
+            except queue.Full:
+                pass
+
+    def get(self):
+        """None at the end"""
+        while not self.broken:
+            with contextlib.suppress(queue.Empty):
+                return self.queue.get(timeout=.2)
+
+    def follow(self, pictures, process):
+        """Puts all planes of the pictures, for as long as they are wanted"""
+        try:
+            for planes in pictures:
+                if self.broken:
+                    break
+                for plane in planes:
+                    self.put(plane)
+                del planes, plane              # their memory is wanted for the next
+        except Exception as e:
+            self.error = e
+            process.kill()
+        finally:
+            pictures.close()
+            self.put(None)
+
+    def release(self):
+        self.broken = True
+
+
+def wanted():
+    """Whether to try: INSTANT_STITCH is auto, own (an error if it cannot be) or ffmpeg"""
+    how = os.environ.get("INSTANT_STITCH", "auto")
+    if how not in ("auto", "own", "ffmpeg"):
+        raise ValueError("INSTANT_STITCH must be auto, own or ffmpeg")
+    return how != "ffmpeg"
+
+
+def left(why):
+    """Says so if somebody insists"""
+    if os.environ.get("INSTANT_STITCH") == "own":
+        raise ValueError(f"no stitch in our own process: {why}")
+
+
+def start(*a, **k):
+    """A Run, or None if ffmpeg has to do it. Only when the workers have been forked: what a driver holds does not survive that"""
+    try:
+        return Run(*a, **k)
+    except Lacks as e:
+        left(e)
+        print(f"instant: ffmpeg stitches, which is slower: {e}", file=sys.stderr, flush=True)
+
+
+def _device(cl):
+    found = [d for p in cl.get_platforms() for d in p.get_devices(cl.device_type.GPU)]
+    if len(found) != 1:                        # ffmpeg, too, wants a single one
+        raise Lacks(f"{len(found)} graphics chips with OpenCL")
+    if not found[0].image_support or not found[0].host_unified_memory:
+        raise Lacks("the graphics chip has memory of its own")
+    return found[0]
+
+
+class Memory:
+    """Blocks for both. The processor has a block until `lend` and again when the event is over that `back` gives.
+    A block is free again when nobody holds the array that `array` gave, or a part of it."""
+
+    def __init__(self, cl, context, line):
+        self.cl, self.context, self.line = cl, context, line
+        self.free, self.known, self.made = collections.defaultdict(collections.deque), {}, 0
+
+    def array(self, size):
+        """size bytes"""
+        try:
+            at = self.free[size].pop()
+        except IndexError:
+            at = self._make(size)
+        a = np.frombuffer(self.known[at][0], np.uint8, size)
+        weakref.finalize(a, self.free[size].append, at).atexit = False
+        return a
+
+    def _make(self, size):
+        cl, pages = self.cl, mmap.mmap(-1, -(-size // 4096) * 4096)
+        pages.madvise(mmap.MADV_DONTFORK)
+        flags = cl.mem_flags.READ_WRITE | cl.mem_flags.USE_HOST_PTR
+        whole = np.frombuffer(pages, np.uint8)
+        at = whole.ctypes.data
+        self.known[at] = [pages, cl.Buffer(self.context, flags, hostbuf=whole), None]
+        self.made += len(pages)
+        self.back(at)
+        return at
+
+    def address(self, a):
+        """Of an array that begins with a block, None for others"""
+        at = a.__array_interface__["data"][0]
+        return at if at in self.known else None
+
+    def lend(self, at):
+        """The block's buffer, for commands of the graphics chip"""
+        block = self.known[at]
+        block[2].release(self.line)
+        return block[1]
+
+    def back(self, at):
+        cl, block = self.cl, self.known[at]
+        a, event = cl.enqueue_map_buffer(self.line, block[1], cl.map_flags.READ | cl.map_flags.WRITE, 0, (len(block[0]),), np.uint8, is_blocking=False)
+        block[2] = a.base
+        return event
+
+
+def _resets():
+    """How often the kernel had to stop work of this process on Intel's graphics chip because it hung: pictures may be wrong then"""
+    n = 0
+    for f in os.listdir("/proc/self/fd"):
+        with contextlib.suppress(OSError):
+            if not os.readlink(f"/proc/self/fd/{f}").startswith("/dev/dri/renderD"):
+                continue
+            for context in range(1, 65):
+                n += struct.unpack("6I", fcntl.ioctl(int(f), 0xC0186472, struct.pack("6I", context, 0, 0, 0, 0, 0)))[3]          # DRM_IOCTL_I915_GET_RESET_STATS: batch_active
+    return n
+
+
+class Run:
+    """Stands in for the Popen of a single ffmpeg, like detour.Apart: `pictures` takes the decoded planes, `tables` the stitch's, and `coder`, an ffmpeg, reads the results from pipe:0.
+    planes: (names, (rows, columns)) of what each decoded plane has for the two lenses; tables: [(name, array)], used for all pictures if nothing `moves`
+    steps: up to the picture `out`, a grey one with the bytes for the encoder; ahead: how many planes may wait, 0 for any number
+    cut: a detour.OnGpu between the steps, which are two lists then: the first ends with the picture `half`, which goes to the processor. In the second,
+    `numbers` is what comes back, and an input (name, n) is a picture of the first part, n frames later"""
+
+    def __init__(self, planes, form, tables, steps, count, coder, moves=True, ahead=0, cut=None):
+        try:
+            import pyopencl as cl
+        except ImportError as e:
+            raise Lacks(e) from e
+        self.cl, self.count, self.error, self.over, self.last = cl, count, None, threading.Event(), []
+        self.planes, self.still = planes, None if moves else [a for _, a in tables]
+        try:
+            self.context = cl.Context([_device(cl)])
+            self.line = cl.CommandQueue(self.context)
+            self.memory = Memory(cl, self.context, self.line)
+            self.cut, self.lag = cut, cut.frames // 2 + AHEAD if cut else 0
+            self._prepare(form, tables, steps if cut else [steps])
+            self.resets = _resets()
+        except cl.Error as e:
+            raise Lacks(str(e).strip().split("\n")[0]) from e
+        self.pictures, self.tables, self.done = Feed(ahead), [Feed(1) for _ in tables] if moves else [], Feed()
+        self.halves, self.numbers = Feed(), Feed()
+        self.places = threading.Semaphore(UNDER_WAY)
+        get, give = os.pipe()
+        with contextlib.suppress(OSError):                         # no more than so much for one user
+            fcntl.fcntl(give, fcntl.F_SETPIPE_SZ, 1 << 20)
+        self.coder = subprocess.Popen(coder, stdin=get)
+        os.close(get)
+        self.stdin, self.pids = None, [self.coder.pid]
+        self.threads = [threading.Thread(target=self._guarded, args=a, daemon=True) for a in ((self._stitch,), (self._give, give), *[(self._reckon,)] * bool(cut))]
+        for t in self.threads:
+            t.start()
+
+    def _prepare(self, form, tables, parts):
+        """Compiles, and makes the pictures between the kernels. All frames use the same ones, as the chip does one command after another, except those that other frames want, too"""
+        cl, self.images, programs, spare = self.cl, {}, {}, collections.defaultdict(list)
+        uploads = [[self._image(n, form, (w, h)) for names, (h, w) in self.planes for n in names], *([self._image(n, "grayf32le", a.shape[::-1])] for n, a in tables)]
+        self.uploads = [uploads, [[self._image("numbers", "rgba", self.cut.shape[::-1])]] if self.cut else []]
+        steps, given = sum(parts, []), set(self.images)
+        self.rings = {i[0]: [] for s in steps for i in s.inputs if isinstance(i, tuple)}
+        last = {name: k for k, s in enumerate(steps) for name in s.inputs}
+        done = []
+        for k, s in enumerate(steps):
+            form = s.form or self.images[s.inputs[0][0] if isinstance(s.inputs[0], tuple) else s.inputs[0]][1]
+            if s.output in self.rings:
+                self.rings[s.output] = [self._image(s.output, form, s.size)[0] for _ in range(self.cut.frames + AHEAD)]
+            elif spare[form, s.size]:
+                self.images[s.output] = spare[form, s.size].pop()
+            else:
+                self._image(s.output, form, s.size)
+            if s.text not in programs:
+                programs[s.text] = cl.Program(self.context, s.text).build()
+            kernel, names = cl.Kernel(programs[s.text], s.kernel), [s.output, *s.inputs]
+            some = any(isinstance(i, tuple) or i in self.rings for i in names)
+            if not some:
+                self._set(kernel, names, 0)
+            done.append((kernel, s.size, names if some else None))
+            for i in {*s.inputs} - given:
+                if last[i] == k and i not in self.rings and not isinstance(i, tuple):
+                    spare[self.images[i][1], self.images[i][2]].append(self.images[i])
+        self.kernels = [done[:len(parts[0])], done[len(parts[0]):]]
+
+    def _set(self, kernel, names, n):
+        """The pictures for frame n. Before the first and after the last there are only these again"""
+        def one(name):
+            name, away = name if isinstance(name, tuple) else (name, 0)
+            ring = self.rings.get(name)
+            return ring[min(max(n + away, 0), self.count - 1) % len(ring)] if ring else self.images[name][0]
+        out, *rest = map(one, names)
+        kernel.set_args(out, np.uint32(0), *rest)
+
+    def _image(self, name, form, size):
+        cl, (order, kind, _) = self.cl, FORMS[form]
+        if size[0] > self.context.devices[0].image2d_max_width or size[1] > self.context.devices[0].image2d_max_height:
+            raise Lacks(f"the graphics chip has no pictures of {size[0]}x{size[1]}")
+        im = cl.create_image(self.context, cl.mem_flags.READ_WRITE, cl.ImageFormat(getattr(cl.channel_order, order), getattr(cl.channel_type, kind)), shape=tuple(size))
+        self.images[name] = im, form, tuple(size)
+        return self.images[name]
+
+    def room(self, size):
+        """Memory for a decoded picture, which then need not be copied"""
+        return self.memory.array(size)
+
+    def _guarded(self, work, *a):
+        try:
+            work(*a)
+        except BrokenPipeError:                                    # the encoder stopped; its exit status says why
+            self.release()
+        except BaseException as e:
+            self.error = self.error or e
+            self.kill()
+
+    def _picture(self):
+        """The next decoded picture as one array"""
+        planes = [self.pictures.get() for _ in self.planes]
+        if any(p is None for p in planes):
+            return None
+        at, whole = self.memory.address(planes[0]), sum(p.nbytes for p in planes)
+        for p in planes:
+            if at is None or p.ctypes.data != at or not p.flags.c_contiguous:
+                break
+            at += p.nbytes
+        else:
+            return planes
+        a, at = self.memory.array(whole), 0
+        for p in planes:
+            a[at:at + p.nbytes].view(p.dtype).reshape(p.shape)[:] = p
+            at += p.nbytes
+        return [a]
+
+    def _table(self, data):
+        data = np.frombuffer(data, np.uint8) if isinstance(data, bytes) else np.ascontiguousarray(data).view(np.uint8).ravel()
+        a = self.memory.array(data.size)
+        a[:] = data
+        return a
+
+    def _do(self, part, n, sent, want):
+        """Has the chip upload the arrays `sent`, run the kernels of a part for frame n and copy the picture `want` to an array. (events, this array, those)"""
+        cl, line, memory = self.cl, self.line, self.memory
+        for a, images in zip(sent, self.uploads[part]):
+            at, buffer = 0, memory.lend(memory.address(a))
+            for im, form, (w, h) in images:
+                cl.enqueue_copy(line, im, buffer, offset=at, origin=(0, 0), region=(w, h))
+                at += w * h * FORMS[form][2]
+        for kernel, size, names in self.kernels[part]:
+            if names:
+                self._set(kernel, names, n)
+            cl.enqueue_nd_range_kernel(line, kernel, size, None)
+        image, form, (w, h) = self.images[want]
+        out = memory.array(w * h * FORMS[form][2])
+        events = [cl.enqueue_copy(line, memory.lend(memory.address(out)), image, offset=0, origin=(0, 0), region=(w, h))]
+        events += [memory.back(memory.address(a)) for a in (*sent, out)]
+        line.flush()
+        self.last = events
+        return events, out, sent
+
+    def _stitch(self):
+        for n in range(self.count + self.lag):
+            if n < self.count:
+                tables = [f.get() for f in self.tables] if self.still is None else self.still
+                picture = self._picture()
+                if picture is None or any(t is None for t in tables):
+                    break
+                sent = [picture[0], *map(self._table, tables)]
+                if self.cut:
+                    self.halves.put(self._do(0, n, sent, "half"))
+                if n == self.count - 1:
+                    self.halves.put(None)
+            if self.cut and n >= self.lag:
+                if (numbers := self.numbers.get()) is None:
+                    break
+                sent = [self._table(numbers)]
+            if n >= self.lag:
+                while not self.places.acquire(timeout=.2):
+                    if self.over.is_set():
+                        return
+                self.done.put(self._do(len(self.kernels[1]) and 1, n - self.lag, sent, "out"))
+            picture = sent = tables = None
+        self.halves.put(None)
+        self.done.put(None)
+
+    def _reckon(self):
+        """The processor's part of the cut"""
+        image, form, (w, h) = self.images["half"]
+
+        def halves():
+            while item := self.halves.get():
+                events, half, _ = item
+                if not self._wait(events):
+                    return
+                half = half.view("<u2").reshape(h, w) >> 8 if form == "gray16le" else half.reshape(h, w)
+                half = half.astype(np.uint8, copy=False)
+                half.flags.writeable = False
+                del item, events, _
+                yield half
+        for k, numbers in enumerate(self.cut.numbers(halves())):
+            if k >= self.cut.frames // 2:                          # what ffmpeg wants to have before the first
+                self.numbers.put(numbers)
+        self.numbers.put(None)
+
+    def _wait(self, events):
+        """Not cl.wait_for_events: that would never come back from a chip that hangs"""
+        checks = 0
+        for e in events:
+            while state := e.command_execution_status:             # 0 is done
+                if state < 0:
+                    raise RuntimeError(f"the graphics chip failed (OpenCL's error {state}); INSTANT_STITCH=ffmpeg stitches another way")
+                if self.over.is_set():
+                    return False
+                checks += 1
+                if checks * STEP > LIMIT:
+                    raise TimeoutError(f"the graphics chip has not finished a picture in {LIMIT} s; INSTANT_STITCH=ffmpeg stitches another way")
+                time.sleep(STEP)
+        return True
+
+    def _give(self, pipe):
+        try:
+            while item := self.done.get():
+                events, out, _ = item
+                if not self._wait(events):
+                    return
+                if _resets() != self.resets:
+                    raise RuntimeError("the graphics chip hung and lost a picture; try again, or with INSTANT_STITCH=ffmpeg")
+                left = memoryview(out)
+                while left:
+                    left = left[os.write(pipe, left):]
+                del item, events, out, _, left
+                self.places.release()
+        finally:
+            os.close(pipe)
+
+    def poll(self):
+        """None while pictures are wanted"""
+        return self.coder.poll()
+
+    def wait(self, timeout=None):
+        code = self.coder.wait(timeout)
+        self.close()
+        if self.error:
+            raise self.error
+        return code
+
+    def release(self):
+        self.over.set()
+        for f in (self.pictures, *self.tables, self.done, self.halves, self.numbers):
+            f.release()
+
+    def kill(self):
+        self.coder.kill()
+        self.release()
+
+    def close(self):
+        """Hands everything back"""
+        self.release()
+        for t in self.threads:
+            t.join(5)
+        self.over.clear()                      # the chip may still work with the memory
+        try:
+            self._wait(self.last)
+        except (RuntimeError, TimeoutError):
+            ctypes.pythonapi.Py_IncRef(ctypes.py_object(self))         # and so it stays, also when Python ends: giving it back would wait for the chip
+        self.last = []

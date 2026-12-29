@@ -9,6 +9,7 @@ dependencies = [
     "numba>=0.68.1",
     "numpy>=2",
     "opencv-python-headless==4.11.0.86",
+    "pyopencl>=2026.1.5",
     "rich>=15",
     "rich-argparse>=1.8",
 ]
@@ -25,7 +26,7 @@ track = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "pillow", "pyopencl", "capstone", "scipy"]
+dev = ["pytest", "pillow", "capstone", "scipy"]
 
 [build-system]
 requires = ["hatchling"]

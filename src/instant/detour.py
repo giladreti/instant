@@ -1,6 +1,8 @@
 """Steps of the SDK in a video export that need the CPU. They work on the picture in YUV, between two ffmpegs: the first renders up to the
 step, the second goes on from there; with two steps there is a third. (One ffmpeg that also gets something back from what it gave out stops: version 6 waits for it.)"""
 import collections
+import contextlib
+import fcntl
 import os
 import subprocess
 import threading
@@ -38,9 +40,36 @@ def _graph(d, step, size, ten, count):
              "".join(f"[late{k}]" for k in range(n)) + f"[numbers]{cl('average', n + 1, w, h * 3 // 2)},trim=start_frame={late}:end_frame={late + count},setpts=N[y1]"])
 
 
+class Apart:
+    """Stands in for the Popen of a single ffmpeg, but the encoder has one of its own: version 6 does nothing else while it encodes a picture.
+    first: command and filters, up to [out]; coder: the command that reads its pictures from pipe:0"""
+
+    def __init__(self, first, coder, pass_fds=(), **pipes):
+        get, give = os.pipe()
+        with contextlib.suppress(OSError):                         # no more than so much for one user
+            fcntl.fcntl(give, fcntl.F_SETPIPE_SZ, 1 << 20)
+        self.first = subprocess.Popen([*first, "-map", "[out]", "-fps_mode", "passthrough", "-avioflags", "direct", "-f", "rawvideo", f"pipe:{give}"], pass_fds=[give, *pass_fds], **pipes)
+        self.second = subprocess.Popen(coder, stdin=get)
+        os.close(get)
+        os.close(give)
+        self.stdin, self.pids = self.first.stdin, [self.first.pid, self.second.pid]
+
+    def poll(self):
+        """None while pictures are wanted"""
+        return self.first.poll() if self.second.poll() is None else self.second.poll()
+
+    def wait(self, timeout=None):
+        a, b = self.first.wait(timeout), self.second.wait(timeout)
+        return b or a
+
+    def kill(self):
+        self.first.kill()
+        self.second.kill()
+
+
 class Run:
     """Stands in for the Popen of a single ffmpeg.
-    first: command and filters; between: the filters of the ffmpegs between two steps; last: the command up to its inputs, and the rest from there"""
+    first: command and filters; between: the filters of the ffmpegs between two steps; last: the command up to its inputs, the rest from there, and that of the encoder"""
 
     def __init__(self, steps, first, between, last, size, rate, ten, **pipes):
         w, h = size
@@ -53,7 +82,7 @@ class Run:
         def second(inputs, **pipes):
             if steps:
                 return Run(steps, [*last[0], *inputs, "-filter_complex", ";".join(between[0])], between[1:], last, size, rate, ten, **pipes)
-            return subprocess.Popen([*last[0], *inputs, *last[1]], **pipes)
+            return Apart([*last[0], *inputs, *last[1]], last[2], **pipes)
         if isinstance(step, OnCpu):
             self.first = subprocess.Popen([*first, *out("out", 1)], stdout=subprocess.PIPE, **pipes)
             self.second = second(whole, stdin=subprocess.PIPE)
@@ -67,7 +96,7 @@ class Run:
                 os.close(f)
             work = lambda: self._write(open(here, "wb"), step.numbers((a >> 8).astype(np.uint8) if ten else a for a in self._pictures((h // 2, w // 2), kind)))
         self.stdin = self.first.stdin
-        self.pids = [self.first.pid, *(getattr(self.second, "pids", None) or [self.second.pid])]
+        self.pids = [self.first.pid, *self.second.pids]
         self.thread = threading.Thread(target=self._run, args=[work], daemon=True)
         self.thread.start()
 

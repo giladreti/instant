@@ -84,7 +84,7 @@ def watch_processes():
             if name == "ffmpeg" and not s[1]:
                 try: line = open(f"/proc/{pid}/cmdline").read()
                 except OSError: continue
-                s[1] = "decode" if "vstack" in line else "second" if "average" in line and "libx26" in line or "-c:v" in line and "kernel=stitch" not in line else "stitch" if "kernel=stitch" in line else "sound"
+                s[1] = "decode" if "vstack" in line else "encode" if "pipe:0" in line and "-c:v" in line else "stitch" if "kernel=stitch" in line else "second" if "kernel=" in line else "sound"
         watch_processes.seen = seen
         time.sleep(.05)
 

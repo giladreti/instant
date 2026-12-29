@@ -1,0 +1,92 @@
+"""The stitch in our own process (chip.py): the same bytes as ffmpeg's way, and an end whatever happens"""
+import hashlib, os, signal, subprocess, sys, threading, time
+import numpy as np, pytest
+from instant import adjust, chip, defringe, render, view
+from test_known_answer import made                             # noqa: F401, the fixture
+
+SIZE = (1024, 512)
+
+def one_chip():
+    try: import pyopencl as cl; chip._device(cl); return True
+    except Exception: return False
+pytestmark = pytest.mark.skipif(not one_chip(), reason="needs a graphics chip with OpenCL")
+
+@pytest.fixture
+def ways(monkeypatch):
+    """Which way each export went"""
+    seen, run, popen = [], chip.Run.__init__, subprocess.Popen.__init__
+    def note(self, *a, **k): run(self, *a, **k); seen.append("own")
+    def started(self, a, *b, **k):
+        if "opencl=ocl" in a: seen.append("ffmpeg")
+        popen(self, a, *b, **k)
+    monkeypatch.setattr(chip.Run, "__init__", note); monkeypatch.setattr(subprocess.Popen, "__init__", started); return seen
+
+def export(made, out, monkeypatch, way="own", count=6, start=2, size=SIZE, **how):
+    monkeypatch.setenv("INSTANT_STITCH", way); c = render.Clip.open(made["shaking"]); c.lateral = how.pop("lateral", None)
+    render.video(c, size, out, start, count, ["-f", "rawvideo"], workers=2, sound="none", **how)
+    return np.fromfile(out, np.uint8).reshape(-1, size[0] * size[1] * 3 // 2)
+
+HOW = {"flow": {}, "still": dict(stabilise=False, stitch="template"), "template": dict(stitch="template"), "fusion": dict(fusion=True), "defringe": dict(passes=defringe.passes(50)),
+       "lens colour": dict(stitch="template", lateral=np.array([np.linspace(0, 1, 26)] * 2 + [np.linspace(0, -1, 26)] * 2).reshape(2, 2, 26)),
+       "view": dict(stitch="template", look=view.View()), "sliders": dict(stitch="template", passes=adjust.passes(dict(exposure=20, contrast=30, saturation=25, definition=40)))}
+
+@pytest.mark.parametrize("how", HOW)
+def test_same_as_ffmpeg(made, tmp_path, monkeypatch, ways, how):
+    a, b = (export(made, tmp_path / w, monkeypatch, w, **HOW[how]) for w in ("own", "ffmpeg"))
+    assert ways == ["own", "ffmpeg"] and len(a) == 6 and (a != b).sum() == 0 and len({r.tobytes() for r in a}) == 6
+
+def test_goes_back_to_ffmpeg(made, tmp_path, monkeypatch, ways, capfd):
+    """Where the chip cannot be used from here"""
+    a = export(made, tmp_path / "a", monkeypatch, "auto", stitch="template"); monkeypatch.setattr(chip, "_device", lambda cl: (_ for _ in ()).throw(chip.Lacks("a reason")))
+    b = export(made, tmp_path / "b", monkeypatch, "auto", stitch="template")
+    assert ways == ["own", "ffmpeg"] and (a == b).all() and "a reason" in capfd.readouterr().err
+    with pytest.raises(ValueError, match="a reason"): export(made, tmp_path / "c", monkeypatch, "own", stitch="template")
+    with pytest.raises(ValueError, match="must be"): export(made, tmp_path / "c", monkeypatch, "both", stitch="template")
+
+def test_hang_was_noticed(made, tmp_path, monkeypatch):
+    """The kernel says that it had to stop our work: such a picture may be wrong"""
+    n = iter([0, 0, 0]); monkeypatch.setattr(chip, "_resets", lambda: next(n, 1))
+    with pytest.raises(RuntimeError, match="hung"): export(made, tmp_path / "a", monkeypatch, stitch="template")
+
+STUCK = """import sys, pyopencl as cl
+from instant import chip, render
+chip.LIMIT = 1.5; run, n, never = cl.enqueue_nd_range_kernel, [0], []
+def stuck(line, *a, **k):
+    n[0] += 1
+    if n[0] == 9: never.append(cl.UserEvent(line.context)); k["wait_for"] = never
+    return run(line, *a, **k)
+cl.enqueue_nd_range_kernel = stuck
+render.video(render.Clip.open(sys.argv[1]), (1024, 512), sys.argv[2], 0, 12, ["-f", "rawvideo"], workers=2, stitch="template", sound="none")"""
+
+def test_chip_that_never_ends(made, tmp_path):
+    """A clear error, and the program ends"""
+    t = time.time(); r = subprocess.run([sys.executable, "-c", STUCK, made["shaking"], tmp_path / "o"], capture_output=True, text=True, timeout=60, env={**os.environ, "INSTANT_STITCH": "own"})
+    assert r.returncode == 1 and "has not finished a picture" in r.stderr.strip().split("\n")[-1], r.stderr
+
+def children(pid): return subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()
+
+def test_interrupted(made, tmp_path):
+    p = subprocess.Popen([sys.executable, "-m", "instant", "video", made["shaking"], tmp_path / "o.mp4", "--plain", "--size", "2048x1024", "--progress"], stderr=subprocess.PIPE, text=True,
+                         start_new_session=True, env={**os.environ, "INSTANT_STITCH": "own"})
+    for line in p.stderr:
+        if line.startswith("frame 4"): break
+    group = os.getpgid(p.pid); os.killpg(group, signal.SIGINT); assert p.wait(20) != 0
+    time.sleep(.5)
+    with pytest.raises(ProcessLookupError): os.killpg(group, 0)
+
+def test_encoder_fails(made, tmp_path, monkeypatch):
+    with pytest.raises(subprocess.CalledProcessError): export(made, tmp_path / "nowhere/a", monkeypatch, stitch="template")
+
+def test_decoder_fails(made, tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "_decoded", lambda *a: (_ for _ in ()).throw(OSError("no pictures")))
+    for stitch in ("template", "optflow"):
+        with pytest.raises(OSError, match="no pictures"): export(made, tmp_path / "a", monkeypatch, stitch=stitch)
+
+def test_memory_comes_back(made, tmp_path, monkeypatch):
+    """A longer export needs no more, and nothing is left of it"""
+    import gc; made_, init = [], chip.Memory.__init__
+    monkeypatch.setattr(chip.Memory, "__init__", lambda self, *a: init(self, *a) or made_.append(self))
+    for n in (8, 20): export(made, tmp_path / "a", monkeypatch, count=n, start=0)
+    size = SIZE[0] * SIZE[1] * 3 // 2 + 960 * 960 * 3
+    assert made_[1].made < 14 * size and made_[1].made <= made_[0].made + 5 * size
+    made_.clear(); gc.collect(); assert not [o for o in gc.get_objects() if isinstance(o, chip.Run)] and "zero" not in open("/proc/self/maps").read()

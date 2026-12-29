@@ -55,7 +55,7 @@ def test_one_at_a_time(monkeypatch, tmp_path):
     seen = []
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr(render, "_on_gpu", lambda clip: ["gpu"])
-    monkeypatch.setattr(render, "_decode", lambda clip, start, count, gpu=(): seen.append(bool(gpu)) or iter(range(count)))
+    monkeypatch.setattr(render, "_decode", lambda clip, start, count, gpu=(), room=None: seen.append(bool(gpu)) or iter(range(count)))
     first = render._decoded(None, 0, 3); next(first)
     assert list(render._decoded(None, 0, 3)) == [0, 1, 2] and seen == [True, False]
     pid = os.fork()                                  # a worker that lives on must not keep it

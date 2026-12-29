@@ -2,6 +2,7 @@
 import collections
 import contextlib
 import fcntl
+import gc
 import itertools
 import json
 import multiprocessing
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, aistitch, alpha, autostitch, blockdenoise, color, coolingshell, defringe, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, programs, tap, view, watch
+from . import accessory, aistitch, alpha, autostitch, blockdenoise, chip, color, coolingshell, defringe, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, programs, tap, view, watch
 
 F = np.float32
 MAP = 200, 100
@@ -176,15 +177,18 @@ def _finish(*a):
     return _bytes(_worker.tables(*a))
 
 
-class _Pipe(threading.Thread):
+class _Pipe(chip.Feed, threading.Thread):
     """Writes one of ffmpeg's inputs. Each has its own thread: ffmpeg reads from the first before it opens the second."""
 
     def __init__(self, path, size=64, start=True):
         """size: how many may wait, 0 for any number"""
-        super().__init__(daemon=True)
-        self.path, self.queue, self.broken, self.error = path, queue.Queue(size), False, None
+        threading.Thread.__init__(self, daemon=True)
+        chip.Feed.__init__(self, size)
+        self.path = path
         if start:
             self.start()
+
+    start = threading.Thread.start
 
     def run(self):
         try:
@@ -194,31 +198,9 @@ class _Pipe(threading.Thread):
         except BrokenPipeError:       # ffmpeg stopped; its exit status says why
             self.broken = True
 
-    def put(self, data):
-        while not self.broken:
-            try:
-                return self.queue.put(data, timeout=.2)
-            except queue.Full:
-                pass
-
-    def follow(self, pictures, process):
-        """Puts all planes of the pictures, for as long as they are wanted"""
-        try:
-            for planes in pictures:
-                if self.broken:
-                    break
-                for plane in planes:
-                    self.put(plane)
-        except Exception as e:
-            self.error = e
-            process.kill()
-        finally:
-            pictures.close()
-            self.put(None)
-
     def release(self):
         """Nobody reads any more: ends the thread, wherever it waits"""
-        self.broken = True
+        super().release()
         with contextlib.suppress(OSError):
             os.close(os.open(self.path, os.O_RDONLY | os.O_NONBLOCK))
         with contextlib.suppress(queue.Full):
@@ -261,44 +243,46 @@ def _alone(wait=False):
             fcntl.flock(f, fcntl.LOCK_UN)      # closing is not enough: the workers have been forked with the file open
 
 
-def _decoded(clip, start, count):
-    """The pictures of both lenses, left first: y, u and v, each (2, height, width)"""
-    pictures = _from_file(clip, start, count)
+def _decoded(clip, start, count, room=None):
+    """The pictures of both lenses, left first: y, u and v, each (2, height, width). room(bytes): an array to decode a picture into"""
+    pictures = _from_file(clip, start, count, room)
     fog = getattr(clip, "fog", None)
     return fog.pictures(pictures, start) if fog else pictures
 
 
-def _from_file(clip, start, count):
+def _from_file(clip, start, count, room=None):
     done, gpu = 0, _on_gpu(clip)
     if gpu:
         with _alone() as alone:
-            for planes in _decode(clip, start, count, gpu) if alone else ():
+            for planes in _decode(clip, start, count, gpu, room) if alone else ():
                 if planes is None:             # the GPU failed: go on from here without it
                     break
                 yield planes
                 done += 1
     if done < count:
-        yield from _decode(clip, start + done, count - done)
+        yield from _decode(clip, start + done, count - done, (), room)
 
 
-def _decode(clip, start, count, gpu=()):
+def _decode(clip, start, count, gpu=(), room=None):
     """gpu: gives None and ends if anything at all goes wrong, as ffmpeg only leaves out a picture it did not get, and calls that a success"""
     w, h = clip.size
     g = ";".join(f"[0:v:{t}]trim=end_frame={count},format={clip.pix_fmt}[{n}]" for n, t in (("l", 1), ("r", 0)))
     kind = np.dtype("<u2" if clip.ten_bit else "u1")
     shapes = [(2, h, w)] + [(2, h // 2, w // 2)] * 2
+    sizes = [int(np.prod(s)) * kind.itemsize for s in shapes]
+    room = room or (lambda size: np.empty(size, np.uint8))
     with tempfile.TemporaryFile() as said:
         p = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", *gpu, *_seek(clip, start), "-i", str(clip.path), "-filter_complex", g + ";[l][r]vstack=shortest=1[o]",
                               "-map", "[o]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", clip.pix_fmt, "-"], stdout=subprocess.PIPE, stderr=said if gpu else None)
         try:
             for i in range(count):
-                planes = []
-                for shape in shapes:
-                    size = int(np.prod(shape)) * kind.itemsize
+                planes, data = [], None                              # their memory may be wanted for this one
+                for data, shape in zip(np.split(room(sum(sizes)), np.cumsum(sizes)[:-1]), shapes):
                     with watch.answering(p):
-                        data = p.stdout.read(size)
-                    if len(data) == size:
-                        planes.append(np.frombuffer(data, kind).reshape(shape))
+                        got = p.stdout.readinto(data)
+                    if got == data.size:
+                        data.flags.writeable = False                 # others look at it, too
+                        planes.append(data.view(kind).reshape(shape))
                 if gpu and (len(planes) < 3 or os.fstat(said.fileno()).st_size):
                     said.seek(0)
                     why = said.read(300).decode(errors="replace").split("\n")[0] or "it stopped"
@@ -314,10 +298,10 @@ def _decode(clip, start, count, gpu=()):
             p.stdout.close()
 
 
-def _follow(kind, fuse, pool, clip, start, count, workers, ends, seen):
+def _follow(kind, fuse, pool, clip, start, count, workers, ends, seen, decoded=None):
     """Tables of a stitch that looks at the pictures: `kind` moves the seam, `fuse` evens out the colours.
     Maps and weights are made in parallel, what depends on earlier frames in order in between.
-    seen: gets the planes of each picture, for the stitch"""
+    seen: gets the planes of each picture, for the stitch; decoded(): the pictures, if not simply those of the clip"""
     ours = kind is parallax.Seam
     seam = parallax.of(_worker) if ours else kind and kind(_worker.lenses, clip.camera, _worker.uv, shell=_worker.shell)
     if seam and not ours:
@@ -338,7 +322,7 @@ def _follow(kind, fuse, pool, clip, start, count, workers, ends, seen):
         return pool.submit(_finish, uv, rotation, n, moved, gains, field)
 
     def jobs():
-        for n, (uv, rotation), planes in zip(itertools.count(start), geometry, _decoded(clip, start, count)):
+        for n, (uv, rotation), planes in zip(itertools.count(start), geometry, decoded() if decoded else _decoded(clip, start, count)):
             for plane in planes:
                 seen(plane)
             field = None
@@ -398,21 +382,57 @@ def video(clip, size, out, start=0, count=None, options=None, stabilise=True, wo
 
 
 def _export_graph(d, program, size, ten, ten_out, passes, cut):
-    """From [formats] and the picture [passed] on the GPU to [yuv], yuv420p or yuv420p10le. passes: on the picture that comes back from the first YUV.
+    """From [formats] and the picture [passed] on the GPU to [out], a grey picture with the bytes of yuv420p or yuv420p10le. passes: on the picture that comes back from the first YUV.
     program: export_kernels. In two parts: up to the first YUV picture [packed], one grey picture (see export.cl), and from it [y0] after the last passes. cut: something comes between, see
     detour.graphs; the second part begins with [y1] and has another [more]"""
     w, h = size
     cl = lambda k, h: f"program_opencl=source={program}:kernel={k}:inputs=2:size={w}x{h}"
     deep = lambda t: "gray16le" if t else "gray"
-    # ffmpeg narrows 16 bits to 10 without loss when the low bits repeat the high ones, as pack10 writes them
-    plane = ",format=gray10le" if ten_out else ""
     first = [f"[formats]{'null' if cut else 'split'}[f0]{'' if cut else '[more]'};[f0]format={deep(ten)},hwupload[g0]", f"[g0][passed]{cl('pack1', h * 3 // 2)}[packed]"]
     return first, [
             f"[more]split[f1][f2];[f1]format={'rgba64le' if ten_out else 'rgba'},hwupload[g1];[f2]format={deep(ten_out)},hwupload[g2]",
-            f"[g1][{'y1' if cut else 'y0'}]{cl('unpack', h)}[r1];[g2][r2]{cl('pack10' if ten_out else 'pack2', h * 3 // 2)},hwdownload,format={deep(ten_out)},split=3[p0][p1][p2]",
-            *_chain(d, passes, size, "rgba", "r1", "r2")[0],
-            f"[p0]crop={w}:{h}:0:0{plane}[py];[p1]crop={w // 2}:{h // 2}:0:{h}{plane}[pu];[p2]crop={w // 2}:{h // 2}:{w // 2}:{h}{plane}[pv];"
-            f"[py][pu][pv]mergeplanes=0x001020:yuv420p{'10le' if ten_out else ''}[yuv]"]
+            f"[g1][{'y1' if cut else 'y0'}]{cl('unpack', h)}[r1];[g2][r2]{cl('pack10' if ten_out else 'pack2', h * 3 // 2)},hwdownload,format={deep(ten_out)}[out]",
+            *_chain(d, passes, size, "rgba", "r1", "r2")[0]]
+
+
+def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts):
+    """All of the above for chip.Run in place of ffmpeg, or None if something in it is not made for that. stitched, deep: see `_run`. With a cut there are two lists"""
+    if len(cuts) > 1 or not all(isinstance(c, detour.OnGpu) for c in cuts) or cuts and os.environ.get("INSTANT_STITCH") != "own":          # denoise is not proved yet: only for who insists
+        return None
+    (w, h), whole, form, gray = size, (size[0], size[1] * 3 // 2), "rgba64le" if deep else "rgba", lambda t: "gray16le" if t else "gray"
+    planes, steps = [f"{l}{p}" for l in "lr" for p in "yuv"], []
+    if clip.lateral is not None:
+        more, planes = defringe.lateral_steps(clip, clip.lateral)
+        steps += more
+    steps.append(chip.Step(kernels(stitched, flat), "stitch", [planes[0], "params", "maps", *planes], "rgb", size, form))
+
+    def chain(passes, picture):
+        for n, (source, some) in enumerate(passes):
+            name = {"in": picture}
+            for kernel, inputs, output, to in some:
+                if callable(kernel) or "," in kernel:
+                    raise NotImplementedError
+                name[output] = f"{picture}/{n}{output}"
+                steps.append(chip.Step(source, kernel, [name[i] for i in inputs], name[output], to))
+            picture = name["out"]
+        return picture
+    program = export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0])
+    try:
+        rgb = chain([*(p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)], "rgb")
+        steps.append(chip.Step(program, "pack1", [rgb, rgb], "yuv", whole, gray(clip.ten_bit)))
+        yuv = chain([p(size, clip.ten_bit) for p in last], "yuv")
+        first = []
+        for c in cuts:
+            first, steps = [*steps, chip.Step(c.source, "shrink", [yuv], "half", (w // 2, h // 2))], []
+            others = [(yuv, c.frames // 2 - k) for k in range(c.frames)]
+            steps.append(chip.Step(c.source, "average", [*others, "numbers"], "steady", whole, gray(clip.ten_bit)))
+            yuv = "steady"
+        steps.append(chip.Step(program, "unpack", [yuv, yuv], "again", size, "rgba64le" if ten else "rgba"))
+        rgb = chain([p(size, ten) for p in color.passes(color.again(clip.space[0]))], "again")
+    except NotImplementedError:
+        return None
+    steps.append(chip.Step(program, "pack10" if ten else "pack2", [rgb, rgb], "out", whole, gray(ten)))
+    return [first, steps] if cuts else steps
 
 
 def _chain(d, passes, size, form, picture="rgb", last="passed", used=0):
@@ -503,8 +523,6 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         for t in taps:
             t.unit = 257 if deep and not stitched else 1              # 8 bits in a picture of 16
         before, after = chain, ["[passed]hwdownload,format=rgba[out]"]
-        device, there = export.on_gpu(options, clip, ten)
-        inputs = []
         if video:
             program = programs.file(d, "export", export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0]))
             before, after = _export_graph(d, program, size, clip.ten_bit, ten, [p(size, ten) for p in color.passes(color.again(clip.space[0]))], bool(cuts))
@@ -516,17 +534,21 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             before = chain + before
             rate = Fraction(clip.rate)
             total = export.length(clip) - start if count == left else count
-            after.append(f"[yuv]settb={rate.denominator}/{rate.numerator},setpts=N,tpad=stop_mode=clone:stop={max(0, total - count)},"
-                     f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])},setsar=0{there}[out]")
+            device, there = export.on_gpu(options, clip, ten)
+            inputs = [*_seek(clip, start), "-i", str(clip.path)]           # for its sound and what it says about itself
             if sound == "sdk":
                 export.sound(clip, start, total, d / "sound.m4a")
-                inputs, options = ["-i", str(d / "sound.m4a")], ["-map", f"{4 + len(taps) + bool(lamp) if not cuts else 2 if isinstance(cuts[-1], detour.OnCpu) else 3}:a", "-c:a", "copy", *options]
+                inputs, options = [*inputs, "-i", str(d / "sound.m4a")], ["-map", "2:a", "-c:a", "copy", *options]
             elif sound == "copy":
-                options = ["-map", "0:a:0?", "-c:a", "copy", *options]
-            options = [*options, "-t", f"{float(total / rate):.6f}"]
+                options = ["-map", "1:a:0?", "-c:a", "copy", *options]
+            coder = ["ffmpeg", "-v", "error", "-nostdin", "-y", *device, *(["-filter_hw_device", "va"] if device else []), "-f", "rawvideo", "-pix_fmt", "yuv420p10le" if ten else "yuv420p",
+                     "-s", f"{w}x{h}", "-r", str(rate), "-thread_queue_size", "1", "-i", "pipe:0", *inputs, "-filter_complex",
+                     f"[0:v]settb={rate.denominator}/{rate.numerator},setpts=N,tpad=stop_mode=clone:stop={max(0, total - count)},"
+                     f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])},setsar=0{there}[out]",
+                     "-map", "[out]", "-map_metadata", "1", "-metadata", "creation_time=", "-fps_mode", "passthrough", *options, "-t", f"{float(total / rate):.6f}", str(out)]
         for t in taps:
             ends.callback(t.close)
-        ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-y", *device, "-init_hw_device", "opencl=ocl@va" if device else "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path)]
+        ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", *_seek(clip, start), "-i", str(clip.path)]
         raws = [*_raw(pipes[0], first[0].shape), *_raw(pipes[1], map_shape), *itertools.chain(*(t.input() for t in taps)),
                 "-thread_queue_size", "1", "-f", "rawvideo", "-pix_fmt", clip.pix_fmt, "-s", f"{lw}x{2 * lh}", "-r", str(clip.rate), "-i", str(pictures)]          # the encoder goes by this rate
         g[0] = g[0].replace("PICTURES", str(3 + len(taps)))
@@ -534,13 +556,27 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             g += [f"[{4 + len(taps)}:v]{clock},hwupload[gains]", *lamp.filters(d)]
             raws += _raw(pipes[2], first[2].shape)
         seen = [*itertools.chain(*(t.output() for t in taps))]
-        end = ["-map", "[out]", "-fps_mode", "passthrough"]
+        head = [*ffmpeg, *raws, "-filter_complex"]
         if cuts:
-            launch = lambda: detour.Run(cuts, [*ffmpeg, *raws, "-filter_complex", ";".join(g + before), *seen], between,
-                                        (ffmpeg, [*inputs, "-filter_complex", ";".join(after), *end, *options, str(out)]), size, clip.rate, clip.ten_bit)
+            launch = lambda: detour.Run(cuts, [*head, ";".join(g + before), *seen], between, (ffmpeg, ["-filter_complex", ";".join(after)], coder), size, clip.rate, clip.ten_bit)
+        elif video:
+            launch = lambda: detour.Apart([*head, ";".join(g + before + after), *seen], coder)
         else:
-            launch = lambda: subprocess.Popen([*ffmpeg, *raws, *inputs, "-filter_complex", ";".join(g + before + after), *seen, *end, *options, str(out)])
+            launch = lambda: subprocess.Popen([*head, ";".join(g + before + after), *seen, "-map", "[out]", "-fps_mode", "passthrough", *options, str(out)])
+        # What this process can do itself goes without that ffmpeg; its pipes then stay unused
+        steps = _steps(clip, size, stitched, deep, ten, look is not None, passes, convert, last, cuts) if video and not (taps or lamp) and chip.wanted() else None
+        if video and steps is None:
+            chip.left("not everything that is on can be done there")
+
         def go(pool=None):
+            nonlocal shown
+            names = [((f"l{p}", f"r{p}"), (s, t)) for p, s, t in (("y", lh, lw), ("u", lh // 2, lw // 2), ("v", lh // 2, lw // 2))]
+            tables = [("params", first[0]), ("maps", np.broadcast_to(np.float32(0), map_shape) if moving else first[1])]
+            p = steps and chip.start(names, "gray16le" if clip.ten_bit else "gray", tables, steps, count, coder, moving, 0 if looks else 3, *cuts)
+            if p:
+                ends.callback(p.close)
+                shown = p.pictures
+                return p, p.tables, watch.Watch(p, [*p.tables, shown], pool)
             p = launch()
             for t in taps:
                 t.follow(p, _Pipe, count)
@@ -554,11 +590,12 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 raise subprocess.CalledProcessError(code, "ffmpeg")
         shown = _Pipe(pictures, 0 if looks else 3, False)
         ends.callback(shown.release)
+        room = lambda p: getattr(p, "room", None)
         if not moving:
             p, _, guard = go()
             shown.start()
             try:
-                shown.follow(_decoded(clip, start, count), p)
+                shown.follow(_decoded(clip, start, count, room(p)), p)
                 code = p.wait()
             finally:
                 if p.poll() is None:
@@ -566,9 +603,9 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                     p.wait()
                 guard.close()
             return finish(code, guard)
-        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
+        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"), initializer=gc.freeze) as pool:
             if looks:
-                jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends, shown.put)
+                jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends, lambda plane: shown.put(plane), lambda: _decoded(clip, start, count, room(p)))
             else:
                 jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
             pool.submit(int).result()                              # forks the workers before there is a thread
@@ -576,7 +613,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             try:
                 shown.start()
                 if not looks:
-                    threading.Thread(target=shown.follow, args=[_decoded(clip, start, count), p], daemon=True).start()
+                    threading.Thread(target=shown.follow, args=[_decoded(clip, start, count, room(p)), p], daemon=True).start()
                 for i, tables in enumerate(jobs):
                     if progress:
                         progress(i)

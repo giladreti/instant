@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import jpeg, lens, meta, programs
+from . import chip, jpeg, lens, meta, programs
 
 F = np.float32
 KERNELS = Path(__file__).parent / "kernels"
@@ -216,3 +216,16 @@ def lateral(clip, folder, tables, made=""):
         g += [f"[{n}y{made}]split=3[{n}yx][{n}y1][{n}y2]", *(f"[{n}{p}{made}]split=2[{n}{p}1][{n}{p}2]" for p in "uv"),
               f"[{n}u1][{n}y1][{n}v1]{cl('u')}[{n}ux]", f"[{n}v2][{n}y2][{n}u2]{cl('v')}[{n}vx]"]
     return g
+
+
+def lateral_steps(clip, tables):
+    """The same for chip.Run: the steps, and the names of the planes after them"""
+    w, h = clip.size
+    steps, planes = [], []
+    for n, l, t in zip("lr", lens.parse(meta.offset(clip.meta)), tables):
+        some = bool(np.any(t))
+        planes += [f"{n}y", f"{n}u{'x' * some}", f"{n}v{'x' * some}"]
+        if some:
+            text = lateral_source(clip, l, t)
+            steps += [chip.Step(text, f"lateral_{p}", [f"{n}{p}", f"{n}y", f"{n}{q}"], f"{n}{p}x", (w // 2, h // 2)) for p, q in ("uv", "vu")]
+    return steps, planes

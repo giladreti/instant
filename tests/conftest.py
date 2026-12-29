@@ -12,7 +12,7 @@ OWN_WAY = {"test_decode", "test_agree", "test_whole_export", "test_full_size", "
 
 def shared(decode, store=STORE, most=MOST):
     """`render._from_file`, but pictures there already are read"""
-    def pictures(clip, start, count):
+    def pictures(clip, start, count, room=None):
         s = Path(clip.path).stat(); w, h = clip.size; kind = np.dtype("<u2" if clip.ten_bit else "u1")
         name = lambda n: store / f"{s.st_dev}-{s.st_ino}-{s.st_size}-{s.st_mtime_ns}-{w}x{h}-{clip.pix_fmt}-{n}"
         cut, whole = [2 * w * h, 2 * w * h * 5 // 4], 3 * w * h

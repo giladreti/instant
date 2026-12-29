@@ -114,7 +114,7 @@ def test_maps_change_slowly(share):
 
 def test_the_seam_and_the_stitch_get_the_same(share, monkeypatch):
     pics = [planes(fogged(scene(n), patch()), False, True) for n in range(3)]
-    monkeypatch.setattr(render, "_from_file", lambda clip, start, count: (p for p in pics[:count]))
+    monkeypatch.setattr(render, "_from_file", lambda clip, start, count, room=None: (p for p in pics[:count]))
     f = made(share)
     got = list(render._decoded(SimpleNamespace(fog=f), 40, 3))
     assert all((a == b).all() for n, (g, p) in enumerate(zip(got, pics)) for a, b in zip(g, f.correct(p, 40 + n))) and len(got) == 3

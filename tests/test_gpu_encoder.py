@@ -21,17 +21,6 @@ def test_close_to_the_other_encoder(made, tmp_path):
     n = SIZE[0] * SIZE[1]; assert all(np.abs((p - q)[:, k].mean(1)).max() < .3 for k in (slice(0, n), slice(n, n * 5 // 4), slice(n * 5 // 4, None)))               # a wrong range would move the mean
     assert all(2 * np.abs(p[i] - q[i]).mean() < np.abs(p[i] - q[i - 1]).mean() for i in range(1, 6))        # the right frame in every place
 
-@chip
-def test_encoder_gets_the_same_pictures(made, tmp_path):
-    """The OpenCL device is opened in another way then"""
-    c = render.Clip.open(made["shaking"]); got = []
-    for name, options in (("a", ["-f", "rawvideo"]), ("b", ["-f", "rawvideo"])):
-        with pytest.MonkeyPatch.context() as m:
-            if name == "b": m.setattr(export, "on_gpu", lambda *a: (["-init_hw_device", f"vaapi=va:{export.DEVICE}"], ""))
-            render.video(c, SIZE, tmp_path / name, 0, 4, options, sound="none")
-        got.append((tmp_path / name).read_bytes())
-    assert len(got[0]) == 4 * SIZE[0] * SIZE[1] * 3 // 2 and got[0] == got[1]
-
 def test_goes_by_bitrate_only():
     a = argparse.Namespace(codec=export.GPU, crf=20, preset=None, bitrate=None)
     with pytest.raises(ValueError, match="goes by --bitrate"): cli.coder(a, None, False)
