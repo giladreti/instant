@@ -346,6 +346,27 @@ def test_finding_process(film, monkeypatch, tmp_path):
         first.stdin.close(); first.wait(10); f.unlink(); assert app.thing_picture(0, "p", "a").is_file() and app.finder is not first
     finally: app.close()
 
+def test_outlines_between_looks(film, monkeypatch, tmp_path):
+    """Made by a process of its own, kept, and stopped for a search, a render or by the page"""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); app = web.App(film, tmp_path / "out"); at = synthetic.MARKS["red"][:2]; ask = {"at": .5, "start": 0, "end": 1}
+    try:
+        assert app.between(0, "p", ask) == {"state": "none"}                                                     # no small copy yet
+        c = app.clip(0); web.draft.make(c); last = (c.frames - 1) / 30; app.change_things(0, "p", {"add": [thing("a", sight(0, *at), sight(round(last, 3), *at), seen=((0, 1),)), thing("b", sight(0, 9, 9))]})
+        def whole():
+            got, r = [], {}
+            for _ in range(600):
+                r = app.between(0, "p", {**ask, "run": r.get("run"), "since": r.get("next", 0)}); got += r["gaps"]
+                if r["state"] != "running": return r, got
+                time.sleep(.1)
+        r, [g] = whole(); assert (r["state"], r["done"], r["of"], g["id"], g["from"], g["to"], len(g["frames"])) == ("done", 1, 1, "a", 0, c.frames - 1, c.frames - 2)
+        for f in g["frames"]:
+            v = np.reshape(f[0], (-1, 2)) / 100; assert abs(v.min(0) + v.max(0) - 2 * np.array(at)).max() < 2 and 5 < np.ptp(v[:, 1]) < 11                # it stands still
+        app.fill = None; files = list((tmp_path / "cache").rglob("between-*.json")); when = files[0].stat().st_mtime_ns; assert len(files) == 1 and whole()[1] == [g] and files[0].stat().st_mtime_ns == when
+        files[0].unlink(); app.fill = None; app.between(0, "p", ask); p = app.fill["process"]; app.found = {"clip": 0}; assert app.between(0, "p", ask)["state"] == "waiting" and p.wait(10) and not files[0].exists(); app.found = None
+        app.between(0, "p", ask); p = app.fill["process"]; assert app.between(0, "p", {"stop": True}) == {"state": "stopped"} and p.wait(10)
+        app.jobs[9] = {"state": "running", "process": None}; assert app.between(0, "p", ask)["state"] == "waiting"; app.jobs.clear()
+    finally: app.close()
+
 def test_other_stabilisation():
     """An object lands where the same place of the camera's picture is with the other stabilisation"""
     from instant import finding, objects, sphere
@@ -357,12 +378,13 @@ def test_other_stabilisation():
 def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
     """The lines lie round the marks of the made-up clip in every view, whatever the stabilisation; a click selects"""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSTANT_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); at = synthetic.MARKS
-    (tmp_path / "out/projects").mkdir(parents=True); still = [thing(n, sight(0, *at[n][:2]), sight(.9, *at[n][:2])) for n in ("red", "yellow", "magenta", "cyan")]
+    (tmp_path / "out/projects").mkdir(parents=True); still = [thing(n, sight(0, *at[n][:2]), sight(.6, *at[n][:2])) for n in ("red", "yellow", "magenta", "cyan")]
     moving = thing("moving", sight(.1, 20, 0), sight(.3, 40, 20), sight(.7, -5, 5), seen=((.1, .4), (.6, .8)))
     changing = thing("changing", *({**sight(t, 0, -40), "width": w, "height": h, "outline": [[-w / 2, -40 - h / 2], [w / 2, -40 - h / 2], [w / 2, -40 + h / 2], [-w / 2, -40 + h / 2]]} for t, w, h in ((.1, 4, 20), (.9, 20, 8))), seen=((.1, .9),))
     (tmp_path / "out/projects/a.objects.json").write_text(json.dumps(objects_of("a.insv", *still, moving, changing)))
     s, app = web.server(film, tmp_path / "out", 0); app.prepare(); threading.Thread(target=s.serve_forever, daemon=True).start()
     try:
+        between, app.between = app.between, lambda *a: {"state": "waiting"}                     # first as it is before the outlines for playing are made
         with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/") as b:
             b.wait("C&&haveSmall&&tableReady&&turns&&seen>=0&&Objects.marks.length", 40); b.choose("#pq", "0")
             where = """(name=>{const [r,g,h]=%s[name][2],W=cv.width,H=cv.height,p=new Uint8Array(4*W*H);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,p);let n=0,x=0,y=0;const m=Objects.marks.find(m=>m.o.name===name);
@@ -383,8 +405,10 @@ def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
             for whole in ("false", "true"):
                 sides = np.array([box(t, whole) for t in np.linspace(.1, .9, 33)]); assert abs(np.diff(sides, axis=0)).max() < 1.6 * abs(sides[-1] - sides[0]).max() / 32 and sides[0][1] > 2 * sides[-1][1] and sides[-1][0] > 3 * sides[0][0]      # no jump half-way
             assert box(.05) is None and box(.95) is None and b.js("Objects.outlined") == 1
-            b.js("window.least=[1,1];(function look(){const i=playing()?0:1;least[i]=Math.min(least[i],Objects.outlined);requestAnimationFrame(look)})()"); b.choose("#rate", "0.25"); b.click("#play"); b.wait("least[0]===0")            # boxes while it plays,
-            b.js("video.pause()"); b.wait("!playing()&&Objects.outlined===1"); b.js("least[1]=1;seek(.2)"); b.wait("least[1]===0&&Objects.outlined===1"); b.js("seek(.5)"); b.wait("!video.seeking&&seen===15&&Objects.outlined===1")
+            b.js("window.least=[1,1];(function look(){const i=playing()?0:1;least[i]=Math.min(least[i],Objects.outlined);requestAnimationFrame(look)})()"); b.choose("#rate", "0.25"); b.js("seek(.1)"); b.wait("!video.seeking&&seen===3"); b.click("#play"); b.wait("least[0]===0")            # boxes while it plays,
+            b.js("video.pause()"); b.wait("!playing()&&Objects.outlined===1"); b.js("least[1]=1;seek(.2)"); b.wait("least[1]<.7&&Objects.outlined===1"); b.js("seek(.5)"); b.wait("!video.seeking&&seen===15&&Objects.outlined===1")
+            app.between = between; b.wait("Objects.fine.size===6&&Objects.fine.get('red').has(15)", 60); assert box(.05) is None and b.js("Objects.fine.get('moving').has(15)") is False and there(.5) is None                # none where it is out of sight
+            fits("red", yaw=10, pitch=8, roll=20); b.js("least[0]=1;most=0;(function look(){if(playing())most=Math.max(most,Objects.outlined);requestAnimationFrame(look)})()"); b.js("seek(.1)"); b.wait("!video.seeking&&seen===3"); b.click("#play"); b.wait("most===1"); b.js("video.pause()"); b.js("seek(.5)"); b.wait("!video.seeking&&seen===15&&Objects.outlined===1"); fits("red", yaw=0)      # now they play, too
             middle = b.middle("#gl"); keys = b.js("JSON.stringify(shot().keys)"); b.drag(middle, middle, 0); assert b.js("Objects.picked") == "red" and b.js("JSON.stringify(shot().keys)") == keys
             b.click("[data-tab=objects]"); assert b.js("document.querySelector('.thing.sel input').value") == "red" and b.js("document.querySelectorAll('.thing').length") == 6
             b.drag(middle, (middle[0] + 60, middle[1])); assert b.js("shot().keys.length") == 2 and b.js("Objects.picked") == "red"                                                   # a drag that begins on an object steers

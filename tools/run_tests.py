@@ -26,7 +26,7 @@ RULES = [("tests/test_*.py", None), ("tests/conftest.py", ["shared_pictures", FR
          ("sdknet.py", ["sdknet", "keeper", "colorplus", "sdkdefringe", "deflicker", OTHER]), ("colorplus.py", ["colorplus", "sdk_filters"]), ("sdkdefringe.py", ["sdkdefringe", "sdk_filters"]),
          ("export.py", ["export", "gpu_encoder", "whole_export"]), ("view.py", ["view", "project", "web"]), ("kernels/view.cl", ["view", "looks"]),
          ("watch.py", ["watch", "decode", "export"]), ("player.py", ["player"]), ("sheet.py", ["small_tools"]), ("suggest.py", ["small_tools"]), ("redate.py", ["redate"]),
-         *((f"{n}.py", ["track", "web"]) for n in ("track", "finder", "finding", "objects", "sphere", "steer"))]
+         *((f"{n}.py", ["track", "web"]) for n in ("track", "finder", "finding", "objects", "sphere", "steer", "between"))]
 
 
 def changed():

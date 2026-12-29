@@ -43,7 +43,7 @@ uv run instant video clip.insv follow.mp4 --view perspective --keys keys.json
 ```
 
 The networks run on your computer too; [fetch them once](docs/tracking.md): `uv sync --extra track`, then `uv run tools/track/models.py`.
-In the editor you see a box with a name while the clip plays, and the outline when it stands still.
+In the editor the outlines follow while the clip plays; where one is not worked out yet, you see a box.
 
 ## Film first, aim later
 

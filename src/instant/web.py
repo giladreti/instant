@@ -201,6 +201,7 @@ class App:
         self.cache = tempfile.TemporaryDirectory(prefix="instant-web-")
         self.keeper = keeper.Keeper(Path(self.cache.name) / "networks", sdknet.Network)
         self.finder, self.finding, self.found, self.keeping = None, threading.Lock(), None, threading.Lock()
+        self.filling, self.fill = threading.Lock(), None   # the outlines between two looks that are being made: {"sig", "run", "process", "of", "ready", "state", "asked"}
         self.sheeting, self.proposing, self.proposer = threading.Lock(), threading.Lock(), None
         self.writing, self.dating = threading.Lock(), None              # the camera file whose date is being changed
         self.showing, self.measuring = None, threading.Lock()
@@ -538,6 +539,8 @@ class App:
         if self.found or not self.finding.acquire(timeout=30):
             raise ValueError("something is being looked for already: wait for it, or stop it")
         try:
+            with self.filling:
+                self._stop_filling()
             self.found = {"clip": n, "do": do, "id": o.get("id"), "done": 0, "of": 0}
             known = lambda: self._things(n, name, steady)[0]
             if do in ("suggest", "shot", "mark"):
@@ -610,6 +613,63 @@ class App:
             with contextlib.suppress(OSError, ValueError):
                 p.stdin.write('{"do":"stop"}\n')
                 p.stdin.flush()
+
+    def between(self, n, name, o):
+        """Outlines for every frame between two looks, made quietly while nobody waits for anything else. {"at", "start", "end", "run", "since"} begins it or asks
+        for more: {"state", "run", "done", "of", "gaps": those of this run after the first `since`, "next"}. {"stop": true} ends it"""
+        with self.filling:
+            if o.get("stop") is True:
+                self._stop_filling()
+                return {"state": "stopped"}
+            c = self.clip(n)
+            if c.photo or not draft.small(c):
+                return {"state": "none"}
+            last = (c.frames - 1) / float(Fraction(c.rate))
+            at, start, end, (_, d) = _second(o, "at", last), _second(o, "start", last), _second(o, "end", last), self._things_file(n, name)
+            looked = d.get("looked") or {}
+            task = {"clip": str(c.path), "steady": _steady(looked), "accessory": looked.get("accessory") or "auto", "start": start, "end": end,
+                    "objects": [objects.Object.of(t).told() for t in d["objects"] if len(t["sights"]) > 1]}
+            sig = hashlib.sha256(json.dumps([task, [t["sights"] for t in task["objects"]]]).encode()).hexdigest()[:16]
+            if self.found or any(j["state"] in ("waiting", "running") for j in list(self.jobs.values())):
+                self._stop_filling()
+                return {"state": "waiting"}
+            f = self.fill
+            if not f or f["sig"] != sig or f["state"] == "stopped":
+                self._stop_filling()
+                f = self.fill = {"sig": sig, "run": f"{sig}-{next(self.ids)}", "process": None, "of": 0, "ready": [], "state": "running", "asked": time.time()}
+                if task["objects"]:
+                    f["process"] = p = self._help([], subprocess.PIPE, "instant.between")
+                    if p:
+                        p.stdin.write(json.dumps({**task, "at": at}) + "\n")
+                        p.stdin.flush()
+                        threading.Thread(target=self._fill, args=(f, p), daemon=True).start()
+                else:
+                    f["state"] = "done"
+            f["asked"] = time.time()
+            since = _number(o, "since", 0, 1 << 30, 0) if o.get("run") == f["run"] else 0
+            state, ready = f["state"], f["ready"][since:since + 60]            # what was made before the end is in the answer that tells of it
+            return {"state": "running" if state == "done" and since + 60 < len(f["ready"]) else state, "run": f["run"], "done": len(f["ready"]), "of": f["of"], "next": since + len(ready),
+                    "gaps": [{"id": i, **json.loads(Path(file).read_text())} for i, file in ready], **({"error": f["error"]} if "error" in f else {})}
+
+    def _fill(self, f, p):
+        for line in p.stdout:
+            d = json.loads(line)
+            if "of" in d:
+                f["of"] = d["of"]
+            else:
+                f["ready"].append((d["id"], d["file"]))
+            if time.time() - f["asked"] > 20 and f["state"] == "running":            # the page has gone
+                f["state"] = "stopped"
+                _stop(p)
+        error = self._done(p)
+        if f["state"] == "running":
+            f.update(state="failed", error=error) if error else f.update(state="done")
+
+    def _stop_filling(self):
+        if self.fill and self.fill["state"] == "running":
+            self.fill["state"] = "stopped"
+            if self.fill["process"]:
+                _stop(self.fill["process"])
 
     def thing_picture(self, n, name, i):
         """A small picture of an object, from the camera's file"""
@@ -746,6 +806,8 @@ class App:
                 self.jobs[job["id"]] = job
                 out.append(job)
             self.wake.notify()
+        with self.filling:
+            self._stop_filling()
         return [self.show(j) for j in out]
 
     def add_all(self, clips, join=True, earlier=None):
@@ -1063,6 +1125,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(self.app.find(n, name, o) if m[1] == "find" else self.app.change_things(n, name, o))
             except Stopped:
                 return self.reply({"stopped": True})
+        if m := re.fullmatch(r"/api/between/(\d+)/([^/]+)", self.path):
+            return self.reply(self.app.between(self.index(m[1]), urllib.parse.unquote(m[2]), o))
         if m := re.fullmatch(r"/api/date/(\d+)", self.path):
             return self.reply(self.app.redate(self.index(m[1]), o))
         if self.path == "/api/suggest/stop":

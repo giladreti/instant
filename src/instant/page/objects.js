@@ -15,7 +15,11 @@ function boundary(o,t){                  // {middle, pieces: [[direction, ...], 
  let p=there.filter(x=>x.time<=t).pop(),q=there.find(x=>x.time>t);p=p||q;q=q||p;
  const k=p===q?0:(t-p.time)/(q.time-p.time),size=x=>Math.max(x.width,x.height),middle=way(dir(p.yaw,p.pitch),dir(q.yaw,q.pitch),k);
  const here=n=>{const at=dir(n.yaw,n.pitch),grow=size(p)**(1-k)*size(q)**k/size(n);return[n.outline,...(n.more||[])].map(l=>l.map(c=>way(middle,carry(dir(...c),at,middle),grow)))};
+ const own=fine.get(o.id),made=own&&typeof C!=="undefined"&&C&&own.get(frameOf(t));
+ if(made)return{middle,k:0,other:null,pieces:made.map(l=>{const out=[];for(let i=0;i<l.length;i+=2)out.push(dir(l[i]/100,l[i+1]/100));return out})};
  return{middle,k,pieces:here(k<.5?p:q),other:p===q?null:here(k<.5?q:p)}}
+// outlines for every frame between two sights, made in the background (between.py): object -> frame -> its pieces, or null where the sight itself is of that frame
+const fine=new Map();
 
 // ---- from directions to the picture: viewer.js the other way round. 0 to 1 from the left and from the top, or null behind the camera
 function placer(v,r){
@@ -58,23 +62,25 @@ function marked(t,v,r,f,W,H){             // [{o, lines: [[x, y], ...] in pixels
    if(x1-x0>.5&&y1-y0>.5)out.push({o,lines:lines.map(l=>l.map(([x,y])=>[x+by,y])),box:[x0,y0,x1,y1]})}}
  return out}
 function edges(lines){const p=lines.flat(),xs=p.map(p=>p[0]),ys=p.map(p=>p[1]);return p.length<2?null:[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]}
-// between two sights only a box moves evenly, the shape jumps from one to the next: outlines are for a picture that stands still
-let part=1,moved=0,drawnAt=0,last="";      // part: how much of the outline is there, 1 all of it, 0 the box
-function settled(now,sig){
+// Between two sights only a box moves evenly, the shape jumps from one to the next. So while the picture moves there are boxes, and outlines where every frame has its own
+const parts=new Map();let moved=-1e9,drawnAt=0,last="";      // object -> how much of its outline is there: 1 all of it, 0 the box
+function settle(now,sig,f){
  if(sig!==last||playing()||video.seeking||drag||tlDrag){moved=now;last=sig}
- const to=style==="box"?0:style==="off"||now-moved>250?1:0,step=Math.min(100,now-drawnAt)/150;drawnAt=now;
- return part=to>part?Math.min(to,part+step):Math.max(to,part-step)}
+ const step=Math.min(100,now-drawnAt)/150,still=style==="off"||now-moved>250;drawnAt=now;
+ for(const o of file.objects){
+  const own=fine.get(o.id),to=style!=="box"&&(still||own&&own.has(f))?1:0,part=parts.get(o.id)??to;parts.set(o.id,to>part?Math.min(to,part+step):Math.max(to,part-step))}
+ return file.objects.map(o=>parts.get(o.id)).join()}
 let drawn="";
 function draw(t,v,r,f){
- const W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1,on=style!=="off"&&file.objects.length>0||!!marking,line=settled(performance.now(),[t,v.whole,v.panini,r,W,H,...TURNS.map(n=>v[n])].join());if(!on){page.hidden=true;drawn="";marks=[];return}
- const sig=[line,!!marking,marking&&marking.clicks.length,t,W,H,cv.offsetLeft,cv.offsetTop,style,picked,from,r,v.whole,v.panini,!!other,turns?turns[9*f]:0,steadyOf(shot()),...TURNS.map(n=>v[n])].join();if(sig===drawn)return;drawn=sig;
+ const W=cv.clientWidth,H=cv.clientHeight,dpr=devicePixelRatio||1,on=style!=="off"&&file.objects.length>0||!!marking,line=settle(performance.now(),[t,v.whole,v.panini,r,W,H,...TURNS.map(n=>v[n])].join(),f);if(!on){page.hidden=true;drawn="";marks=[];return}
+ const sig=[line,made,!!marking,marking&&marking.clicks.length,t,W,H,cv.offsetLeft,cv.offsetTop,style,picked,from,r,v.whole,v.panini,!!other,turns?turns[9*f]:0,steadyOf(shot()),...TURNS.map(n=>v[n])].join();if(sig===drawn)return;drawn=sig;
  if(page.width!==Math.round(W*dpr)||page.height!==Math.round(H*dpr)){page.width=Math.round(W*dpr);page.height=Math.round(H*dpr)}
  Object.assign(page.style,{left:cv.offsetLeft+"px",top:cv.offsetTop+"px",width:W+"px",height:H+"px"});
  pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,W,H);pen.lineJoin=pen.lineCap="round";pen.font="600 12px system-ui,sans-serif";
  marks=(style==="off"?marked(t,v,r,f,W,H).filter(m=>m.o.id===marking.id):marked(t,v,r,f,W,H)).sort((a,b)=>(a.o.id===picked)-(b.o.id===picked));const taken=[];
  page.hidden=!marks.length&&!marking;                     // Chrome may show a canvas that was only cleared as it was before
  for(const m of marks){
-  const mine=m.o.id===picked,box=new Path2D(),own=new Path2D(),[x0,y0,x1,y1]=m.box;
+  const mine=m.o.id===picked,line=parts.get(m.o.id),box=new Path2D(),own=new Path2D(),[x0,y0,x1,y1]=m.box;
   box.rect(x0,y0,x1-x0,y1-y0);for(const l of m.lines)l.forEach(([x,y],i)=>i?own.lineTo(x,y):own.moveTo(x,y));m.path=line<.5?box:own;
   for(const[p,there]of[[box,1-line],[own,line]])if(there>0){pen.globalAlpha=there;pen.strokeStyle="rgba(0,0,0,.55)";pen.lineWidth=mine?5.5:4;pen.stroke(p);pen.strokeStyle=mine?"#fff3b0":"#e0a83a";pen.lineWidth=mine?3:1.8;pen.stroke(p)}
   pen.globalAlpha=1}
@@ -122,7 +128,7 @@ async function load(){
  if(C!==c)return;take(j);if(j.error)tell(j.error);
  try{const s=await api("/api/find");if(C!==c)return;missing=s.missing;if(missing&&!j.error)tell("Finding is not set up: "+missing[0].toUpperCase()+missing.slice(1)+".");
   if(s.finding&&!busy){busy={...s.finding,other:s.finding.clip!==c.id};watch()}rows()}catch{}}
-function take(j){const now=JSON.stringify(j);if(now===from)return;from=now;file=j;if(!byId(picked))picked="";rows()}
+function take(j){const now=JSON.stringify(j);if(now===from)return;from=now;file=j;if(!byId(picked))picked="";rows();refill()}
 async function edit(o){
  const c=C,gone=o.remove?file.objects.filter(x=>o.remove.includes(x.id)):[];
  try{const j=await api(`/api/objects/${c.id}/${name()}`,o);if(C!==c)return;removed=gone;tell(gone.length?`Removed ${gone.map(x=>x.name).join(", ")}.`:"");take(j)}catch(e){if(C===c)tell(e.message)}rows()}
@@ -191,6 +197,29 @@ async function steer(o,how){
   const way=[...made];for(const k of old)if(!kept.includes(k)&&speed(k.time-e)!==k.speed&&!made.some(m=>Math.abs(m.time-k.time)<e))made.push({...k,...Object.fromEntries(TURNS.map(n=>[n,pathAt(way,k.time)[n]])),move:"smooth"});
   s.keys=[...kept,...made].sort((a,b)=>a.time-b.time);selK=-1});
  refresh();const n=byId(j.objects[0])||o;tell(`The camera keeps ${n.name} in view from ${j.start.toFixed(1)} to ${j.end.toFixed(1)} s, with ${j.keys.length} keyframes.${how==="follow"&&j.end<s.end-.1?" There it goes out of sight.":""}`)}
-function clear(){file={objects:[]};from=picked=drawn="";marks=[];removed=[];busy=null;marking=null;cv.classList.remove("pick");page.hidden=true;tell("")}
-for(const[k,t,title]of[["outline","Outline","A box while the picture moves, the outline when it stands still"],["box","Box","Always a box"],["off","Off","No lines"]]){const b=el("button",{textContent:t,title,onclick:()=>{style=k;store.set("marks",k);rows()}});b.dataset.style=k;$("markstyle").append(b)}
-return{place:(v,r,yaw,pitch)=>placer(v,r)(dir(yaw,pitch)),down,move,up,endMarking,get marking(){return!!marking},aim,draw,hit,pick,load,clear,boundary,marked,get marks(){return marks},get picked(){return picked},get outlined(){return part}}})();
+// ---- the outlines between the looks: asked for while the page has nothing else to do, the ones near the playhead first
+let made=0,filling=0,looksOf="",fillNote="";
+const looks=()=>JSON.stringify([C.id,file.looked,file.objects.map(o=>[o.id,o.sights])]);
+function refill(){                        // the objects changed: those with other looks lose theirs
+ if(!C||C.photo)return;const now=looks();if(now===looksOf)return;looksOf=now;fine.clear();made++;tellFill("");
+ if(file.objects.some(o=>o.sights.length>1))fill(++filling);else filling++}
+function tellFill(t){if(t!==fillNote){fillNote=t;$("fillnote").textContent=t}}
+async function fill(me){
+ const c=C;let run="",since=0,range="",all=false;
+ while(me===filling&&C===c){
+  const s=shot();let wait=1000;
+  if(s&&haveSmall&&style!=="off"&&!busy&&!document.hidden){
+   const now=[s.start,s.end].join();if(now!==range){range=now;all=false}
+   if(!all)try{
+    const j=await api(`/api/between/${c.id}/${name()}`,{at:T,start:s.start,end:s.end,run,since});if(me!==filling||C!==c)return;
+    if(j.gaps)for(const g of j.gaps){
+     let own=fine.get(g.id);if(!own)fine.set(g.id,own=new Map());
+     own.set(g.from,null);own.set(g.to,null);g.frames.forEach((x,i)=>{if(x)own.set(g.from+1+i,x)});made++}
+    if(j.run){run=j.run;since=j.next}
+    tellFill(j.state==="running"&&j.of?`Outlines for playing … ${Math.round(100*j.done/j.of)} %`:j.state==="waiting"?"Outlines for playing wait until the render is done.":j.state==="failed"?"Outlines for playing could not be made: "+j.error:"");
+    if(j.state==="failed")return;all=j.state==="done";wait=j.state==="running"?j.gaps.length>=60?50:700:3000
+   }catch{wait=5000}}
+  await new Promise(r=>setTimeout(r,wait))}}
+function clear(){if(looksOf)api("/api/between/0/x",{stop:true}).catch(()=>{});filling++;fine.clear();parts.clear();looksOf="";tellFill("");file={objects:[]};from=picked=drawn="";marks=[];removed=[];busy=null;marking=null;cv.classList.remove("pick");page.hidden=true;tell("")}
+for(const[k,t,title]of[["outline","Outline","The outline. While the picture moves, a box where the outlines between two looks are not made yet"],["box","Box","Always a box"],["off","Off","No lines"]]){const b=el("button",{textContent:t,title,onclick:()=>{style=k;store.set("marks",k);rows()}});b.dataset.style=k;$("markstyle").append(b)}
+return{place:(v,r,yaw,pitch)=>placer(v,r)(dir(yaw,pitch)),down,move,up,endMarking,get marking(){return!!marking},aim,draw,hit,pick,load,clear,boundary,marked,get marks(){return marks},get picked(){return picked},get outlined(){return Math.max(0,...file.objects.map(o=>parts.get(o.id)||0))},fine}})();

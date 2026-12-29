@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import synthetic
-from instant import cli, finder, objects, render, sphere, steer, track, view
+from instant import between, cli, finder, objects, render, sphere, steer, track, view
 
 F = np.float32
 RATE, RED, PINK = 30., (220, 40, 40), (220, 40, 160)
@@ -473,3 +473,45 @@ def test_an_outline_drawn_anew_leaves_the_path():
     again.sights[0][1].score = .33
     (o,), _ = objects.put([red], [again])
     assert o.seen == [(3, 14)] and len(o.sights) == len(red.sights) and dict(o.sights)[7].score == .33 and o.name == "Red helmet"
+
+
+class Painted:
+    """What between.fill needs of the small copy: a disc that speeds up and grows over a speckled sphere, from the back over the seam"""
+    way = staticmethod(lambda n: (sphere.direction(172 + 14 * (n / 20) ** 2, 5 + 3 * math.sin(n / 5)), 3 + 2 * n / 20))
+
+    def __init__(self):
+        self.speckles = np.random.default_rng(1).integers(40, 160, (180, 360)).astype(F)
+
+    def load(self, a, b):
+        return b <= 20
+
+    def see(self, n, look):
+        y, x = np.mgrid[:look.size, :look.size] + .5
+        rays, (aim, r) = look.rays(x, y), self.way(n)
+        yaw, pitch = sphere.angles(rays)
+        ground = cv2.remap(self.speckles, ((yaw + 180) % 360).astype(F), (pitch + 90).astype(F), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        own = rays @ sphere.axes(aim)
+        return np.where(sphere.apart(rays, aim) < r, 190 + 50 * np.sin(60 * own[..., 0]) * np.sin(60 * own[..., 1]), ground).astype(np.uint8)
+
+
+def overlap(a, b):
+    look = sphere.Look(sphere.axes(b.aim), 2 * b.size, 128)
+    p, q = objects.inside(a, look, 128), objects.inside(b, look, 128)
+    return (p & q).sum() / (p | q).sum()
+
+
+def test_outlines_between_two_looks():
+    """They stay on a thing that moves unevenly, better than what is carried along; a gap in which it is out of sight stays empty"""
+    truth = lambda n: objects.Thing("boat", 1, disc(*sphere.angles(Painted.way(n)[0]), Painted.way(n)[1], 40))
+    made = between.fill(Painted(), 0, truth(0), 20, truth(20))
+    assert sorted(made) == list(range(1, 20))
+    carried = objects.Object("boat", [(0., truth(0)), (20 / RATE, truth(20))], [(0., 20 / RATE)])
+    ours, before = ([overlap(at(n), truth(n)) for n in range(1, 20)] for at in (made.get, lambda n: carried.at(n / RATE)))
+    assert min(ours) > .85 and np.median(ours) > .9 and min(before) < .7
+    assert between.fill(Painted(), 5, truth(5), 25, truth(25)) == {}                                                         # the small copy ends before
+    with pytest.raises(InterruptedError):
+        between.fill(Painted(), 0, truth(0), 20, truth(20), stop=lambda: True)
+    o = objects.Object("boat", [(n / RATE, truth(n)) for n in (0, 20, 40, 60, 80)], [(0., 40 / RATE), (60 / RATE, 80 / RATE)])
+    assert [(a, b) for _, a, _, b, _ in between.gaps([o], RATE, 0, 3, 1)] == [(20, 40), (60, 80), (0, 20)]                 # none from 40 to 60, and the playhead's first
+    told = between.told({1: truth(1)}, 0, 3)
+    assert told["to"] == 3 and told["frames"][1] is None and np.allclose(np.reshape(told["frames"][0][0], (-1, 2)) / 100, np.stack(sphere.angles(truth(1).outline), -1), atol=.006)

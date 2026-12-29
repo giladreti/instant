@@ -118,9 +118,9 @@ Sights are about 0.67 s apart (the X4's keyframes), closer where something is qu
 5. The outline on the screen is those corners through the view's projection. **The box in the view is the least and greatest x and y of them**, cut to the picture. Corners
    behind the camera are left out; with fewer than 2 in the picture nothing is drawn.
 
-**While the picture moves the page draws a box instead of the outline** (it plays, is scrubbed or steered, and for a quarter of a second after that; then the outline fades in). The
-shape of step 4 changes all at once half-way between two sights, which nobody minds in a picture that stands still. The box takes steps 4 and 5 for both p and q, and each
-of its sides is 1 - k of p's and k of q's, so it moves and grows without a jump. The switch below the list keeps it a box always, or shows nothing.
+**While the picture moves** (it plays, is scrubbed or steered, and for a quarter of a second after that) the shape of step 4 would change all at once half-way between two
+sights. So the page draws the outlines of the next section where they are made, and until then a box: it takes steps 4 and 5 for both p and q, and each of its sides is 1 - k of
+p's and k of q's, so it moves and grows without a jump. When the picture stands still the outline fades in. The switch below the list keeps it a box always, or shows nothing.
 
 In Python `objects.at(list_of_objects, t)` does 1 to 4 and `objects.box(view, size, outline)` 5. In JavaScript:
 
@@ -170,7 +170,7 @@ clip = sphere.Clip(render.Clip.open(path, ...), stabilise=flowstate, lock=direct
 | "bring it to the middle" off | `obj.keys(start, end, keep=(at, view.View(...)))` with the view at the playhead | keyframes |
 | rename | set `obj.name` | |
 | drawing | `objects.at(objs, t)`, or `boundary` above from the plain data | |
-| an outline that sits while it plays | `track.finer(nets, clip, obj, start, end, every=4, progress, stop)` | the same object with a sight every 4 frames |
+| a sight every few frames, with the network (slow; the page uses `between.py`) | `track.finer(nets, clip, obj, start, end, every=4, progress, stop)` | the same object with a sight every 4 frames |
 
 **The same thing twice.** `suggest` and `throughout` leave out what is one of the `known` Objects, or give it back under its own id and name when they know a longer path.
 `things, ids = objects.put(things, new)` puts results into a list: what has an id of the list takes that place, and what lies on another one of the list in most of the
@@ -232,6 +232,34 @@ All times are from a computer that others used at the same time, so they tell li
 **Networks that follow**, one thing at a time: SAM 2.1 tiny kept a hiker in 68 of 74 looks and found them again after they were hidden; EdgeTAM, a third of the time, kept 42 and
 never found them again, and of another 10 of 77 instead of 38 of 89.
 
+## An outline for every frame
+
+`between.py` fills in what lies between two neighbouring sights of the same stretch, for the page that plays them. Optical flow (OpenCV's DIS) follows every part of the thing in small views
+of 160 x 160 pixels that go along with it, from the sight before forwards and from the sight after backwards. Both outlines are carried along as distances from their border, and
+the two are mixed by how near each sight is. So at a sight it is that sight, and nothing jumps in between. It needs no network and reads only the small copy that the page plays.
+
+- **Nothing in the project changes.** The outlines are kept beside the clip's other caches (`between-*.json`, about 0.1 MB for a thing and 10 s); the objects' file has the same sights as before, and
+  keyframes are made from those only, so the camera moves as it did.
+- **In the page:** what was found is shown at once. A process of its own, at low priority, then fills in the shot, the stretch at the playhead first; the Objects tab says how far it is. It stops
+  for a render, a search and another clip, and goes on afterwards where it was. No outlines are made for stretches out of sight or for sights more than 3 s apart.
+
+What was tried, on six stretches of four X4 clips with 19 things (people near and far, vehicles, a whale): the overlap with SAM 2.1 at every frame, in the middle and at the worst 5 % of the frames;
+how much of the shape changes from one frame to the next at the worst 1 %; and the seconds of work for a second of the clip and one thing, with little else running.
+
+| | overlap | worst 5 % | shape jumps | time |
+| --- | --- | --- | --- | --- |
+| carried along, as before | 0.78 | 0.50 | 0.36 | 0.01 s |
+| shapes blended | 0.79 | 0.52 | 0.15 | 0.06 s |
+| the video's own motion vectors | 0.84 | 0.67 | 0.22 | 0.32 s |
+| **flow both ways, as built** | **0.85** | **0.70** | **0.19** | **0.20 s**, reading the small copy included |
+| the finder (YOLOE) every 4 frames | 0.84 | 0.51 | 0.27 | 0.43 s |
+| EdgeTAM every 4 frames | 0.85 | 0.68 | 0.21 | 0.64 s |
+| Cutie small every 4 frames | 0.86 | 0.67 | 0.28 | 1.29 s |
+| SAM 2.1 tiny every 4 frames | 0.86 | 0.73 | 0.21 | 1.57 s |
+| SAM 2.1 tiny every frame, the reference | | | 0.37 | about 8 s |
+
+The reference is a network, too, trembles more than the flow does and sometimes loses the legs. Networks that look in between are at best a little closer to it and cost two to eight times as much.
+
 ## Where the time goes
 
 Measured on the user's laptop with nothing else running, on 026:
@@ -252,7 +280,7 @@ so what is left is the work itself. To make it faster still, `find(fine=False)` 
 ## What it cannot do
 
 - **People who look alike** can be mixed up when one passes in front of the other, and are split into several objects when they were hidden for long.
-- It looks every 0.67 s on an X4. What crosses the picture faster may be missed, and in between the outline is only carried along. `track.finer` fills that in.
+- It looks every 0.67 s on an X4. What crosses the picture faster may be missed. In between the outline follows the picture, but cannot show what was in neither look: a leg that comes out from behind the other.
 - What is under 4 degrees tall is often missed, or lost early.
 - Animals are rare in the clips it was tried on: a dolphin under water was not found. A whale, dolphin or bear needs 0.7 to be believed, since rocks and jackets get 0.5.
 - Two people who hug, or the holder's arm in front of somebody, may get one outline.
