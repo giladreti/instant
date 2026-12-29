@@ -1,7 +1,7 @@
 """The stitch in our own process (chip.py): the same bytes as ffmpeg's way, and an end whatever happens"""
 import hashlib, os, signal, subprocess, sys, threading, time
 import numpy as np, pytest
-from instant import adjust, chip, defringe, render, view
+from instant import adjust, blockdenoise, chip, defringe, render, view
 from test_known_answer import made                             # noqa: F401, the fixture
 
 SIZE = (1024, 512)
@@ -34,6 +34,15 @@ HOW = {"flow": {}, "still": dict(stabilise=False, stitch="template"), "template"
 def test_same_as_ffmpeg(made, tmp_path, monkeypatch, ways, how):
     a, b = (export(made, tmp_path / w, monkeypatch, w, **HOW[how]) for w in ("own", "ffmpeg"))
     assert ways == ["own", "ffmpeg"] and len(a) == 6 and (a != b).sum() == 0 and len({r.tobytes() for r in a}) == 6
+
+@pytest.mark.parametrize("count", [1, 3, 12])
+@pytest.mark.parametrize("iso", [100, 400, 1600])
+def test_denoise_same_as_ffmpeg(made, tmp_path, monkeypatch, ways, count, iso):
+    """Fewer frames than the filter looks at, too; at ISO 100 and 1600 X4 has three frames each way"""
+    monkeypatch.setattr(blockdenoise, "lacks", lambda c: None); monkeypatch.setattr(blockdenoise, "table", lambda c: "x5_low")
+    monkeypatch.setattr(blockdenoise, "isos", lambda c: (np.array([0., 1000]), np.array([iso, iso * 1.5])))
+    a, b = (export(made, tmp_path / w, monkeypatch, w, count, denoise=True, passes=defringe.passes(50)) for w in ("own", "ffmpeg"))
+    assert ways[0] == "own" and set(ways[1:]) == {"ffmpeg"} and len(a) == count and (a != b).sum() == 0
 
 def test_goes_back_to_ffmpeg(made, tmp_path, monkeypatch, ways, capfd):
     """Where the chip cannot be used from here"""

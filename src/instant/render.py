@@ -397,7 +397,7 @@ def _export_graph(d, program, size, ten, ten_out, passes, cut):
 
 def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts):
     """All of the above for chip.Run in place of ffmpeg, or None if something in it is not made for that. stitched, deep: see `_run`. With a cut there are two lists"""
-    if len(cuts) > 1 or not all(isinstance(c, detour.OnGpu) for c in cuts) or cuts and os.environ.get("INSTANT_STITCH") != "own":          # denoise is not proved yet: only for who insists
+    if len(cuts) > 1 or not all(isinstance(c, detour.OnGpu) for c in cuts):
         return None
     (w, h), whole, form, gray = size, (size[0], size[1] * 3 // 2), "rgba64le" if deep else "rgba", lambda t: "gray16le" if t else "gray"
     planes, steps = [f"{l}{p}" for l in "lr" for p in "yuv"], []
