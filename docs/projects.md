@@ -97,6 +97,19 @@ All of these can be left out.
 - Before the first key the clip plays at speed 1; the last key's speed holds to the end. So a whole shot at 4x has one key at its start: `{"time": 0, "speed": 4}`. That works for the whole sphere too, where keys have only
   `time` and `speed`.
 
+**From one view into another without a cut.** `perspective`, `fisheye` and `small-world` are one camera with different numbers, so keys can lead from one to the next within a shot. Leave `view` out and write the numbers:
+
+```json
+"keys": [
+  {"time": 10, "yaw": 0, "pitch": -5, "fov": 80, "distance": 0},
+  {"time": 12, "yaw": 0, "pitch": -90, "fov": 137, "distance": 1},
+  {"time": 14},
+  {"time": 16, "yaw": 150, "pitch": 5, "fov": 75, "distance": 0}
+]
+```
+
+It looks ahead, rises into a small world (`pitch` -90, `fov` 137, `distance` 1), stays there for two seconds and comes down in another direction. Fisheye is `fov` 75, `distance` 0.6. `panini` and the whole sphere need a shot of their own.
+
 ### Options
 
 Those of `instant video` ([using instant](using.md), [what to use when](what-to-use-when.md)) without the two dashes, with the same defaults: `"exposure": 20`, `"stitch": "template"`. Those without a value are

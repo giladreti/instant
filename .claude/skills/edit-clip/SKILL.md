@@ -109,6 +109,7 @@ and look at the end of the shot too.
 
 **A tiny planet** is `"view": "small-world"`. Leave `fov` and `pitch` out: the view has its own, straight down and very wide. `yaw` turns the planet: that direction stands upright at the top, the opposite one hangs at the
 bottom. The carrier is always in it and large; in 16:9 they fit best at the side, so choose a `yaw` about 90 degrees from theirs.
+To fly from a normal view into the planet and out again in one shot, leave `view` out and give a key `"pitch": -90, "fov": 137, "distance": 1`, and the normal keys `"distance": 0` ("From one view into another" in `docs/projects.md`).
 
 ### 4. Check before the long render
 

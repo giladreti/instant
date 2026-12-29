@@ -43,7 +43,7 @@ uv run instant video clip.insv follow.mp4 --view perspective --keys keys.json
 ```
 
 The networks run on your computer too; [fetch them once](docs/tracking.md): `uv sync --extra track`, then `uv run tools/track/models.py`.
-In the editor, outlines are looked up about every 0.7 seconds and carried along in between.
+In the editor you see a box with a name while the clip plays, and the outline when it stands still.
 
 ## Film first, aim later
 
@@ -53,6 +53,41 @@ In the editor, outlines are looked up about every 0.7 seconds and carried along 
 | **Fisheye:** `--view fisheye` | **Small world:** `--view small-world` |
 
 Also flat, Panini and magic ball. Keyframes move the view, with a soft start and stop or in one smooth glide.
+
+## A film as a file
+
+An edit is a small text file: which seconds of the clip, where the camera looks and when, what is cut out, what plays faster, which colours. You can write it by hand or with a script, let an AI agent write it, or make it
+in the web editor, which saves the same file. So an agent can prepare a film, you open it in the editor and change what you like, and either of you renders it.
+
+```json
+{
+  "instant": 1,
+  "clip": "clip.insv",
+  "options": {"enhance": "vivid"},
+  "shots": [
+    {
+      "name": "walk", "start": 10, "end": 24, "cuts": [[15, 17]], "fade": [0.5, 0],
+      "keys": [
+        {"time": 10, "yaw": -40, "pitch": -5, "fov": 80},
+        {"time": 14, "yaw": 30, "move": "smooth"},
+        {"time": 18, "yaw": 160, "fov": 60, "speed": 4}
+      ]
+    },
+    {"name": "view", "start": 40, "end": 46, "keys": [{"time": 40, "yaw": 90}]}
+  ]
+}
+```
+
+Two shots: the first fades in, turns from the left to the right and on to the back while it zooms in, leaves out two seconds, and ends at four times the speed. The second looks to the right.
+
+```bash
+uv run instant edit clip.insv -o plan.json               # a first plan to change
+uv run instant check plan.json                           # every mistake at once, or the shots and their lengths
+uv run instant render plan.json --join film.mp4          # one film; add --preview for a quick look
+```
+
+All times are seconds of the clip, so a cut never moves a keyframe. [Everything a plan can say](docs/projects.md). For AI agents there is [a skill](.claude/skills/edit-clip/SKILL.md) that teaches them to look through a clip,
+plan shots, check the framing and render.
 
 ## A better picture
 
@@ -85,9 +120,7 @@ uv run instant render plan.json --join film.mp4                  # a film from a
 uv run instant player film.mp4 --play                            # watch a 360 video as a sphere
 ```
 
-Coloured help in groups, a progress bar with the time left, a hint when a word is misspelt, and [Tab completion](docs/using.md) for fish, bash and zsh. The editor and the command line share one [project file](docs/projects.md).
-
-**For AI agents:** [a skill](.claude/skills/edit-clip/SKILL.md) teaches them to look through a clip, plan shots, check the framing and render.
+Coloured help in groups, a progress bar with the time left, a hint when a word is misspelt, and [Tab completion](docs/using.md) for fish, bash and zsh.
 
 ## Cameras
 
