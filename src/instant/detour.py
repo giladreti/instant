@@ -16,8 +16,9 @@ OnCpu = collections.namedtuple("OnCpu", "step")
 
 # On the GPU with numbers from the CPU. source: OpenCL with the kernels `shrink`, whose result (half the luma, 8 bits) goes to the CPU, and
 # `average`, for a frame out of `frames` (odd) around it and the numbers; shape: of these, rows and columns of 4 bytes
+# defines: what the source begins with, if own.cl has kernels for the same
 # numbers: a generator over what `shrink` gives. It gives first what is for the frames // 2 frames before the first
-OnGpu = collections.namedtuple("OnGpu", "source frames shape numbers")
+OnGpu = collections.namedtuple("OnGpu", "source frames shape numbers defines", defaults=[None])
 
 
 def graphs(d, steps, size, ten, count):

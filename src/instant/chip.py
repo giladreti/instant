@@ -19,9 +19,12 @@ import numpy as np
 UNDER_WAY = 3                                  # pictures on the chip, or finished and waiting for the encoder
 LIMIT = 60                                     # seconds for a picture; one takes a tenth of a second
 STEP = .001
-FORMS = {"gray": ("R", "UNORM_INT8", 1), "gray16le": ("R", "UNORM_INT16", 2), "grayf32le": ("R", "FLOAT", 4), "rgba": ("RGBA", "UNORM_INT8", 4), "rgba64le": ("RGBA", "UNORM_INT16", 8)}     # by ffmpeg's names
+FORMS = {"gray": ("R", "UNORM_INT8", 1), "gray16le": ("R", "UNORM_INT16", 2), "grayf32le": ("R", "FLOAT", 4), "rgba": ("RGBA", "UNORM_INT8", 4), "rgba64le": ("RGBA", "UNORM_INT16", 8),
+         "ya8": ("RG", "UNORM_INT8", 2), "ya16le": ("RG", "UNORM_INT16", 4), "rgbaf32le": ("RGBA", "FLOAT", 16)}     # by ffmpeg's names
 
 # One kernel, called as ffmpeg's program_opencl does. text: the program; inputs, output: names of pictures; form: of the output, by default that of the first input
+# Those of own.cl have for `output` a tuple of (name, form, size) and for `size` that of the work, and take only pictures and memory. A name with = in front is a block of memory:
+# =params, =maps and =numbers as they are, =half and =out for the results, whose `size` is as that of a picture
 Step = collections.namedtuple("Step", "text kernel inputs output size form", defaults=[None])
 AHEAD = 2                                      # pictures that the first part of the work is further than the second needs, while the processor reckons
 
@@ -201,41 +204,52 @@ class Run:
 
     def _prepare(self, form, tables, parts):
         """Compiles, and makes the pictures between the kernels. All frames use the same ones, as the chip does one command after another, except those that other frames want, too"""
-        cl, self.images, programs, spare = self.cl, {}, {}, collections.defaultdict(list)
-        uploads = [[self._image(n, form, (w, h)) for names, (h, w) in self.planes for n in names], *([self._image(n, "grayf32le", a.shape[::-1])] for n, a in tables)]
-        self.uploads = [uploads, [[self._image("numbers", "rgba", self.cut.shape[::-1])]] if self.cut else []]
-        steps, given = sum(parts, []), set(self.images)
+        cl, self.images, programs, spare, self.blocks = self.cl, {}, {}, collections.defaultdict(list), {}
+        steps = sum(parts, [])
+        used = {i[0] if isinstance(i, tuple) else i for s in steps for i in s.inputs}
+        whole = lambda n, form, size: [self._image(n, form, size)] if n in used else []
+        self.uploads = [[[self._image(n, form, (w, h)) for names, (h, w) in self.planes for n in names], *(whole(n, "grayf32le", a.shape[::-1]) for n, a in tables)],
+                        [whole("numbers", "rgba", self.cut.shape[::-1])] if self.cut else []]
+        self.names = [["", *(f"={n}" for n, _ in tables)], ["=numbers"]]
+        given = set(self.images)
         self.rings = {i[0]: [] for s in steps for i in s.inputs if isinstance(i, tuple)}
         last = {name: k for k, s in enumerate(steps) for name in s.inputs}
         done = []
         for k, s in enumerate(steps):
-            form = s.form or self.images[s.inputs[0][0] if isinstance(s.inputs[0], tuple) else s.inputs[0]][1]
-            if s.output in self.rings:
-                self.rings[s.output] = [self._image(s.output, form, s.size)[0] for _ in range(self.cut.frames + AHEAD)]
-            elif spare[form, s.size]:
-                self.images[s.output] = spare[form, s.size].pop()
-            else:
-                self._image(s.output, form, s.size)
+            ours = isinstance(s.output, tuple)
+            outputs = s.output if ours else [(s.output, s.form or self.images[s.inputs[0][0] if isinstance(s.inputs[0], tuple) else s.inputs[0]][1], s.size)]
+            for name, form, size in outputs:
+                if name.startswith("="):
+                    self.blocks[name] = form, size
+                elif name in self.rings:
+                    self.rings[name] = [self._image(name, form, size)[0] for _ in range(self.cut.frames + AHEAD)]
+                elif spare[form, size]:
+                    self.images[name] = spare[form, size].pop()
+                else:
+                    self._image(name, form, size)
             if s.text not in programs:
                 programs[s.text] = cl.Program(self.context, s.text).build()
-            kernel, names = cl.Kernel(programs[s.text], s.kernel), [s.output, *s.inputs]
-            some = any(isinstance(i, tuple) or i in self.rings for i in names)
+            kernel, names = cl.Kernel(programs[s.text], s.kernel), [*(o[0] for o in outputs), *([] if ours else [None]), *s.inputs]
+            some = any(isinstance(i, tuple) or i and (i in self.rings or i.startswith("=")) for i in names)
             if not some:
                 self._set(kernel, names, 0)
             done.append((kernel, s.size, names if some else None))
             for i in {*s.inputs} - given:
-                if last[i] == k and i not in self.rings and not isinstance(i, tuple):
+                if last[i] == k and i in self.images and i not in self.rings:
                     spare[self.images[i][1], self.images[i][2]].append(self.images[i])
         self.kernels = [done[:len(parts[0])], done[len(parts[0]):]]
 
-    def _set(self, kernel, names, n):
+    def _set(self, kernel, names, n, lent=None):
         """The pictures for frame n. Before the first and after the last there are only these again"""
         def one(name):
+            if name is None:
+                return np.uint32(0)                                # ffmpeg gives the frame's number here; none of our kernels looks at it
             name, away = name if isinstance(name, tuple) else (name, 0)
+            if name.startswith("="):
+                return lent[name]
             ring = self.rings.get(name)
             return ring[min(max(n + away, 0), self.count - 1) % len(ring)] if ring else self.images[name][0]
-        out, *rest = map(one, names)
-        kernel.set_args(out, np.uint32(0), *rest)
+        kernel.set_args(*map(one, names))
 
     def _image(self, name, form, size):
         cl, (order, kind, _) = self.cl, FORMS[form]
@@ -285,18 +299,22 @@ class Run:
     def _do(self, part, n, sent, want):
         """Has the chip upload the arrays `sent`, run the kernels of a part for frame n and copy the picture `want` to an array. (events, this array, those)"""
         cl, line, memory = self.cl, self.line, self.memory
-        for a, images in zip(sent, self.uploads[part]):
+        lent = {}
+        for a, name, images in zip(sent, self.names[part], self.uploads[part]):
             at, buffer = 0, memory.lend(memory.address(a))
+            lent[name] = buffer
             for im, form, (w, h) in images:
                 cl.enqueue_copy(line, im, buffer, offset=at, origin=(0, 0), region=(w, h))
                 at += w * h * FORMS[form][2]
+        form, (w, h) = self.blocks.get(f"={want}") or self.images[want][1:]
+        out = memory.array(w * h * FORMS[form][2])
+        lent[f"={want}"] = memory.lend(memory.address(out))
         for kernel, size, names in self.kernels[part]:
             if names:
-                self._set(kernel, names, n)
-            cl.enqueue_nd_range_kernel(line, kernel, size, None)
-        image, form, (w, h) = self.images[want]
-        out = memory.array(w * h * FORMS[form][2])
-        events = [cl.enqueue_copy(line, memory.lend(memory.address(out)), image, offset=0, origin=(0, 0), region=(w, h))]
+                self._set(kernel, names, n, lent)
+            events = [cl.enqueue_nd_range_kernel(line, kernel, size, None)]
+        if f"={want}" not in self.blocks:
+            events = [cl.enqueue_copy(line, lent[f"={want}"], self.images[want][0], offset=0, origin=(0, 0), region=(w, h))]
         events += [memory.back(memory.address(a)) for a in (*sent, out)]
         line.flush()
         self.last = events
@@ -329,7 +347,7 @@ class Run:
 
     def _reckon(self):
         """The processor's part of the cut"""
-        image, form, (w, h) = self.images["half"]
+        form, (w, h) = self.blocks.get("=half") or self.images["half"][1:]
 
         def halves():
             while item := self.halves.get():

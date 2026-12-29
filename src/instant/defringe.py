@@ -38,6 +38,19 @@ def passes(strength):
             ("small", ("in",), "small", small), ("light_across", ("small",), "across", small), ("light_down", ("across",), "light", small),
             ("gather", ("small", "light"), "cells", grid), ("grid_across", ("cells",), "wide", grid), ("grid_down", ("wide",), "grid", grid),
             ("defringe", ("in", "light", "grid"), "out", size)]
+    def quick(size, ten, form):
+        """The same as chip.Steps, from `in` to `out`. form: of the pictures"""
+        (w, h), text = size, source(strength / 100, size, ten) + (KERNELS / "defringe_own.cl").read_text()
+        (_, _, _, small), *_, (_, _, _, grid), (_, _, _, _) = defringe(size, ten)[1]
+        cells, reach = (grid[0] // 2, grid[1]), 6              # stretch() is 6 at most
+        fades = max(int(np.ceil(2.5 * w / 960 * reach)), 16 * reach) + 2, small[1] + grid[1] // BINS
+        step = lambda kernel, inputs, name, form, size: chip.Step(text, kernel, inputs, ((name, form, size),), size)
+        return [chip.Step(text, "small", ["in"], "small", small), step("fades", ["small"], "fades", "grayf32le", fades), step("light_across_near", ["small", "fades"], "across", form, small),
+                chip.Step(text, "light_down", ["across"], "light", small), step("open_light", ["light"], "light1", "grayf32le", small),
+                chip.Step(text, "gather", ["small", "light"], "cells", grid), step("open_cells", ["cells"], "cells1", "rgbaf32le", cells), step("grid_across_near", ["cells1", "fades"], "wide", form, grid),
+                step("open_cells", ["wide"], "wide1", "rgbaf32le", cells), step("grid_down_near", ["wide1"], "grid", form, grid), step("open_cells", ["grid"], "grid1", "rgbaf32le", cells),
+                step("defringe_near", ["in", "light1", "grid1"], "out", form, size)]
+    defringe.quick = quick
     return [defringe] if strength else []
 
 

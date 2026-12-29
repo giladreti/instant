@@ -287,12 +287,12 @@ def step(clip, size, start):
         return detour.OnCpu(lambda pictures: _pictures(clip, size, name, map(when, itertools.count()), pictures))
     w, h = size
     blocks = h // BLOCK, w // BLOCK
-    source = f"#define DEEP {int(clip.ten_bit)}\n#define FULL {int(clip.full_range)}\n#define BLOCK {BLOCK}\n#define OWN {OWN}\n" + KERNEL.read_text()
+    defines = f"#define DEEP {int(clip.ten_bit)}\n#define FULL {int(clip.full_range)}\n#define BLOCK {BLOCK}\n#define OWN {OWN}\n"
 
     def plans(halves):
         yield from [packed(None, blocks)] * RADIUS                 # the filter gives out something before the first frame too
         yield from _windowed((Frame(a, when(n)) for n, a in enumerate(halves)), lambda *f: packed(plan(*f, name, clip.ten_bit), blocks))
-    return detour.OnGpu(source, 2 * RADIUS + 1, ((2 * RADIUS + 1) * blocks[0], 2 * blocks[1]), plans)
+    return detour.OnGpu(defines + KERNEL.read_text(), 2 * RADIUS + 1, ((2 * RADIUS + 1) * blocks[0], 2 * blocks[1]), plans, defines)
 
 
 def _pictures(clip, size, table, isos, pictures):

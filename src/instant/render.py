@@ -35,12 +35,18 @@ def kernels(ten=False, flat=False):
         + "".join((KERNELS / n).read_text() for n in ("mesa.cl", "view.cl", "stitch.cl"))
 
 
-def export_kernels(full_range, ten, ten_out=False, space="bt709"):
+def export_kernels(full_range, ten, ten_out=False, space="bt709", flat=False):
     """The stitch program with the passes of a video export. ten: the passes before the last have 10 bits; ten_out: all have. space: the clip's matrix"""
     table = lambda name, v: f"constant float {name}[] = {{{', '.join(float(x).hex() + 'f' for x in v)}}};\n"
     back = ten_out and not color.passes(color.again(space))          # a second conversion gets 8 bits, as the first does without a 10 bit export
-    return f"#define TEN_OUT {int(ten_out)}\n#define TEN_BACK {int(back)}\n" + kernels(ten) + table("RGB2YUV1", color.to_yuv(full_range, ten, space)) + table("RGB2YUV2", color.to_yuv(full_range, ten_out, color.encoded(space))) \
+    return f"#define TEN_OUT {int(ten_out)}\n#define TEN_BACK {int(back)}\n" + kernels(ten, flat) + table("RGB2YUV1", color.to_yuv(full_range, ten, space)) + table("RGB2YUV2", color.to_yuv(full_range, ten_out, color.encoded(space))) \
         + table("YUV2RGB", color.back(full_range, ten, space)) + (KERNELS / "export.cl").read_text()
+
+
+def own_kernels(clip, size, stitched, ten, flat, fused, denoise):
+    """The program of chip.Run in place of all these: own.cl. stitched: the stitch gives 10 bits; ten: the export does. fused: with image fusion. denoise: a detour.OnGpu's `defines` or ''"""
+    return f"#define STITCH_TEN {int(stitched)}\n#define FUSED {int(fused)}\n#define PARAMS {72 if flat else max(*size, 72)}\n#define DENOISE {int(bool(denoise))}\n{denoise}" \
+        + export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0], flat) + (KERNELS / "own.cl").read_text()
 
 
 def params(size, cells, rotation, colour, box, map_size, src):
@@ -395,8 +401,8 @@ def _export_graph(d, program, size, ten, ten_out, passes, cut):
             *_chain(d, passes, size, "rgba", "r1", "r2")[0]]
 
 
-def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts):
-    """All of the above for chip.Run in place of ffmpeg, or None if something in it is not made for that. stitched, deep: see `_run`. With a cut there are two lists"""
+def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, points=MAP, fused=False):
+    """All of the above for chip.Run in place of ffmpeg, or None if something in it is not made for that. stitched, deep, points: see `_run`. With a cut there are two lists"""
     if len(cuts) > 1 or not all(isinstance(c, detour.OnGpu) for c in cuts):
         return None
     (w, h), whole, form, gray = size, (size[0], size[1] * 3 // 2), "rgba64le" if deep else "rgba", lambda t: "gray16le" if t else "gray"
@@ -404,10 +410,30 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts):
     if clip.lateral is not None:
         more, planes = defringe.lateral_steps(clip, clip.lateral)
         steps += more
-    steps.append(chip.Step(kernels(stitched, flat), "stitch", [planes[0], "params", "maps", *planes], "rgb", size, form))
+    # Where nothing comes between them, the kernels of own.cl do the same with less work
+    quick = not (last or color.passes(color.again(clip.space[0])) or w % 8 or h % 2 or any(c.defines is None for c in cuts)) and os.environ.get("INSTANT_KERNELS") != "ffmpeg"
+    if quick:
+        own = own_kernels(clip, size, stitched, ten, flat, fused, "".join(c.defines for c in cuts))
+        step = lambda kernel, inputs, work, *outputs: steps.append(chip.Step(own, kernel, inputs, outputs, work))
+        long = max(w, h, 72), 2
+        if not flat:
+            step("mesh_points", ["params"], long, ("mesh", "rgbaf32le", long))
+        step("lens_points", ["maps"], points, ("points", "rgbaf32le", points))
+        step("weight_points", ["maps"], points, ("weight", "grayf32le", points))
+        if fused:
+            step("gain_points", ["maps"], (MAP[0], 2 * MAP[1]), ("gain", "rgbaf32le", (MAP[0], 2 * MAP[1])))
+        step("stitch_near", ["=params", "points" if flat else "mesh", "points", "weight", *["gain"] * fused, *planes], size, ("rgb", form, size))
+    else:
+        steps.append(chip.Step(kernels(stitched, flat), "stitch", [planes[0], "params", "maps", *planes], "rgb", size, form))
 
     def chain(passes, picture):
-        for n, (source, some) in enumerate(passes):
+        for n, one in enumerate(passes):
+            if isinstance(one, list):                                 # chip.Steps already
+                name = lambda i: picture if i == "in" else f"{picture}/{n}{i}"
+                steps.extend(s._replace(inputs=[name(i) for i in s.inputs], output=tuple((name(o), *more) for o, *more in s.output) if isinstance(s.output, tuple) else name(s.output)) for s in one)
+                picture = name("out")
+                continue
+            source, some = one
             name = {"in": picture}
             for kernel, inputs, output, to in some:
                 if callable(kernel) or "," in kernel:
@@ -418,7 +444,20 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts):
         return picture
     program = export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0])
     try:
-        rgb = chain([*(p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)], "rgb")
+        rgb = chain([*(p.quick(size, stitched, form) if quick and hasattr(p, "quick") else p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)], "rgb")
+        if quick:
+            low, luma, chroma = (w // 2, h // 2), gray(clip.ten_bit), "ya16le" if clip.ten_bit else "ya8"
+            step("pack_near", [rgb], low, ("luma", luma, size), ("chroma", chroma, low))
+            first, seen = [], ("luma", "chroma")
+            for c in cuts:
+                step("shrink_near", ["luma"], (w // 8, h // 2), ("=half", "gray", low))
+                first, steps = steps, []
+                others = lambda name: [(name, c.frames // 2 - k) for k in range(c.frames)]
+                step("average_luma", [*others("luma"), "=numbers"], (w // 4, h // 2), ("luma2", luma, size))
+                step("average_chroma", [*others("chroma"), "=numbers"], (w // 4, h // 2), ("chroma2", chroma, low))
+                seen = "luma2", "chroma2"
+            step("finish_near", seen, (w // 4, h // 2), ("=out", gray(ten), whole))
+            return [first, steps] if cuts else steps
         steps.append(chip.Step(program, "pack1", [rgb, rgb], "yuv", whole, gray(clip.ten_bit)))
         yuv = chain([p(size, clip.ten_bit) for p in last], "yuv")
         first = []
@@ -564,7 +603,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         else:
             launch = lambda: subprocess.Popen([*head, ";".join(g + before + after), *seen, "-map", "[out]", "-fps_mode", "passthrough", *options, str(out)])
         # What this process can do itself goes without that ffmpeg; its pipes then stay unused
-        steps = _steps(clip, size, stitched, deep, ten, look is not None, passes, convert, last, cuts) if video and not (taps or lamp) and chip.wanted() else None
+        steps = _steps(clip, size, stitched, deep, ten, look is not None, passes, convert, last, cuts, points, fuse) if video and not (taps or lamp) and chip.wanted() else None
         if video and steps is None:
             chip.left("not everything that is on can be done there")
 
