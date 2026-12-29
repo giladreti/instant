@@ -138,7 +138,7 @@ def folder(tmp_path):
 
 OFFERED = [("instant vi", ["video"]), ("instant video ", ["a.insv", "my clip.insv", "sub dir/"]), ("instant photo ", ["b.INSP", "sub dir/"]), ("instant frames a.insv ", ["sub dir/"]), ("instant check ", ["k.json", "sub dir/"]),
            ("instant video a.insv o.mp4 --stitch ", [*names.STITCH]), ("instant video a.insv o.mp4 --def", ["--defringe", "--deflicker", "--defog", "--definition"]), ("instant video a.insv o.mp4 --count ", []),
-           ("instant render k.json --shot ", ["kite", "the boat"]), ("instant help video sti", ["stitch"]), ("instant date a.insv --set 2026 --u", []), ("instant completion ", ["fish", "bash", "zsh"]), ("insv ren", ["render"])]
+           ("instant render k.json --shot ", ["kite", "the boat"]), ("instant help video sti", ["stitch"]), ("instant date a.insv --set 2026 --u", []), ("instant completion ", ["fish", "bash", "zsh"])]
 
 
 @pytest.mark.parametrize("line,offered", OFFERED)

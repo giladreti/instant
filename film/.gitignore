@@ -1,0 +1,15 @@
+# Everything made from clips, and what is fetched: see README.md
+/settings.local.sh
+/data
+/out
+/three
+*.jpg
+*.png
+*.wav
+*.mp4
+*.mid
+*.bin
+*.npy
+*.otf
+*.ttf
+__pycache__

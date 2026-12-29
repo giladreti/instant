@@ -265,7 +265,10 @@ def test_the_example_in_the_docs(clip):
     clip.rate, clip.frames = "30000/1001", 1200
     data = json.loads(blocks[0]); clip.path.with_name(data["clip"]).write_bytes(b"")
     said = "\n".join(f"{s.name}: {s.seconds:.2f} s, {s.size[0]}x{s.size[1]}" + (f", {len(s.pieces)} pieces" if len(s.pieces) > 1 else "") for s in project.check(data, clip.path.parent).shots); assert said in text, said
-    clip.photo = True; data = json.loads(blocks[1]); clip.path.with_name(data["clip"]).write_bytes(b""); assert len(project.check(data, clip.path.parent).shots) == 2
+    plan = project.check(json.loads(blocks[1]), clip.path.parent); assert [s.seconds for s in plan.shots] == pytest.approx([7], abs=.05)         # from one view into another
+    readme = json.loads((synthetic.Path(__file__).parents[1] / "README.md").read_text().split("```json\n")[1].split("\n```")[0]); clip.path.with_name(readme["clip"]).write_bytes(b""); clip.frames = 1500
+    assert [s.name for s in project.check(readme, clip.path.parent).shots] == ["walk", "view"]
+    clip.photo = True; data = json.loads(blocks[2]); clip.path.with_name(data["clip"]).write_bytes(b""); assert len(project.check(data, clip.path.parent).shots) == 2
 
 
 def test_defog_speaks_to_whoever_asked(monkeypatch):

@@ -2,9 +2,9 @@
 
 Turns Insta360 clips (`.insv`) and photos (`.insp`) into finished films: 360 video, or ordinary flat video aimed afterwards. In a browser editor, or on the command line. Everything runs on your own computer.
 
-[![The walkthrough film](docs/media/walkthrough.jpg)](docs/media/walkthrough.mp4)
+[![The walkthrough film](docs/media/walkthrough.jpg)](docs/media/walkthrough.mp4?raw=true)
 
-*Three minutes: how two round pictures become one film. Click to watch.*
+*Three minutes: how two round pictures become one film. Click to download the film (77 MB), as GitHub does not play videos from a repository.*
 
 ## Start
 
@@ -29,7 +29,7 @@ uv run instant video clip.insv out.mp4                 # or straight to a 5760x2
 
 ## It finds people, and follows them
 
-![People and cars in a frame, each with its outline](docs/media/found.jpg)
+![Hikers above the sea, each with an outline](docs/media/found.jpg)
 
 `instant` looks in every direction at once and finds people, animals, vehicles and boats, and shapes that stand apart, such as a rock in the sea. Each gets a box, an outline and a name.
 Click one, and the camera keeps it in the picture, also after it was hidden for a while. What has no name, a bag or a kite, you mark yourself.

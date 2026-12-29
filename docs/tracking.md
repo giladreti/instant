@@ -279,6 +279,7 @@ so what is left is the work itself. To make it faster still, `find(fine=False)` 
 
 ## What it cannot do
 
+- A long **shadow** of a person on the ground can be taken for a person (clip 079).
 - **People who look alike** can be mixed up when one passes in front of the other, and are split into several objects when they were hidden for long.
 - It looks every 0.67 s on an X4. What crosses the picture faster may be missed. In between the outline follows the picture, but cannot show what was in neither look: a leg that comes out from behind the other.
 - What is under 4 degrees tall is often missed, or lost early.

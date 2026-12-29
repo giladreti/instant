@@ -85,6 +85,8 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **Folder page:** larger cards, sorting by date or length, favourites.
 - [x] **Render several clips:** the projects of all ticked clips, one after another.
 - [x] **Boundaries round objects** in the picture: outline, box or off.
+- [ ] **Shadows taken for people.** On clip 079 (frames 4090 to 4270) `instant find` names a long shadow on the ground a person, and misses two people farther away. The film leaves that find out. Look at
+  how often it happens, and whether darkness without colour of its own, lying flat on the ground, can rule it out without losing real people.
 - [x] **Clip library:** a folder page with thumbnails.
 - [x] **Contact sheet:** `instant sheet` ([small tools](docs/small-tools.md)). On the web page, too.
 - [x] **Shot suggestions:** `instant suggest` writes a project with shots where something moves. It finds movement, not what is interesting; beside a walking camera that is often only the nearest wall. On the web page, too.
@@ -99,7 +101,7 @@ Maybe later: **music**. The raw sound is already a stage of its own between deco
 
 ## 6. Walkthrough film
 
-- [ ] A film in the style of `~/projects/insta360/clips/_walkthrough/` after the agreed [scene plan](docs/walkthrough-plan.md), with a scene on object detection. Order: a still of each scene for the user to look at, then a rough cut with music, then the final render.
+- [x] A film in the style of `~/projects/insta360/clips/_walkthrough/` after the agreed [scene plan](docs/walkthrough-plan.md), with a scene on object detection. Order: a still of each scene for the user to look at, then a rough cut with music, then the final render.
 
 ## 7. SDK parts that are read but not rebuilt
 
@@ -132,9 +134,9 @@ Cannot be finished or checked without it; no hurry.
 
 ## Last of all, when everything above is done
 
-- [ ] **The film, committed so that it can be updated later** (the user, 2026-12-29): the finished video once (`docs/media/walkthrough.mp4`, below 95 MB, never a draft), its script with all captions and times,
+- [x] **The film, committed so that it can be updated later** (the user, 2026-12-29): the finished video once (`docs/media/walkthrough.mp4`, below 95 MB, never a draft), its script with all captions and times,
   and the whole program in `film/`: change a caption, swap a clip, redraw one scene. Clips and frames stay out.
-- [ ] **New README** (the user, 2026-12-28). About what the program can do, not about whether it matches the SDK: that stays in `docs/sdk/`, with one link. In this order:
+- [x] **New README** (the user, 2026-12-28). About what the program can do, not about whether it matches the SDK: that stays in `docs/sdk/`, with one link. In this order:
   1. The walkthrough film at the top: a picture out of it that opens the video. It needs the finished film.
   2. What it does, in a few lines, with ordinary pictures, and how to start it.
   3. The features people come for: the web editor (folder with moving previews, timeline, steering while it plays, live colours, before/after line), finding and following objects with outlines and names,
@@ -144,6 +146,6 @@ Cannot be finished or checked without it; no hurry.
   Say plainly what is experimental or untested. Every command in it is run once before it is called done. Pictures and film show the user's own clips and other people's faces: fine here (the user),
   but to be looked at again before the project is ever put online. No pictures from the X5 and X6 test clips.
 - [x] **The skill for agents** (the user, 2026-12-28): `.claude/skills/edit-clip`, adapted from look360, so that an agent can edit footage with `instant`. Tried by an agent that knew nothing else; what it stumbled over is in it now.
-- [ ] **A private GitHub project, and `main` pushed to it** (the user, 2026-12-28). After the film and the README; the picture work in our own process (branch `own-process`) comes later and does not hold it up (the user, 2026-12-29). Private, only `main`, no other branch. Before the push look through the whole history, not only the last
+- [x] **A private GitHub project, and `main` pushed to it** (the user, 2026-12-28). After the film and the README; the picture work in our own process (branch `own-process`) comes later and does not hold it up (the user, 2026-12-29). Private, only `main`, no other branch. Before the push look through the whole history, not only the last
   version: no clips, frames of the X5 and X6 test clips, SDK files, captures, networks, or keys. Say what footage is in it (film, pictures) and its size; GitHub refuses files above 100 MB.
 

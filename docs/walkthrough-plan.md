@@ -1,37 +1,42 @@
 # The walkthrough film: scene plan
 
-The user agreed to it on 2026-12-27 and asked for object detection to be added (scene 11). Next: a still of each scene.
+**Idea:** one frame on its way from the camera to the finished film. Each step shows what is wrong without it, how it works, and the result. 184 s, 1080p, 60 frames a second, music, no voice.
+**Everything shown is real:** lens maps, arrows, blocks, outlines and numbers come from our own code on the clip that is on screen. What is drawn larger than it is says so.
+**Form:** one journey, as far as it goes: a scene ends in a move that the next one goes on with. Slow holds on the great pictures, fast flights between, cuts and hits on the music, a hush before the sphere closes
+and before the title. Motion blur, depth of field, grain and a vignette; none of them where a picture is to be judged. One thought per caption.
+**Footage:** the user's own X4 clips from Madeira only.
 
-**Idea:** follow one frame from the camera's file to the finished film. Each step shows what is wrong without it, how it works, and the result.
-**Form:** 1080p, 60 frames a second, a little over 4 minutes, short captions, music, no voice. The style is that of `inside_an_insv_v3` (dark space, a glowing sphere, one thought per
-caption), but the scenes, pictures and music are new. The old film explains how look360 joins two pictures; this one shows a whole pipeline and that it is exact.
-**Everything shown is real:** lens maps, seam arrows, masks and numbers come from our own code on the clip that is on screen. What is drawn larger than it is says so.
-**Footage:** the user's own X4 clips from Madeira only. The X5, X6 and X4 Air clips are not theirs to show; those cameras appear by name in the numbers.
-
-| # | Length | On screen | Captions (draft) | Feature |
+| # | From, length | On screen | Captions | Feature |
 |---|---|---|---|---|
-| 1 | 12 s | An `.insv` file opens like a box: two round videos, the sound, a stream of motion data | "One file. Two circles, and everything the camera felt." | file, metadata |
-| 2 | 16 s | A grid flies onto both discs and pulls them flat; a lens guard slides in, the lines bend, the map follows | "Every lens bends the world in its own way." "Even the glass in front of it counts." | lens maps, accessories |
-| 3 | 18 s | The shaking frame beside its motion curve; the curve is turned around, the picture stands still; then the rows of one frame, each with its own turn | "The shake was recorded, too. So it can be undone." "Row by row." | FlowState, rolling shutter, direction lock |
-| 4 | 14 s | Both halves close into a sphere; at the join a hand stands twice | "Two eyes, three centimetres apart." "What is near appears twice." | template stitch |
-| 5 | 24 s | The strip around the join unrolls; arrows search and settle; the hand becomes one. Three small pictures: template, optical flow, AI stitch | "So look for the match, point by point." "And bend both sides to meet." | optical flow, dynamic, AI stitch |
-| 6 | 10 s | One half warmer than the other; they flow into each other | "One lens saw the sun. The other did not." | image fusion |
-| 7 | 18 s | Close-up of noise; blocks from neighbouring frames fly in and average; a violet edge at a branch fades | "Noise changes from frame to frame. The world does not." | denoise, defringe |
-| 8 | 12 s | The canyon through a fogged lens; the veil lifts off as a layer of its own | "Fog that stays put while the world moves: it is on the lens." | fog removal |
-| 9 | 12 s | The before/after line moves across the valley | "Then the light." | `enhance`, sliders, looks |
-| 10 | 26 s | **The proof:** the SDK's frame and ours, laid over each other, subtracted: black. The brightness of the difference is turned up 50 times: still black. A counter of compared frames and cameras | "The same picture as the SDK's?" "Subtract them." "Zero." | exactness |
-| 11 | 26 s | Many small windows sweep over the sphere and each is searched; boxes with names light up on people, a boat, a car; where two windows see the same person their boxes become one; a box tightens into the person's outline; then time runs and the outlines stay on, one walks behind a rock, the outline goes, and comes back with the same name | "It looks everywhere at once." "What is it?" "Exactly where?" "Hidden is not gone." | object detection, boxes, outlines, following |
-| 12 | 26 s | The sphere, a frame on it, the flat picture beside it; keyframes, small world; then a click on one of the people just found, and the frame goes after them by itself | "Film first. Aim later." "Or let it follow." | flat views, keyframes, following with the camera |
-| 13 | 24 s | The editor: folder, a card plays, timeline, steering while it plays, speed, cut, render | "Pick. Steer. Cut." | web editor |
-| 14 | 14 s | The finished shot fills the screen, then the sphere again with all steps as rings around it; title | "Two circles in. One film out." | end title |
+| 1 | 0:00, 16 s | A horizon of glass in the dark; it is a lens; back, and it is a camera. Its two live circles come out of the lenses, sound and motion as two streams | "A camera that looks everywhere." "Two circles. And everything it felt." | file, metadata |
+| 2 | 0:16, 10 s | A grid on both circles, pulled flat; one bends back, a lens guard slides on, the lines move; into the glass | "Every lens bends the world its own way." "Even the glass in front counts." | lens maps, accessories |
+| 3 | 0:26, 12 s | A zipline ride: the swinging frame, full screen, then beside the still one with its curve and the curve turned round; the rows of one frame, each moved back by itself, fly apart | "The shake was recorded, too. So undo it." "Row by row." | FlowState, rolling shutter |
+| 4 | 0:38, 20 s | The circles break into points, each flies to its direction; the halves shrink to the two lenses of a drawing with one tree, which comes near and lands twice; cut to a hand that is there twice | "Every pixel is a direction." "Two eyes, three centimetres apart." "What is near … appears twice." | template stitch |
+| 5 | 0:58, 12 s | Arrows search and settle, the hand becomes one and moves; it shrinks to the middle one of three ways to join | "Look for the match, point by point." "And bend both sides to meet." "Choose how they meet." | optical flow, AI stitch |
+| 6 | 1:10, 16 s | A line of light goes through four pictures: exposure, noise (seven frames, one block), violet edges, the veil of a fogged lens | "One lens saw the sun. The other did not." "Noise changes. The world does not." "Less violet." "No fog on the glass." | fusion, denoise, defringe, defog |
+| 7 | 1:26, 14 s | Hush. The halves close; through the glass into the living picture; the light; four looks, which fly together into a ball | "Then the light." "Or a look of your own." | `enhance`, looks |
+| 8 | 1:40, 16 s | The ball rolls on. `instant find`: windows sweep over the sphere; names; outlines; a walker goes behind a rock and is found again; back, until the picture is a ball | "Who is there?" "Exactly where?" "Hidden is not gone." | objects, following |
+| 9 | 1:56, 40 s | The ball unrolls into the map and back; keyframes, `ease` against `smooth`; fisheye; the view tilts down and wraps the whole globe, what is left out is hatched: small world, full screen; `instant track`: the view goes after the walker | "Every direction, on one map." "Film first. Aim later." "It glides from key to key." "Bend it wide." "Or the whole world at once." "Or let it follow." | flat views, keyframes, following |
+| 10 | 2:36, 12 s | The full picture was a card of the editor, which is used live: a click, Play, a pull at the picture, a piece cut out, a slider | "Pick." "Steer." "Cut." "Colour." | web editor |
+| 11 | 2:48, 16 s | The finished picture; back, and it is the sphere with ten rings, one for each step; they close to a point; hush; title | "Two circles in. One film out." | end title |
 
-Left out of the film: what is off by default and hard to see (deflicker, `parallax`, colour spaces, photos in detail), and the locked networks themselves.
-Scene 10 shows only what was compared: the frame counts are taken from the tests, and the caption names the setting (`--plain`).
+Left out: what is off by default and hard to see (deflicker, `parallax`, colour spaces, photos in detail), `--stitch auto`, and the locked networks themselves.
 
-**How it is made:** scenes in WebGL like the older film, drawn frame by frame, never recorded from the screen; real frames made with this project; music made by a script, so that it is ours.
-Order: a still of each scene first, for the user to look at; then a rough cut with music; then the final render.
+## Who decided what
 
-**Decided by the user** (2026-12-27, "the walkthrough is fine"): the story as it is; faces and the names Insta360 and SDK may be in it. If the film is ever shared, look at the faces again.
+**The user, 2026-12-27:** the story; object detection is in it; faces and the names Insta360 and SDK may be in it.
+**The user, 2026-12-28, after the first stills:** the camera of the older film (`inside_an_insv_v3`) instead of the box; the comparison with the SDK is out ("not an interesting feature"); small world is shown on the sphere, too.
+Asked whether something of the older film was missing. Later that day: the music and everybody in the pictures are fine; "as cinematic as possible - astra 6.3 release video like". From that film only the craft: pace, camera moves, flights
+between scenes, typed requests; none of its scenes, words or sounds.
+**The session that leads the work, 2026-12-28:** taken over from the older film because true for `instant`: every pixel is a direction, the tree and the two lenses, the wide view, the gliding path, the sphere unrolled. Not taken, because `instant` does not do it: the
+blend in five layers, the cut along the seam, filling the gap under water. Shorter fog and fusion, closer to the editor, moving footage, about three minutes.
+**While making it:** "seen twice, counted once" is out, for time. `ease` instead of straight joins against `smooth`, because `ease` is what one gets without asking.
 
-**Scene 11 shows only what the program really does:** boxes, names, outlines and paths come from `instant find` on the clip on screen. It is our own, with public networks on this computer, and
-not the SDK's: the caption must not suggest otherwise. No white water, where people get mixed up ([tracking](tracking.md)).
+**The user, 2026-12-29, after the first rough cut:** another clip for the fog, "maybe use the zipline clip" (067); outlines that go with their person in every frame, not every couple of seconds; the film, its words and its program go into git.
+**The session that leads the work, the same day:** a stretch above water for the shake, with a horizon; mark on the ball what a small world leaves out; one flight through stars instead of three; the editor really used instead of stills.
+
+**Scene 8 shows only what the program does:** names, outlines and paths come from `instant find` and `instant track` on the clips on screen. It is our own, with public networks on this computer, not the SDK's. No white water, where people get mixed up ([tracking](tracking.md)).
+The commands typed on screen exist and were run as they stand, with `clip.insv` for the clip's name.
+If the film is ever shared, look at the faces again.
+
+**How it is made:** [film/README.md](../film/README.md). Stills first, then a rough cut with music, then the final render.
