@@ -3,19 +3,8 @@ import os
 import signal
 import subprocess
 import sys
-from pathlib import Path
 
 from . import helping, options, terminal
-
-
-def _move_in():
-    """Favourites and small pictures from when this was called insv, until December 2026"""
-    for name, usual in (("XDG_CONFIG_HOME", ".config"), ("XDG_CACHE_HOME", ".cache")):
-        home = Path(os.environ.get(name) or Path.home() / usual)
-        for old in (home / "insv").glob("*"):
-            if not (new := home / "instant" / old.name).exists():
-                new.parent.mkdir(exist_ok=True)
-                old.rename(new)
 
 
 def main(argv=None):
@@ -25,7 +14,6 @@ def main(argv=None):
     a = options.parser().parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))          # so that temporary files go, as after Ctrl-C
     try:
-        _move_in()
         a.run(a)
     except (ValueError, NotImplementedError, OSError, subprocess.CalledProcessError) as e:
         sys.exit(f"instant: {e}")

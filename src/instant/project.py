@@ -117,7 +117,7 @@ def load(path):
 
 def save(data, path):
     """Readable: a list or object with nothing nested in it stays on one line"""
-    text = json.dumps(_renamed(data), indent=2, ensure_ascii=False)
+    text = json.dumps(data, indent=2, ensure_ascii=False)
     text = re.sub(r"[\[{][^\[\]{}]*[\]}]", lambda m: re.sub(r"\n\s*", " ", m[0]).replace("[ ", "[").replace(" ]", "]").replace("{ ", "{").replace(" }", "}"), text)
     path = Path(path)
     new = path.with_name(path.name + ".new")
@@ -333,19 +333,11 @@ def _shot(faults, i, d, clip, q, common, size, preview):
     return Shot(name, size, look, stretches, fade, a, rate)
 
 
-def _renamed(data):
-    """A project from before December 2026 has its version under the old name, insv"""
-    if isinstance(data, dict) and "insv" in data:
-        rest = {k: v for k, v in data.items() if k not in ("insv", "instant")}
-        return {"instant": data["insv"], **rest}
-    return data
-
-
 def check(data, folder=".", size=None, preview=False, only=None):
     """The Plan of what `load` gave, or ValueError with a line for everything that is wrong and where.
     folder: that of the file. size: in place of the project's. preview: small and quick. only: names of shots"""
     from . import cli
-    faults, data = _Faults(), _renamed(data)
+    faults = _Faults()
     if faults.names("project", data, ["instant", "clip", "size", "options", "shots"]):
         if data.get("instant") != VERSION:
             faults.append(f"instant: must be {VERSION}, the version of the format")

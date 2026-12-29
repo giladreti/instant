@@ -122,7 +122,7 @@ Cannot be finished or checked without it; no hurry.
 
 ## 9. Housekeeping
 
-- [x] **Renamed from `insv` to `instant`** (the user, 2026-12-27). The old command, project files, `INSV_` settings and folders of before go on working (`tests/test_old_name.py`).
+- [x] **Renamed from `insv` to `instant`** (the user, 2026-12-27). Since 2026-12-30 only the new name works, as the user asked.
 - [ ] Update `README.md` and the status table in `docs/sdk/README.md` after each merge.
 - [ ] Remove merged worktrees in `.work/` and temporary files. The disk is about 95% full.
 

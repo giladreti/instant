@@ -11,7 +11,7 @@ from rich_argparse import RawDescriptionRichHelpFormatter
 
 FISH = """# Tab for instant, also as `uv run instant`; made by `instant completion fish`
 function __instant_tab
-    set -l line (commandline -cp | string replace -r '^.*?\\b(instant|insv)(?=\\s)' instant)
+    set -l line (commandline -cp | string replace -r '^.*?\\binstant(?=\\s)' instant)
     set -lx COMP_LINE $line
     set -lx COMP_POINT (string length -- "$line")
     set -lx _ARGCOMPLETE 1
@@ -25,7 +25,7 @@ function __instant_by_uv
     set -l words (commandline -opc)
     test "$words[2]" = run; and contains -- instant $words
 end
-complete -c instant -c insv -f -k -a '(__instant_tab)'
+complete -c instant -f -k -a '(__instant_tab)'
 complete -c uv -n __instant_by_uv -f -k -a '(__instant_tab)'"""
 KEEP = {"fish": "uv run instant completion fish > ~/.config/fish/conf.d/instant.fish", "bash": "echo 'source <(instant completion bash)' >> ~/.bashrc",
         "zsh": "echo 'source <(instant completion zsh)' >> ~/.zshrc      # below compinit"}
@@ -85,7 +85,7 @@ def completion(shell=None):
         print(FISH.replace("PROGRAM", shlex.quote(str(program)) if program.exists() else "instant"))
     else:
         import argcomplete
-        print(argcomplete.shellcode(["instant", "insv"], shell=shell))
+        print(argcomplete.shellcode(["instant"], shell=shell))
     if sys.stdout.isatty():
         print(f"\n# To have it in every new {shell}:\n#   {KEEP[shell]}")
 
