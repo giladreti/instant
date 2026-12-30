@@ -49,6 +49,7 @@ Encoder *encoder_open(int pipe, const char *name, int w, int h, const char *form
   AVDictionary *set = NULL;
   int x;
   if (!e) return e;
+  av_log_set_level(AV_LOG_ERROR);
   e->pipe = pipe;
   const AVCodec *c = avcodec_find_encoder_by_name(name);
   if (!c || !(e->codec = avcodec_alloc_context3(c))) return failed(e, "no encoder", 0), e;

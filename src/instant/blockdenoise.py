@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from numba import njit, prange
 
-from . import blockflow, detour, meta
+from . import blockflow, detour, meta, native
 from .denoise import guided
 
 F = np.float32
@@ -152,6 +152,16 @@ def _weights(flow, limits, bright, size):
     return out
 
 
+def _quick_weights(flow, limits, bright, size):
+    """_weights, by search.c if it is there"""
+    c = native.library("search")
+    if not c or max(flow.shape[1], bright.shape[1]) > 4096:
+        return _weights(flow, limits, bright, size)
+    out, bright = np.empty((*bright.shape, 4), np.int16), np.ascontiguousarray(bright)
+    native.give(c.weights, flow, *flow.shape[:2], np.ascontiguousarray(limits, np.int64), bright, *bright.shape, *map(int, size), out)
+    return out
+
+
 @njit(cache=True, parallel=True)
 def _stack(cur, refs, cells, which, half, alike, own, change, bright, deep):
     """Weighted mean of a plane and its matching places. cells: per reference the blocks of _weights; which: the weight to use; change: by brightness"""
@@ -215,7 +225,7 @@ def plan(frames, i, table, deep):
         away = (1 - math.cos((abs(o) - 1) * math.pi / (far - 1))) * .5 if abs(o) > 1 else 0.
         near = F(float(NEAR) * (1 - away) + away)
         reach = F(int(F(BLOCK * BLOCK // 64 * weight) * near + F(.5)))
-        return _weights(blockflow.flow(cur.pyramid, frames[i + o].pyramid), (curves[:2] * reach).astype(np.int64), bright, (w, h))
+        return _quick_weights(blockflow.flow(cur.pyramid, frames[i + o].pyramid), (curves[:2] * reach).astype(np.int64), bright, (w, h))
     return Plan(others, np.array(list(_pool.map(cell, others))), weight, bright, (curves[2:] * F(change * (4 if deep else 1))).astype(np.int32), extra)
 
 

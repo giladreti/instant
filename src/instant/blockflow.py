@@ -1,6 +1,5 @@
 """The SDK's block motion search (bcv::BlockFlow), used by the video denoiser: MVTools' hierarchical search with 16x16 blocks,
 whole pixels and no overlap. See docs/sdk/denoise.md."""
-import ctypes
 import functools
 import platform
 
@@ -243,9 +242,7 @@ def _in_c(a, b, v, tiles, top, bottom, glob, bad):
     c = native.library("search")
     if not c:
         return _search(a, b, v, tiles, top, bottom, glob, bad)
-    at, n = lambda x: ctypes.c_void_p(x.ctypes.data), ctypes.c_int64
-    glob, tiles = np.array(glob, np.int64), np.ascontiguousarray(tiles, np.int64)
-    c.search(at(a), at(b), n(a.shape[1]), n(a.shape[0]), at(v), n(v.shape[0]), n(v.shape[1]), at(tiles), n(len(tiles)), int(top), int(bottom), at(glob), n(bad))
+    native.give(c.search, a, b, *a.shape[::-1], v, *v.shape[:2], np.ascontiguousarray(tiles, np.int64), len(tiles), bool(top), bool(bottom), np.array(glob, np.int64), bad)
 
 
 def _global(v):

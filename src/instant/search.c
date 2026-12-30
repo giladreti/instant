@@ -181,3 +181,33 @@ void search(const uint8_t *a, const uint8_t *b, int64_t w, int64_t h, int64_t *v
         mine[0] = k.x; mine[1] = k.y; mine[2] = k.sad;
       }
 }
+
+/* blockdenoise._weights. flow: (r, c, 3); limits: (2, 256); out: (rows, cols, 4) */
+void weights(const int64_t *restrict flow, int64_t r, int64_t c, const int64_t *restrict limits, const uint8_t *restrict bright, int64_t rows, int64_t cols, int64_t w, int64_t h, int16_t *restrict out) {
+  float down = (float)r / (float)rows, right = (float)c / (float)cols;
+  int32_t x0[4096], x1[4096];
+  float tx[4096], low[3][4096], high[3][4096];
+  if (cols > 4096 || c > 4096) abort();
+  for (int64_t x = 0; x < cols; x++) { float f = (float)x * right; x0[x] = (int32_t)f; x1[x] = x0[x] + 1 < c - 1 ? x0[x] + 1 : c - 1; tx[x] = f - (float)x0[x]; }
+  for (int64_t y = 0; y < rows; y++, bright += cols, out += 4 * cols) {
+    float fy = (float)y * down;
+    int64_t y0 = (int64_t)fy, y1 = y0 + 1 < r - 1 ? y0 + 1 : r - 1;
+    float ty = fy - (float)y0;
+    for (int k = 0; k < 3; k++) for (int64_t x = 0; x < c; x++) { low[k][x] = (float)flow[(y0 * c + x) * 3 + k]; high[k][x] = (float)flow[(y1 * c + x) * 3 + k]; }
+    int32_t py = y * BLOCK, most_x = w - BLOCK, most_y = h - BLOCK;
+    for (int64_t x = 0; x < cols; x++) {
+      float a = (1.f - tx[x]) * (1.f - ty), b = tx[x] * (1.f - ty), d = (1.f - tx[x]) * ty, e = tx[x] * ty, v[3];
+      int32_t i = x0[x], j = x1[x], px = x * BLOCK;
+      for (int k = 0; k < 3; k++) v[k] = low[k][i] * a + low[k][j] * b + high[k][i] * d + high[k][j] * e;
+      int32_t qx = px + (int32_t)(v[0] / right), qy = py + (int32_t)(v[1] / down), s = (int32_t)v[2];
+      qx = qx < most_x ? qx : most_x; qy = qy < most_y ? qy : most_y;
+      out[4 * x] = (qx > 0 ? qx : 0) - px; out[4 * x + 1] = (qy > 0 ? qy : 0) - py;
+      double ss = (double)s * (double)s;
+      for (int k = 0; k < 2; k++) {
+        int64_t t = limits[256 * k + bright[x]];
+        double tt = (double)(t * t);
+        out[4 * x + 2 + k] = t > s ? (int16_t)(int32_t)((tt - ss) * 256. / (tt + ss)) : 0;
+      }
+    }
+  }
+}

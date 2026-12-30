@@ -2,6 +2,7 @@
 One thread: the pictures are so small that sharing the work out costs more than it saves. Both directions run side by side (optflow)."""
 import cv2, numpy as np
 from numba import njit
+from . import native
 from .refine import refine
 
 F = np.float32
@@ -89,6 +90,15 @@ def _search(I0, I1, K0, K1, W, gx, gy, T, U, V, HU, HV, heavy, full, lo, hi, Sx,
                     if min(lo[0], hi[0]) < x < max(lo[0], hi[0]) and min(lo[1], hi[1]) < y < max(lo[1], hi[1]): Sx[p, q] = x; Sy[p, q] = y
 
 
+def _quick(I0, I1, K0, K1, W, gx, gy, T, U, V, HU, HV, heavy, full, lo, hi, Sx, Sy):
+    """_search, by seam.c if it is there"""
+    c, a = native.library("seam"), (I0, I1, K0, K1, W, gx, gy, T, U, V, HU, HV, heavy, full, lo, hi, Sx, Sy)
+    if not c:
+        return _search(*a)
+    a = [np.ascontiguousarray(x) for x in a[:-2]]
+    native.give(c.search_patches, *a, Sx, Sy, *I0.shape, *Sx.shape)
+
+
 @njit(cache=True, nogil=True)
 def _densify(I0, I1, Sx, Sy, mask, U, V):
     """Every pixel: mean of the patches that cover it, weighted by how well each explains the pixel"""
@@ -141,6 +151,18 @@ def _median(S, past, count, lo, scale, bins):
             if n == HISTORY: past[p, q, :-1] = past[p, q, 1:].copy(); n -= 1
             past[p, q, n] = S[p, q]; n += 1; count[p, q] = n
             S[p, q] = F(F(F(np.sort(((past[p, q, :n] - lo) * scale).astype(np.int64))[(n + 1) // 2 - 1]) / scale) + lo)
+
+
+@njit(cache=True, nogil=True)
+def _row_means(a, use):
+    """Of what is used in each row, added up one after another; 0 without any"""
+    out = np.zeros(len(a), F)
+    for i in range(len(a)):
+        s = F(0); n = 0
+        for j in range(a.shape[1]):
+            if use[i, j]: s = F(s + a[i, j]); n += 1
+        if n: out[i] = F(s / F(n))
+    return out
 
 
 @njit(cache=True, nogil=True)
@@ -203,7 +225,7 @@ class Flow:
         U, V = (np.zeros(lv[COARSEST][0].shape, F) for _ in range(2)); self.trace = {}
         for l in range(COARSEST, FINEST - 1, -1):
             I0, I1, J1, K0, K1, W, gx, gy, T = lv[l]; Sx, Sy = (np.zeros(T.shape[1:], F) for _ in range(2))
-            _search(I0, J1, K0, K1, W, gx, gy, T, U, V, *self.hint[l], heavy[l], self._full(l, len(heavy[l]), h * 2), self.lo[l], self.hi[l], Sx, Sy); self.trace[l] = Sx.copy(), Sy.copy()
+            _quick(I0, J1, K0, K1, W, gx, gy, T, U, V, *self.hint[l], heavy[l], self._full(l, len(heavy[l]), h * 2), self.lo[l], self.hi[l], Sx, Sy); self.trace[l] = Sx.copy(), Sy.copy()
             if l == FINEST: self.plain = self._plain(T[5])
             if l == FINEST and not self.photo: self._remember(I0, I1, Sx, Sy); _median(Sx, self.past, self.held, self.low, self.scale, self.bins)
             _densify(I0, I1, Sx, Sy, None, U, V)
@@ -235,12 +257,9 @@ class Flow:
     @staticmethod
     def _plain(sums):
         """Rows of patches with little texture"""
-        out = []
-        for r in sums: v = r[r > 1]; out.append(F(2000) > (np.cumsum(v, dtype=F)[-1] / F(len(v)) if len(v) else F(0)))
-        return np.array(out)
+        return F(2000) > _row_means(sums, sums > 1)
 
     def _still(self, Sx, mask, limit):
         """Rows whose mean horizontal displacement is small"""
-        hs, ws = Sx.shape; view = np.lib.stride_tricks.sliding_window_view(mask != 0, (PATCH, PATCH))[::STRIDE, ::STRIDE].sum((2, 3)); use = ~(F(.1) > view.astype(F) / F(PATCH * PATCH)); out = []
-        for r, u in zip(Sx, use): v = np.abs(r[u]); out.append(limit > (np.cumsum(v, dtype=F)[-1] / F(len(v)) if len(v) else F(0)))
-        return np.array(out)
+        hs, ws = Sx.shape; view = np.lib.stride_tricks.sliding_window_view(mask != 0, (PATCH, PATCH))[::STRIDE, ::STRIDE].sum((2, 3)); use = ~(F(.1) > view.astype(F) / F(PATCH * PATCH))
+        return limit > _row_means(np.abs(Sx), use)

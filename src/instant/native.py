@@ -9,6 +9,7 @@ from pathlib import Path
 from . import programs
 
 HERE = Path(__file__).parent
+FLAGS = "-O3", "-march=native", "-ffp-contract=off", "-fno-trapping-math", "-fno-math-errno", "-shared", "-fPIC"
 
 
 @functools.cache
@@ -22,12 +23,17 @@ def library(name, *needs):
         flags = run("pkg-config", "--cflags", "--libs", *needs).split() if needs else []
         versions = run("pkg-config", "--modversion", *needs) if needs else ""
         cpu = next((l for l in open("/proc/cpuinfo") if l.startswith("flags")), "")
-        path = programs.home() / f"{name}-{hashlib.sha256((source.read_text() + versions + cpu).encode()).hexdigest()[:16]}.so"
+        path = programs.home() / f"{name}-{hashlib.sha256((source.read_text() + versions + cpu + str(FLAGS)).encode()).hexdigest()[:16]}.so"
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             part = path.with_suffix(f".{os.getpid()}")
-            run("cc", "-O3", "-march=native", "-shared", "-fPIC", "-o", str(part), str(source), *flags)
+            run("cc", *FLAGS, "-o", str(part), str(source), *flags, "-lm")
             part.replace(path)
         return ctypes.CDLL(str(path))
     except (OSError, subprocess.CalledProcessError):
         return None
+
+
+def give(function, *a):
+    """Calls it with arrays as their addresses, whole numbers with 64 bits and truth values as int"""
+    return function(*(ctypes.c_void_p(x.ctypes.data) if hasattr(x, "ctypes") else ctypes.c_int(x) if isinstance(x, bool) else ctypes.c_int64(x) for x in a))

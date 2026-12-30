@@ -1,4 +1,5 @@
 """FlowState with rolling shutter: `MultiFlowstateSystem::getEquirectangleFlowMap`, `FlowstateRender2::FlowMapCpu`."""
+import functools
 from math import acos
 
 import numpy as np
@@ -50,14 +51,19 @@ class _Segments:
         return r
 
 
+@functools.cache
+def _directions(w, h):
+    """Of the points of an equirectangular grid"""
+    x, y = np.meshgrid(np.arange(w, dtype=float), np.arange(h, dtype=float))
+    el, az = np.pi / 2 - (np.pi / float(h - 1)) * y, 2 * np.pi - 0. - x * (2 * np.pi / w)
+    return np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)
+
+
 def lens_map(lens, mount, view, middle, rows, size, src):
     """float32 (H, W, 3): u, v in one lens's image and 1 inside the lens, for a stabilised equirectangular grid.
     mount: from the body to the lens; view: from the output to the world, both quaternions; middle, rows: the body's
     orientation at the middle of the frame and at its 51 rows."""
-    w, h = size
-    x, y = np.meshgrid(np.arange(w, dtype=float), np.arange(h, dtype=float))
-    el, az = np.pi / 2 - (np.pi / float(h - 1)) * y, 2 * np.pi - 0. - x * (2 * np.pi / w)
-    vx, vy, vz = np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)
+    (w, h), (vx, vy, vz) = size, _directions(*size)
     lens = lens.resized(*src)
     fov = np.pi * _FOV.get(lens.type, 190) / 180. * 1.2
     seg = _Segments(np.asarray(rows))

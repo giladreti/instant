@@ -6,7 +6,7 @@ import cv2
 import numba
 import numpy as np
 
-from . import alpha, fdsflow, mask
+from . import alpha, fdsflow, mask, native
 from .alpha import F, _turn, acosf, atan2f, c_atanf, c_fmodf, cosf, fmodf, sinf
 
 ROWS, COLS = 1080, 60                    # the strip: along the seam (400 degrees, so both ends overlap) and across it
@@ -295,7 +295,12 @@ def _read(luma, line, ten_bit, fine):
 
 def picture_strip(luma, line, fine=False):
     """The lens's luma along the strip, three times finer both ways, then (unless fine) averaged down. luma: uint8, or uint16 with 10 bits"""
-    return _read(luma, line, luma.dtype == np.uint16, fine)
+    c, (rows, cols), ten = native.library("seam"), line.shape[:2], luma.dtype == np.uint16
+    if c and luma.dtype in (np.uint8, np.uint16):
+        out, luma, line = np.empty((3 * rows, 3 * cols) if fine else (rows, cols), np.uint8), np.ascontiguousarray(luma), np.ascontiguousarray(line[..., :2], F)
+        if native.give(c.read_strip, luma, *luma.shape[::-1], line, rows, cols, out, bool(ten), fine):
+            return out
+    return _read(luma, line, ten, fine)
 
 
 def _half(a):
