@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 import numpy as np, pytest
 from instant import render
+from test_known_answer import made                             # noqa: F401, the fixture
 LIST = Path(__file__).resolve().parent.parent / ".oracle/clips.txt"
 CLIPS = dict(l.split("\t")[:2] for l in LIST.read_text().splitlines()) if LIST.exists() else {}
 FAIL = "import sys; w = sys.stdout.buffer; w.write(sys.stdin.buffer.read({n})); w.flush(); print('HW busy now', file=sys.stderr, flush=True); {rest}"
@@ -76,3 +77,15 @@ def test_an_empty_recording_is_named_so(monkeypatch, tmp_path):
     monkeypatch.setattr(render.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": '{"streams": []}'})())
     with pytest.raises(ValueError, match="no pictures"):
         render.Clip.open(tmp_path / "a.insv")
+
+def test_picture_that_the_chip_does_not_decode(made, tmp_path, monkeypatch, capfd):
+    """The processor goes on from there: the same pictures"""
+    from instant import decoder; from test_chip import export
+    if not decoder.native.library("decode", "libavformat", "libavcodec", "libavutil") or not render._on_gpu(render.Clip.open(made["shaking"])): pytest.skip("no decoder of our own here")
+    a = export(made, tmp_path / "a", monkeypatch, stitch="template"); image, n = decoder.Decoder._image, [0]
+    def broken(self, *k):
+        n[0] += 1
+        if n[0] > 12: raise RuntimeError("no such picture")
+        return image(self, *k)
+    monkeypatch.setattr(decoder.Decoder, "_image", broken); b = export(made, tmp_path / "b", monkeypatch, stitch="template")
+    assert n[0] == 13 and (a == b).all() and "the CPU goes on" in capfd.readouterr().err

@@ -34,7 +34,7 @@ def encoder(clip, codec="libx264", bitrate=None, ten=False):
     if codec == GPU:
         if not DEVICE.exists():
             raise ValueError(f"{GPU} needs a graphics chip that ffmpeg reaches through VAAPI, and there is no {DEVICE}")
-        return ["-c:v", GPU, "-profile:v", "main10" if ten else "main", "-tag:v", "hvc1", "-b:v", rate, "-g", every]
+        return ["-c:v", GPU, "-profile:v", "main10" if ten else "main", "-tag:v", "hvc1", "-b:v", rate, "-g", every, "-bf", "0", "-compression_level", "7"]     # 7: the quickest; hardly another picture (docs/speed.md)
     if ten:
         codec = "libx265"
     own = ["-profile:v", "main10" if ten else "main", "-tag:v", "hvc1", "-x265-params", "log-level=error"] if codec == "libx265" else \
@@ -42,15 +42,27 @@ def encoder(clip, codec="libx264", bitrate=None, ten=False):
     return ["-c:v", codec, "-preset", "veryfast", "-tune", "zerolatency", "-b:v", rate, "-g", every, *own]
 
 
+def quick(clip, size, bitrate=None, ten=False):
+    """The settings of --fast: the graphics chip's encoder if it takes such pictures, else the usual one with less care"""
+    form = "p010le" if ten else "nv12"
+    test = ["ffmpeg", "-v", "quiet", "-nostdin", "-init_hw_device", f"vaapi=va:{DEVICE}", "-f", "lavfi", "-i", f"color=s={size[0]}x{size[1]}:r=30", "-vf", f"format={form},hwupload=derive_device=vaapi",
+            "-frames:v", "1", "-c:v", GPU, "-b:v", "20M", "-f", "null", "-"]
+    if DEVICE.exists() and not subprocess.run(test).returncode:
+        return encoder(clip, GPU, bitrate, ten)
+    options = encoder(clip, "libx264", bitrate, ten)
+    options[options.index("-preset") + 1] = "superfast"
+    return options
+
+
 class Direct:
     """The encoder in our own process, by encode.c. command: of the ffmpeg that puts its video and the sound together; it reads from pipe:0. again: how often the last picture comes once more"""
 
     def __init__(self, library, name, settings, clip, size, ten, command, again):
         self.library, self.command, self.again, rate = library, command, again, Fraction(clip.rate)
-        self.how = (name.encode(), *size, b"yuv420p10le" if ten else b"yuv420p", rate.numerator, rate.denominator, int(clip.full_range), color.tag(clip.space[0]).encode(),
+        self.how = (name.encode(), *size, b"yuv420p10le" if ten else b"yuv420p", rate.numerator, rate.denominator, int(clip.full_range), color.tag(clip.space[0]).encode(), str(DEVICE).encode() if name == GPU else None,
                     "\n".join(f"{k}={v}" for k, v in settings.items()).encode())
         P, I = ctypes.c_void_p, ctypes.c_int
-        library.encoder_open.restype, library.encoder_open.argtypes = P, [I, ctypes.c_char_p, I, I, ctypes.c_char_p, I, I, I, ctypes.c_char_p, ctypes.c_char_p]
+        library.encoder_open.restype, library.encoder_open.argtypes = P, [I, ctypes.c_char_p, I, I, ctypes.c_char_p, I, I, I, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
         library.encoder_said.restype, library.encoder_said.argtypes = ctypes.c_char_p, [P]
         library.encoder_give.argtypes, library.encoder_close.argtypes = [P, P], [P]
 
@@ -74,9 +86,9 @@ class Direct:
             L.encoder_close(at)
 
 
-# The options of ffmpeg that Direct knows, and what encode.c calls them. These two encoders copy every picture, which it counts on
-NAMES = {"-preset": "preset", "-tune": "tune", "-b:v": "b", "-g": "g", "-profile:v": "profile", "-level": "level", "-x264-params": "x264-params", "-x265-params": "x265-params", "-crf": "crf"}
-DIRECT = "libx264", "libx265"
+# The options of ffmpeg that Direct knows, and what encode.c calls them. The pictures are copied before it goes on
+NAMES = {"-preset": "preset", "-tune": "tune", "-b:v": "b", "-g": "g", "-profile:v": "profile", "-level": "level", "-x264-params": "x264-params", "-x265-params": "x265-params", "-crf": "crf", "-bf": "bf", "-compression_level": "compression_level"}
+DIRECT = "libx264", "libx265", GPU
 
 
 def direct(options, clip, size, ten, inputs, sound, count, total, out):

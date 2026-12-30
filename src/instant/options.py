@@ -267,6 +267,7 @@ def parser():
     g = q.add_argument_group("video file")
     g.add_argument("--codec", choices=("libx264", "libx265", GPU), default="libx264", metavar="NAME", help="%(choices)s; default libx264\n"
                    f"{GPU}: H.265 made by the graphics chip, much faster for 10 bits; other pictures than the SDK's encoder gives")
+    g.add_argument("--fast", action="store_true", help="have the graphics chip encode, as H.265\nThe picture before that is the same. Without such a chip: H.264 with less care")
     add(g, "--bitrate", metavar="RATE", help="such as 60M; default: that of the clip's first video track")
     add(g, "--crf", type=int, metavar="N", help="quality, lower is better\nWith --crf or --preset the encoder's settings are no longer the SDK's")
     add(g, "--preset", metavar="NAME", tab=words("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"), help="of the encoder; fast when only --crf is given")
@@ -288,6 +289,7 @@ def parser():
     add(q, "--join", type=Path, metavar="FILE", tab=VIDEOS, help="all shots one after the other in this film\nSuch as film.mp4, instead of a file each")
     add(q, "--shot", action="append", metavar="NAME", tab=shots, help="only this shot; may be given several times")
     add(q, "--size", type=size, metavar="WxH", tab=words("5760x2880", "3840x1920", "1920x1080", "3840x2160"), help="in place of the project's")
+    q.add_argument("--fast", action="store_true", help="have the graphics chip encode\nIn place of the project's codec")
     q.add_argument("--preview", action="store_true", help="small and quick\nTemplate stitch, without what is on by default")
 
     q = command("find", "find", "list the people, animals, vehicles and boats in a clip", "clip.insv --at 12.5", "clip.insv --from 10 --to 20 --picture found.jpg",

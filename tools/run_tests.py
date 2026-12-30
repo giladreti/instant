@@ -25,7 +25,8 @@ RULES = [("tests/test_*.py", None), ("tests/conftest.py", ["shared_pictures", FR
          ("coolingshell.py", ["coolingshell", "accessory", "guess"]), ("accessory.py", ["accessory", "guess", "defaults", "photo"]), ("guess.py", ["guess", "defaults", "web"]), ("keeper.py", ["keeper", "web"]),
          ("sdknet.py", ["sdknet", "keeper", "colorplus", "sdkdefringe", "deflicker", OTHER]), ("colorplus.py", ["colorplus", "sdk_filters"]), ("sdkdefringe.py", ["sdkdefringe", "sdk_filters"]),
          ("chip.py", ["chip", "export", "watch", "whole_export"]), ("export.py", ["chip", "export", "gpu_encoder", "whole_export"]), ("view.py", ["view", "project", "web"]), ("kernels/view.cl", ["view", "looks"]),
-         ("watch.py", ["watch", "decode", "export"]), ("player.py", ["player"]), ("sheet.py", ["small_tools"]), ("suggest.py", ["small_tools"]), ("redate.py", ["redate"]),
+         ("watch.py", ["watch", "decode", "export"]), ("native.py", ["native", "chip", "decode", "gpu_encoder", "denoise", *SEAM]), ("decode*.*", ["chip", "decode", "whole_export"]), ("kernels/decoded.cl", ["chip", "decode"]), ("encode.c", ["chip", "gpu_encoder", "whole_export"]),
+         ("search.c", ["native", "chip", "denoise", "full_size"]), ("seam.c", ["native", *SEAM]), ("kernels/own.cl", ["own_kernels", "chip", "denoise", "view", "full_size", "whole_export"]), ("kernels/defringe_own.cl", ["own_defringe", "lens_colour", "chip"]), ("player.py", ["player"]), ("sheet.py", ["small_tools"]), ("suggest.py", ["small_tools"]), ("redate.py", ["redate"]),
          *((f"{n}.py", ["track", "web"]) for n in ("track", "finder", "finding", "objects", "sphere", "steer", "between"))]
 
 

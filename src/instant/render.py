@@ -252,8 +252,44 @@ def _alone(wait=False):
 def _decoded(clip, start, count, run=None):
     """The pictures of both lenses, left first: y, u and v, each (2, height, width). run: who gets them; a chip.Run has memory for them, and perhaps a decoder"""
     pictures = _from_file(clip, start, count, run)
+    if getattr(run, "decoder", None):
+        pictures = _beside(pictures, 2)
     fog = getattr(clip, "fog", None)
     return fog.pictures(pictures, start) if fog else pictures
+
+
+def _beside(things, n):
+    """What a generator gives, made in a thread of its own while the last is still in use. n: how many may wait"""
+    ready, over = queue.Queue(n), threading.Event()
+
+    def give(*a):
+        while not over.is_set():
+            with contextlib.suppress(queue.Full):
+                return ready.put(a, timeout=.2)
+
+    def work():
+        try:
+            for thing in things:
+                give(thing, None)
+                if over.is_set():
+                    break
+                del thing
+            give(None, None)
+        except BaseException as e:
+            give(None, e)
+        finally:
+            things.close()
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    try:
+        while (got := ready.get())[0] is not None:
+            yield got[0]
+            del got
+        if got[1]:
+            raise got[1]
+    finally:
+        over.set()
+        thread.join()
 
 
 def _from_file(clip, start, count, run=None):

@@ -262,7 +262,7 @@ def _small(size):
     return (2 * h if size[0] == 2 * size[1] else w), h
 
 
-def _shot(faults, i, d, clip, q, common, size, preview):
+def _shot(faults, i, d, clip, q, common, size, preview, fast=False):
     where, photo = f"shots[{i}]", clip.photo
     times = [] if photo else ["start", "end", "cuts", "fade"]
     if not faults.names(where, d, ["name", *times, "view", "keys", "options"]):
@@ -325,7 +325,10 @@ def _shot(faults, i, d, clip, q, common, size, preview):
         if not any(f.startswith(f"{place}.{needs[0]}:") for f in faults):           # the project's own options come by once per shot
             with faults.at(f"{place}.{needs[0]}"):
                 sdknet.folder(a.sdk)
+    if fast:
+        a.fast, a.crf, a.preset = True, None, None
     if preview:
+        a.fast = False
         a.plain, a.stitch, a.sdk_colorplus, a.sdk_defringe = True, "template", False, False
         a.fusion = a.denoise = a.sdk_deflicker = a.deflicker = None                              # as --plain settles them
         a.defringe, a.ten_bit, a.codec, a.bitrate, a.crf, a.preset = 0, False, "libx264", None, 26, "veryfast"
@@ -333,9 +336,9 @@ def _shot(faults, i, d, clip, q, common, size, preview):
     return Shot(name, size, look, stretches, fade, a, rate)
 
 
-def check(data, folder=".", size=None, preview=False, only=None):
+def check(data, folder=".", size=None, preview=False, only=None, fast=False):
     """The Plan of what `load` gave, or ValueError with a line for everything that is wrong and where.
-    folder: that of the file. size: in place of the project's. preview: small and quick. only: names of shots"""
+    folder: that of the file. size: in place of the project's. preview: small and quick. only: names of shots. fast: the graphics chip encodes"""
     from . import cli
     faults = _Faults()
     if faults.names("project", data, ["instant", "clip", "size", "options", "shots"]):
@@ -363,7 +366,7 @@ def check(data, folder=".", size=None, preview=False, only=None):
         elif clip:
             q = _parser(clip.photo)
             common = _options(faults, "options", q, data.get("options", {}), True)
-            shots = [_shot(faults, i, d, clip, q, common, size, preview) for i, d in enumerate(shots)]
+            shots = [_shot(faults, i, d, clip, q, common, size, preview, fast) for i, d in enumerate(shots)]
             seen = {}
             for i, s in enumerate(shots):
                 if s and isinstance(s.name, str) and seen.setdefault(s.name, i) != i:
@@ -452,7 +455,7 @@ def _film(cli, clip, shots, path, step, note, alone):
         loud = any(s.options.sound != "none" for s in shots)
         if loud:
             export.apart(_sound, clip, shots, voice)
-        options = cli.coder(first, clip, ten)
+        options = cli.coder(first, clip, ten, size)
         device, there = export.on_gpu(options, clip, ten)
         coder = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-y", *device, *(["-filter_hw_device", "va"] if device else []), "-f", "rawvideo", "-pix_fmt", "yuv420p10le" if ten else "yuv420p", "-s", "%dx%d" % size, "-r", clip.rate, "-i", "pipe:0",
                                   *(["-i", str(voice), "-map", "0:v", "-map", "1:a", "-c:a", "copy"] if loud else []),

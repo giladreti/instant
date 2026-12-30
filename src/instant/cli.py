@@ -183,8 +183,12 @@ def deep(a, c):
     return bool((a.ten_bit or a.denoise or a.sdk_deflicker or a.sdk_defringe) and c.ten_bit)      # as the SDK does
 
 
-def coder(a, c, ten):
+def coder(a, c, ten, size):
     """ffmpeg's options for the encoder"""
+    if getattr(a, "fast", False):
+        if a.crf is not None or a.preset:
+            raise ValueError("--fast chooses the encoder and its settings itself: leave out --crf and --preset; --bitrate can stay")
+        return export.quick(c, size, a.bitrate, ten)
     if a.crf is None and a.preset is None:
         return export.encoder(c, a.codec, a.bitrate, ten)
     if a.codec == export.GPU:
@@ -217,7 +221,7 @@ def video(a):
         say(a, "the clip has 8 bits, and so will the video")
     with watch.awake(lambda text: say(a, text)):
         bar(0, count)
-        render.video(c, a.size, a.out, a.start, count, coder(a, c, ten), sound=a.sound, progress=lambda n: bar(n + 1, count), **pictures(a, c, a.start, count, look, ten))
+        render.video(c, a.size, a.out, a.start, count, coder(a, c, ten, a.size), sound=a.sound, progress=lambda n: bar(n + 1, count), **pictures(a, c, a.start, count, look, ten))
 
 
 def edit(a):
@@ -254,7 +258,7 @@ def check(a):
 
 
 def draw(a):
-    for f in project.render(plan(a, size=a.size, preview=a.preview, only=a.shot), a.out, a.join, terminal.progress("stitching", "frames"), note):
+    for f in project.render(plan(a, size=a.size, preview=a.preview, only=a.shot, fast=a.fast), a.out, a.join, terminal.progress("stitching", "frames"), note):
         print(f)
 
 

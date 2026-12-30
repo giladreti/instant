@@ -23,11 +23,25 @@ def test_close_to_the_other_encoder(made, tmp_path):
 
 def test_goes_by_bitrate_only():
     a = argparse.Namespace(codec=export.GPU, crf=20, preset=None, bitrate=None)
-    with pytest.raises(ValueError, match="goes by --bitrate"): cli.coder(a, None, False)
+    with pytest.raises(ValueError, match="goes by --bitrate"): cli.coder(a, None, False, SIZE)
 
 def test_without_a_chip(monkeypatch, tmp_path):
     monkeypatch.setattr(export, "DEVICE", tmp_path / "none"); c = argparse.Namespace(bitrate=1, rate="30")
     with pytest.raises(ValueError, match="VAAPI"): export.encoder(c, export.GPU)
+
+@chip
+def test_fast(made, tmp_path):
+    """The chip's encoder and nothing else; in our own process as by the command line of ffmpeg"""
+    for name, options in (("a", ["--fast"]), ("b", ["--codec", export.GPU])): instant("video", made["shaking"], tmp_path / f"{name}.mp4", "--count", 6, "--size", "1024x512", *options)
+    assert (tmp_path / "a.mp4").read_bytes() == (tmp_path / "b.mp4").read_bytes()
+    (tmp_path / "p.json").write_text(json.dumps({"instant": 1, "clip": str(made["shaking"]), "size": "1024x512", "options": {"crf": 20}, "shots": [{"name": "a", "start": 0, "end": .2}]}))
+    instant("render", tmp_path / "p.json", "--fast", "-o", tmp_path); assert looked(tmp_path / "a.mp4")[0]["codec_name"] == "hevc"
+
+def test_fast_without_a_chip(monkeypatch, tmp_path):
+    monkeypatch.setattr(export, "DEVICE", tmp_path / "none"); c = argparse.Namespace(bitrate=9, rate="30"); a = argparse.Namespace(fast=True, crf=None, preset=None, bitrate=None)
+    o, usual = cli.coder(a, c, False, SIZE), export.encoder(c); assert "superfast" in o and [x if x != "superfast" else "veryfast" for x in o] == usual
+    a.crf = 20
+    with pytest.raises(ValueError, match="--fast"): cli.coder(a, c, False, SIZE)
 
 @chip
 def test_a_film_of_two_shots(made, tmp_path):

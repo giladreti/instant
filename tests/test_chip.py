@@ -1,5 +1,5 @@
 """The stitch in our own process (chip.py): the same bytes as ffmpeg's way, and an end whatever happens"""
-import hashlib, os, signal, subprocess, sys, threading, time
+import hashlib, os, re, signal, subprocess, sys, threading, time
 import numpy as np, pytest
 from instant import adjust, blockdenoise, chip, defringe, render, view
 from test_known_answer import made                             # noqa: F401, the fixture
@@ -99,3 +99,23 @@ def test_memory_comes_back(made, tmp_path, monkeypatch):
     size = SIZE[0] * SIZE[1] * 3 // 2 + 960 * 960 * 3
     assert made_[1].made < 14 * size and made_[1].made <= made_[0].made + 5 * size
     made_.clear(); gc.collect(); assert not [o for o in gc.get_objects() if isinstance(o, chip.Run)] and "zero" not in open("/proc/self/maps").read()
+
+def looked(file):
+    """The whole file without what it says about its greatest bitrate, and its decoded pictures"""
+    b = re.sub(rb"(btrt.{4}).{4}", rb"\1", open(file, "rb").read(), flags=re.S)
+    return b, subprocess.run(["ffmpeg", "-v", "error", "-i", file, "-map", "0:v", "-f", "framemd5", "-"], capture_output=True, text=True, check=True).stdout
+
+@pytest.mark.parametrize("options", [[], ["--codec", "libx265", "--bitrate", "5M"], ["--crf", "30"], ["--count", "1"], ["--sound", "copy"], ["--sound", "none"]], ids=" ".join)
+def test_c_changes_nothing(made, tmp_path, options):
+    """Decoder, searches and encoder in C against the ways without them: the same file, but for a hint or two in it"""
+    for n in ("yes", "no"):
+        subprocess.run([sys.executable, "-m", "instant", "video", made["shaking"], tmp_path / f"{n}.mp4", "--size", "1024x512", *(options if "--count" in options else ["--count", "7", *options])], check=True, env={**os.environ, "INSTANT_NATIVE": n, "INSTANT_STITCH": "own"})
+    (a, p), (b, q) = (looked(tmp_path / f"{n}.mp4") for n in ("yes", "no"))
+    assert p == q and p.count("\n") > 6
+    if "libx265" not in options: assert a == b
+
+@pytest.mark.parametrize("settings", [["-c:v", "libx264", "-preset", "nonsense"], ["-c:v", "libx264", "-profile:v", "main", "-level", "1000"]])
+def test_encoder_in_our_process_fails(made, tmp_path, monkeypatch, settings):
+    """With a reason, and it ends"""
+    monkeypatch.setenv("INSTANT_STITCH", "own")
+    with pytest.raises((RuntimeError, subprocess.CalledProcessError)): render.video(render.Clip.open(made["shaking"]), SIZE, tmp_path / "a.mp4", 0, 5, settings, workers=2, stitch="template")
