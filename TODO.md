@@ -55,7 +55,7 @@ An export at 5760x2880 with optical flow made about 2 frames per second. Measure
 - [x] **The SDK's networks go on running for the web preview**, for five minutes. That saves about 1 s a preview with the AI stitch and hardly anything with the others; more (opening one took 7 s) when the SDK's library has left the memory.
 - [x] **As fast as the SDK, or faster.** On a quiet computer, X4, 95 frames, 5760x2880: `--plain` 10.0 s against the SDK's 11.5; the defaults 12.3 s against 23.6 with the SDK's fusion and denoise (22.7 before). Everything now runs in our own process ([numbers](docs/speed.md)).
 - [x] **`--fast`**: the graphics chip encodes. Long exports 28.9 in place of 40.0 s, and at least as near to the stitched picture. Off by default.
-- [ ] **More speed, not begun:** exports with `--enhance` or a lamp correction still take ffmpeg's way; so do `instant frames` and photos. `instant render` still sends finished pictures through a pipe to its encoder.
+- [x] **Looks, lamps, films and single pictures in our own process, too:** `--enhance vivid` takes 43.8 in place of 70.8 s for 250 frames, the editor's paused picture 0.9 in place of 3.3 s, `instant frames` 1.4 in place of 3.9 s. A photo still takes about 6 s, nearly all of it the SDK's own denoiser ([numbers](docs/speed.md)).
 
 ## 4. Tests that do not force one look
 
@@ -128,7 +128,7 @@ Cannot be finished or checked without it; no hurry.
 
 - [x] **Renamed from `insv` to `instant`** (the user, 2026-12-27). Since 2026-12-30 only the new name works, as the user asked.
 - [ ] Update `README.md` and the status table in `docs/sdk/README.md` after each merge.
-- [ ] Remove merged worktrees in `.work/` and temporary files. The disk is about 95% full.
+- [x] Merged worktrees in `.work/` removed (2026-12-30).
 
 ## Answered
 

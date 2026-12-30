@@ -1,6 +1,52 @@
 # Where the time of an export goes
 
-Three rounds of work: 27 December 2026, from "The first round" on, 28 December, "Against the SDK", and 30 December, which comes first. Everything on the user's laptop (i7-1165G7, 4 cores, 8 threads, its own graphics chip).
+Four rounds of work: 27 December 2026, from "The first round" on, 28 December, "Against the SDK", and two on 30 December, which come first, the later one at the top. Everything on the user's laptop (i7-1165G7, 4 cores, 8 threads, its own graphics chip).
+
+## 30 December, second round: looks, lamps, films and single pictures
+
+Measured as in the round below; "before" is commit b362268. Seconds, middle of three:
+
+| X4, 250 frames, one export after another | before | now |
+|---|---|---|
+| 5760x2880, the defaults and `--enhance vivid` | 70.8 | **43.8** |
+| 1920x1080 view with keys, the defaults and `--enhance vivid` | 29.2 | **17.4** |
+| 5760x2880, the defaults and `--deflicker 50` | 101.4 | **70.5** |
+| film of the sphere, about 250 frames | 43.4 | **39.9** |
+| film of a flat view with a cut, a speed and fades | 18.6 | 18.2 |
+| 5760x2880, the defaults (nothing was to change) | 40.2 | 40.5 |
+
+| Editor, paused, from the request to the finished file | X4, 3 s | X4 Air, a 26 s clip cut out of a long recording |
+|---|---|---|
+| another moment, full size | 3.3, now **0.9** | 6.8, now **1.4** |
+| another moment, 1920 wide | 1.5, now **0.8** | 5.5, now **1.3** |
+| vivid on top, full size | 1.2, now **0.45** | 1.4, now **0.8** |
+| vivid in a flat view | 0.7, now **0.4** | 1.0, now **0.7** |
+
+The page itself waits 0.35 s before it asks, and the browser still has to show the picture; both are not in these numbers. One request for the Air's flat view took 6.3 s and another 2.6 s, the third 0.7;
+about 30 later ones on the quiet computer all took 0.7, so the reason is not known.
+
+| Command line | before | now |
+|---|---|---|
+| `frames`, one, 5760x2880 | 3.9 | **1.4** |
+| the same with vivid | 3.9 | **1.5** |
+| `frames`, 20 | 18.3 | **9.2** |
+| `frames`, one of the Air's clip | 7.8 | **1.9** |
+| `photo` | 7.5 | 6.4, within what the runs differ |
+| `photo --no-denoise` | 1.4 | 1.4 |
+| `--help`, `info` | 0.06, 0.35 | the same |
+
+**What was done**, all with the same pictures:
+
+- **Enhance, looks and lamps** (`own` in `enhance.py` and `looks.py`, `steps` in `lampflicker.py`) are steps for the chip in our process. Only one thing had held them back: ffmpeg's running mean over 30 frames,
+  now `kernels/mean.cl`, with the same rounding.
+- **Lamps**: the search for the flicker decodes on the chip, and the correction for the seam search runs beside the rest and uses its memory again.
+- **Films**: one encoder stays open over all shots and takes the pictures as they are (`export.film`, `export.Part`). ffmpeg only writes the file.
+- **Single pictures** take the same way as a video. PNG is compressed by all processors at once (`picture.py`): 0.25 s in place of 2, and the files are smaller.
+- **The editor** has a process waiting that has loaded everything, and gets BMP in place of PNG.
+- **The gyro's loops in C** (`gyro.c`): 0.2 in place of 3.6 s for 525,000 samples, nine minutes. A clip that was cut out of a recording keeps the samples of all of it, and every export and every paused picture went through them.
+
+**Not done, and why:** a photo's time is the SDK's own denoiser (4.7 of 5.3 s in one look inside). Of 265 processor seconds in 250 frames with vivid x264 takes 161, and nothing else has 10 % that could go with the same
+picture. Vivid takes 24 ms of the chip a frame, of which 4 could go.
 
 ## 30 December: everything in our own process
 

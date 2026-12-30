@@ -366,13 +366,22 @@ def _follow(kind, fuse, pool, clip, start, count, workers, ends, seen, decoded=N
         gains = fuser.frame(fusion.lenses(parallax.coarse(table, field) if ours else table), list(zip(*planes)))
         return pool.submit(_finish, uv, rotation, n, moved, gains, field)
 
+    def pictures():
+        """The planes, and as the seam search and the fusion are to see them"""
+        source = decoded() if decoded else _decoded(clip, start, count)
+        lamp = _worker.lamp
+        pairs = ((p, lamp.correct(p, n) if lamp else p) for n, p in enumerate(source, start))
+        try:
+            yield from _beside(pairs, 2) if lamp else pairs
+        finally:
+            with contextlib.suppress(ValueError):                  # a thread that did not end still has it
+                source.close()
+
     def jobs():
-        for n, (uv, rotation), planes in zip(itertools.count(start), geometry, decoded() if decoded else _decoded(clip, start, count)):
+        for n, (uv, rotation), (planes, lit) in zip(itertools.count(start), geometry, pictures()):
             for plane in planes:
                 seen(plane)
-            field = None
-            if _worker.lamp:
-                planes = _worker.lamp.correct(planes, n)
+            field, planes = None, lit
             if ours:
                 field = seam.frame(uv, planes[0])
             elif seam:

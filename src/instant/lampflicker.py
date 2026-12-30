@@ -2,7 +2,12 @@
 bands. The clip says when every row was exposed and for how long, and how the camera turned, so the phase of the light is known for every
 row up to a constant, and a direction of the room can be followed through the frames while bands pass over it. What is left to find is how strongly
 and with what offset each direction pulses: a least squares fit over a second or more, per colour channel."""
+import collections
+import contextlib
+import os
 import subprocess
+import tempfile
+import weakref
 from fractions import Fraction
 from typing import NamedTuple
 
@@ -123,20 +128,33 @@ class Geometry:
 
 def pictures(clip, start, count):
     """(2, SMALL, RGB) pictures of both lenses, left first, 0 to 1"""
+    done = 0
+    if gpu := render._on_gpu(clip):
+        with render._alone() as alone, contextlib.suppress(ValueError):                     # the same pictures; if it fails, the processor goes on
+            for pic in _pictures(clip, start, count, gpu) if alone else ():
+                yield pic
+                done += 1
+    if done < count:
+        yield from _pictures(clip, start + done, count - done)
+
+
+def _pictures(clip, start, count, gpu=()):
     w, h = SMALL
-    g = ";".join(f"[0:v:{t}]trim=end_frame={count},scale={w}:{h}:flags=area:in_color_matrix=bt709:in_range={'pc' if clip.full_range else 'tv'}:out_range=pc,format=rgb48le[{n}]"
+    g = ";".join(f"[0:v:{t}]trim=end_frame={count},format={clip.pix_fmt},scale={w}:{h}:flags=area:in_color_matrix=bt709:in_range={'pc' if clip.full_range else 'tv'}:out_range=pc,format=rgb48le[{n}]"
                  for n, t in (("l", 1), ("r", 0)))
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", *render._seek(clip, start), "-i", str(clip.path), "-filter_complex", g + ";[l][r]vstack=shortest=1[o]",
-                          "-map", "[o]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"], stdout=subprocess.PIPE)
+    said = tempfile.TemporaryFile()
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", *gpu, *render._seek(clip, start), "-i", str(clip.path), "-filter_complex", g + ";[l][r]vstack=shortest=1[o]",
+                          "-map", "[o]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"], stdout=subprocess.PIPE, stderr=said if gpu else None)
     try:
         for i in range(count):
             data = p.stdout.read(2 * w * h * 6)
-            if len(data) < 2 * w * h * 6:
+            if len(data) < 2 * w * h * 6 or os.fstat(said.fileno()).st_size:               # ffmpeg only leaves out what the chip could not decode
                 raise ValueError(f"could not decode frame {start + i}")
             yield np.frombuffer(data, "<u2").reshape(2, h, w, 3) / np.float32(65535)
     finally:
         p.kill()
         p.wait()
+        said.close()
 
 
 def follow(geometry, pics, start, count):
@@ -275,6 +293,14 @@ class Lamp:
 
     def __init__(self, clip, geometry, light):
         self.clip, self.geometry, self.light = clip, geometry, light
+        self.free, self.scratch = collections.defaultdict(list), {}
+
+    def _room(self, like):
+        """An array like this one in memory that nobody holds any more: fresh pages for every picture take as long as the arithmetic"""
+        memory = self.free[like.nbytes].pop() if self.free[like.nbytes] else bytearray(like.nbytes)
+        a = np.frombuffer(memory, np.uint8)
+        weakref.finalize(a, self.free[like.nbytes].append, memory).atexit = False
+        return a.view(like.dtype).reshape(like.shape)
 
     def texture(self, n):
         """The kernels' `gains` image, float32 (6 * rows, columns)"""
@@ -289,7 +315,7 @@ class Lamp:
     def correct(self, planes, n):
         """Nearly what the kernels do, for the stitches that look at the pictures: [y] or [y, u, v] of both lenses (2, h, w). The change is reckoned at a quarter of the size"""
         top, low, ys, cs, middle = _codes(self.clip)
-        table, out = gains(self.geometry, self.light, n), [np.empty_like(p) for p in planes]
+        table, out = gains(self.geometry, self.light, n), [self._room(p) for p in planes]
         h, w = planes[0].shape[1:]
         size = w // 4, h // 4
         place = np.array([[(TABLE[0] - 1) / size[0], 0, (TABLE[0] - 1) / size[0] / 2], [0, (TABLE[1] - 1) / size[1], (TABLE[1] - 1) / size[1] / 2]])          # as gain_at has it
@@ -301,7 +327,7 @@ class Lamp:
             c *= (cv2.warpAffine(table[i], place, size, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE) - 1) * (1 - t * t * (3 - 2 * t))
             y = c @ np.array([.2126, .7152, .0722], np.float32)
             for q, o, d in zip(planes, out, [y * ys, (c[..., 2] - y) * (cs / 1.8556), (c[..., 0] - y) * (cs / 1.5748)]):
-                d = cv2.resize(np.rint(d).astype(np.int16), q.shape[:0:-1], interpolation=cv2.INTER_LINEAR)
+                d = self.scratch[q.shape] = cv2.resize(np.rint(d).astype(np.int16), q.shape[:0:-1], self.scratch.get(q.shape), interpolation=cv2.INTER_LINEAR)
                 cv2.add(q[i], d, dst=o[i], dtype=cv2.CV_16U if top > 255 else cv2.CV_8U)
                 if top > 255:
                     cv2.min(o[i], top, dst=o[i])
