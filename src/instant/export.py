@@ -1,7 +1,10 @@
 """What an export of the SDK has around the pictures: the number of frames, the encoders' settings and the sound."""
+import contextlib
 import ctypes
 import multiprocessing
+import os
 import subprocess
+import threading
 from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction
 from pathlib import Path
@@ -66,9 +69,13 @@ class Direct:
         library.encoder_said.restype, library.encoder_said.argtypes = ctypes.c_char_p, [P]
         library.encoder_give.argtypes, library.encoder_close.argtypes = [P, P], [P]
 
-    def write(self, pipe, pictures):
-        """Encodes arrays, each as a picture lies in a file"""
-        L, at, last = self.library, self.library.encoder_open(pipe, *self.how), None
+    def begin(self, pipe):
+        return subprocess.Popen(self.command, stdin=pipe)
+
+    @contextlib.contextmanager
+    def open(self, pipe):
+        """Gives the function that encodes an array, which has a picture as it lies in a file"""
+        L, at = self.library, self.library.encoder_open(pipe, *self.how)
         if not at:
             raise MemoryError("no encoder")
 
@@ -76,14 +83,79 @@ class Direct:
             if code := L.encoder_give(at, a if a is None else a.ctypes.data):
                 raise BrokenPipeError if code == -2 else RuntimeError(f"no video: {L.encoder_said(at).decode(errors='replace')}")
         try:
+            yield give
+            give(None)
+        finally:
+            L.encoder_close(at)
+
+    def write(self, pipe, pictures):
+        last = None
+        with self.open(pipe) as give:
             for a in pictures:
                 give(a)
                 last = a
             for _ in range(self.again if last is not None else 0):
                 give(last)
-            give(None)
-        finally:
-            L.encoder_close(at)
+
+
+class Part:
+    """`out` of a render.video whose pictures are part of a film: take(pictures) gets them, arrays, in place of an encoder of its own. process: the ffmpeg
+    that writes the film, without which there is no point in going on. fifo, size: where ffmpeg puts the pictures if it stitches, and their bytes.
+    For chip.Run it is the coder and its process at once"""
+
+    def __init__(self, take, process, fifo, size):
+        self.take, self.process, self.fifo, self.size, self.pid = take, process, fifo, size, process.pid
+        self.over, self.code, self.error, self.reader = threading.Event(), None, None, None
+
+    def begin(self, pipe):
+        return self
+
+    def write(self, pipe, pictures):
+        try:
+            self.take(pictures)
+            self._end(0)
+        except BrokenPipeError:
+            self._end(self.process.wait() or 1)
+            raise
+
+    def _end(self, code):
+        if self.code is None:
+            self.code = code
+        self.over.set()
+
+    def poll(self):
+        if self.code is None and self.process.poll() is not None:
+            self._end(self.process.returncode or 1)
+        return self.code
+
+    def wait(self, timeout=None):
+        while self.poll() is None:
+            self.over.wait(.2)
+        return self.code
+
+    def kill(self):
+        self._end(-9)
+
+    def listen(self):
+        """ffmpeg stitches: the pictures come through the fifo"""
+        def pictures():
+            with open(self.fifo, "rb") as f:
+                while len(data := f.read(self.size)) == self.size:
+                    yield np.frombuffer(data, np.uint8)
+
+        def read():
+            try:
+                self.take(pictures())
+            except (OSError, ValueError) as e:
+                self.error = e
+        self.reader = threading.Thread(target=read, daemon=True)
+        self.reader.start()
+
+    def close(self):
+        if self.reader:
+            with contextlib.suppress(OSError):     # if nobody ever wrote, it still waits
+                os.close(os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK))
+            self.reader.join()
 
 
 # The options of ffmpeg that Direct knows, and what encode.c calls them. The pictures are copied before it goes on
@@ -91,8 +163,8 @@ NAMES = {"-preset": "preset", "-tune": "tune", "-b:v": "b", "-g": "g", "-profile
 DIRECT = "libx264", "libx265", GPU
 
 
-def direct(options, clip, size, ten, inputs, sound, count, total, out):
-    """A Direct for these options, or None. inputs, sound: ffmpeg's options for the second input and the following, and for the sound"""
+def _direct(options, clip, size, ten, again, inputs, more):
+    """A Direct for these options, or None. inputs, more: ffmpeg's options for the second input and the following, and for the file"""
     if len(options) % 2 or not all(k in NAMES or k in ("-c:v", "-tag:v") or k.startswith("-color") for k in options[::2]):
         return None
     given = dict(zip(options[::2], options[1::2]))
@@ -102,9 +174,40 @@ def direct(options, clip, size, ten, inputs, sound, count, total, out):
     scale = Fraction(clip.rate).numerator
     while scale < 10000:                                      # as ffmpeg does by itself for a video that it encodes
         scale *= 2
-    command = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "nut", "-i", "pipe:0", *inputs, "-map", "0:v", "-c:v", "copy", "-video_track_timescale", str(scale), "-map_metadata", "1", "-metadata", "creation_time=",
-               *(["-tag:v", given["-tag:v"]] if "-tag:v" in given else []), *sound, "-t", f"{float(total / Fraction(clip.rate)):.6f}", str(out)]
-    return Direct(library, given["-c:v"], {NAMES[k]: v for k, v in given.items() if k in NAMES}, clip, size, ten, command, max(0, total - count))
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "nut", "-i", "pipe:0", *inputs, "-map", "0:v", "-c:v", "copy", "-video_track_timescale", str(scale),
+               *(["-tag:v", given["-tag:v"]] if "-tag:v" in given else []), *more]
+    return Direct(library, given["-c:v"], {NAMES[k]: v for k, v in given.items() if k in NAMES}, clip, size, ten, command, again)
+
+
+def direct(options, clip, size, ten, inputs, sound, count, total, out):
+    """A Direct for `instant video`, or None. sound: ffmpeg's options for it"""
+    return _direct(options, clip, size, ten, max(0, total - count), inputs, ["-map_metadata", "1", "-metadata", "creation_time=", *sound, "-t", f"{float(total / Fraction(clip.rate)):.6f}", str(out)])
+
+
+@contextlib.contextmanager
+def film(options, clip, size, ten, voice, out):
+    """Encodes a film of arrays, which may come from several exports: gives (the function that takes them, the process that writes the file). voice: a file with the sound, or None"""
+    sound = ["-map", "1:a", "-c:a", "copy"] if voice else []
+    coder = _direct(options, clip, size, ten, 0, ["-i", str(voice)] if voice else [], [*sound, "-f", "mp4", str(out)])
+    device, there = on_gpu(options, clip, ten)
+    p = coder.begin(subprocess.PIPE) if coder else subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-nostdin", "-y", *device, *(["-filter_hw_device", "va"] if device else []), "-f", "rawvideo", "-pix_fmt", "yuv420p10le" if ten else "yuv420p", "-s", "%dx%d" % size, "-r", clip.rate, "-i", "pipe:0",
+         *(["-i", str(voice), "-map", "0:v", *sound] if voice else []),
+         "-vf", f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={color.tag(clip.space[0])},setsar=0{there}", *options, "-f", "mp4", str(out)], stdin=subprocess.PIPE)
+    try:
+        with coder.open(p.stdin.fileno()) if coder else contextlib.nullcontext(lambda a: p.stdin.write(memoryview(a).cast("B"))) as give:
+            yield give, p
+        p.stdin.close()
+        if p.wait():
+            raise subprocess.CalledProcessError(p.returncode, "ffmpeg")
+    except BrokenPipeError:                    # it stopped, and has said why
+        raise subprocess.CalledProcessError(p.wait(), "ffmpeg") from None
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+        with contextlib.suppress(OSError):
+            p.stdin.close()
 
 
 def on_gpu(options, clip, ten):

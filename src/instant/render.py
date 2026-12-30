@@ -567,7 +567,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
     workers = workers or min(count, max(1, (os.cpu_count() or 2) - 2))
     with tempfile.TemporaryDirectory(prefix="instant-") as d, contextlib.ExitStack() as ends:
         d = Path(d)
-        ten_bit = video and clip.ten_bit
+        ten_bit, part = video and clip.ten_bit, None
         stitched = ten_bit and (ten or not passes and not convert)      # with a pass after it the stitch has 10 bits only in a 10 bit export
         deep = stitched or ten_bit and bool(convert)                    # the pictures' format: the converter always gives 10
         stitcher = programs.file(d, "stitch", kernels(stitched, look is not None))
@@ -621,7 +621,8 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 inputs, options = [*inputs, "-i", str(d / "sound.m4a")], ["-map", "2:a", "-c:a", "copy", *options]
             elif sound == "copy":
                 options = ["-map", "1:a:0?", "-c:a", "copy", *options]
-            direct = export.direct(plain, clip, size, ten, inputs, options[:len(options) - len(plain)], count, total, out)
+            part = out if isinstance(out, export.Part) else None
+            direct, out = part or export.direct(plain, clip, size, ten, inputs, options[:len(options) - len(plain)], count, total, out), part.fifo if part else out
             coder = ["ffmpeg", "-v", "error", "-nostdin", "-y", *device, *(["-filter_hw_device", "va"] if device else []), "-f", "rawvideo", "-pix_fmt", "yuv420p10le" if ten else "yuv420p",
                      "-s", f"{w}x{h}", "-r", str(rate), "-thread_queue_size", "1", "-i", "pipe:0", *inputs, "-filter_complex",
                      f"[0:v]settb={rate.denominator}/{rate.numerator},setpts=N,tpad=stop_mode=clone:stop={max(0, total - count)},"
@@ -658,6 +659,9 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 ends.callback(p.close)
                 shown = p.pictures
                 return p, p.tables, watch.Watch(p, [*p.tables, shown], pool)
+            if part:
+                ends.callback(part.close)
+                part.listen()
             p = launch()
             for t in taps:
                 t.follow(p, _Pipe, count)
@@ -667,8 +671,13 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         def finish(code, guard):
             if error := guard.close() or shown.error or next((t.error for t in taps if t.error), None):
                 raise error
-            if code:
+            if part:
+                part.close()
+            late = part and part.error
+            if code and not isinstance(late, BrokenPipeError):
                 raise subprocess.CalledProcessError(code, "ffmpeg")
+            if late:
+                raise late
         shown = _Pipe(pictures, 0 if looks else 3, False)
         ends.callback(shown.release)
         if not moving:

@@ -176,7 +176,7 @@ def _resets():
 
 
 class Run:
-    """Stands in for the Popen of a single ffmpeg, like detour.Apart: `pictures` takes the decoded planes, `tables` the stitch's, and `coder`, the command of an ffmpeg, reads the results from pipe:0; or it is an export.Direct.
+    """Stands in for the Popen of a single ffmpeg, like detour.Apart: `pictures` takes the decoded planes, `tables` the stitch's, and `coder`, the command of an ffmpeg, reads the results from pipe:0; or it is an export.Direct or export.Part.
     planes: (names, (rows, columns)) of what each decoded plane has for the two lenses; tables: [(name, array)], used for all pictures if nothing `moves`
     steps: up to the picture `out`, a grey one with the bytes for the encoder; ahead: how many planes may wait, 0 for any number
     cut: a detour.OnGpu between the steps, which are two lists then: the first ends with the picture `half`, which goes to the processor. In the second,
@@ -216,7 +216,7 @@ class Run:
         with contextlib.suppress(OSError):                         # no more than so much for one user
             fcntl.fcntl(give, fcntl.F_SETPIPE_SZ, 1 << 20)
         self.direct = None if isinstance(coder, list) else coder
-        self.coder = subprocess.Popen(coder if isinstance(coder, list) else coder.command, stdin=get)
+        self.coder = subprocess.Popen(coder, stdin=get) if isinstance(coder, list) else coder.begin(get)
         os.close(get)
         self.stdin, self.pids = None, [self.coder.pid]
         self.threads = [threading.Thread(target=self._guarded, args=a, daemon=True) for a in ((self._stitch,), (self._give, give), *[(self._reckon,)] * bool(cut))]

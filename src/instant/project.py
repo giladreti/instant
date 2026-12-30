@@ -4,13 +4,13 @@ import argparse
 import contextlib
 import copy
 import difflib
+import functools
 import json
 import math
 import os
 import re
 import subprocess
 import tempfile
-import threading
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -455,61 +455,27 @@ def _film(cli, clip, shots, path, step, note, alone):
         loud = any(s.options.sound != "none" for s in shots)
         if loud:
             export.apart(_sound, clip, shots, voice)
-        options = cli.coder(first, clip, ten, size)
-        device, there = export.on_gpu(options, clip, ten)
-        coder = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-y", *device, *(["-filter_hw_device", "va"] if device else []), "-f", "rawvideo", "-pix_fmt", "yuv420p10le" if ten else "yuv420p", "-s", "%dx%d" % size, "-r", clip.rate, "-i", "pipe:0",
-                                  *(["-i", str(voice), "-map", "0:v", "-map", "1:a", "-c:a", "copy"] if loud else []),
-                                  "-vf", f"setparams=range={'pc' if clip.full_range else 'tv'}:color_primaries=bt709:color_trc=bt709:colorspace={stitcher.color.tag(clip.space[0])},setsar=0{there}",
-                                  *stitcher.tags(clip), *options, "-f", "mp4", str(new)], stdin=subprocess.PIPE)
         try:
-            for s, start, count, shown, a, c in jobs:
-                _piece(c, size, fifo, coder.stdin, shown, ten, lambda _: step(), start, count, cli.pictures(a, c, start, count, s.look, ten))
-            coder.stdin.close()
-            if coder.wait():
-                raise subprocess.CalledProcessError(coder.returncode, "ffmpeg")
+            with export.film([*stitcher.tags(clip), *cli.coder(first, clip, ten, size)], clip, size, ten, loud and voice, new) as (give, writer):
+                for s, start, count, shown, a, c in jobs:
+                    part = export.Part(functools.partial(_edited, give, shown, lambda p, k: _dimmed(p, k, size, ten, clip.full_range), start), writer, fifo, size[0] * size[1] * 3 // 2 * (1 + ten))
+                    stitcher.video(c, size, part, start, count, ["-f", "rawvideo"], sound="none", progress=lambda _: step(), **cli.pictures(a, c, start, count, s.look, ten))
             new.replace(path)
-        except BrokenPipeError:                # the encoder stopped, and has said why
-            raise subprocess.CalledProcessError(coder.wait(), "ffmpeg") from None
         finally:
-            if coder.poll() is None:
-                coder.kill()
-                coder.wait()
-            with contextlib.suppress(OSError):
-                coder.stdin.close()
             new.unlink(missing_ok=True)
 
 
-def _piece(clip, size, fifo, coder, shown, ten, progress, start, count, how):
-    """Draw `count` frames and give those that are shown, [(which, how bright), ...], to the encoder"""
-    wrong = []
-
-    def feed():
-        try:
-            with open(fifo, "rb") as f:
-                at, data, length = -1, None, size[0] * size[1] * 3 // 2 * (1 + ten)
-                for n, k in shown:
-                    while at < n:
-                        data, at = f.read(length), at + 1
-                        if len(data) < length:
-                            raise ValueError(f"frame {start + at} was not drawn")
-                    coder.write(data if k == 1 else _dimmed(data, k, size, ten, clip.full_range))
-                while f.read(1 << 20):         # the frames after the last one that is shown
-                    pass
-        except (OSError, ValueError) as e:
-            wrong.append(e)
-    t = threading.Thread(target=feed, daemon=True)
-    t.start()
-    try:
-        stitcher.video(clip, size, fifo, start, count, ["-f", "rawvideo"], sound="none", progress=progress, **how)
-    except subprocess.CalledProcessError:
-        if not any(isinstance(e, BrokenPipeError) for e in wrong):
-            raise
-    finally:
-        with contextlib.suppress(OSError):     # if nobody ever wrote, `feed` still waits
-            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
-        t.join()
-    if wrong:
-        raise wrong[0]
+def _edited(give, shown, dimmed, start, pictures):
+    """Gives those of the pictures that are shown, [(which, how bright), ...], to the encoder"""
+    pictures, at, a = iter(pictures), -1, None
+    for n, k in shown:
+        while at < n:
+            a, at = next(pictures, None), at + 1
+            if a is None:
+                raise ValueError(f"frame {start + at} was not drawn")
+        give(a if k == 1 else dimmed(a, k))
+    for a in pictures:                         # after the last one that is shown
+        pass
 
 
 def _dimmed(data, k, size, ten, full_range):
@@ -519,7 +485,7 @@ def _dimmed(data, k, size, ten, full_range):
     black, grey = 0 if full_range else top // 16, top // 2
     table = [np.floor((v - zero) * k + zero + .5).astype(kind) for zero in (black, grey)]
     a = np.frombuffer(data, kind)
-    return np.concatenate([table[0][a[:luma]], table[1][a[luma:]]]).tobytes()
+    return np.concatenate([table[0][a[:luma]], table[1][a[luma:]]])
 
 
 def _sound(clip, shots, out):
