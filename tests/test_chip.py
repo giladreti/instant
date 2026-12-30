@@ -100,6 +100,18 @@ def test_memory_comes_back(made, tmp_path, monkeypatch):
     assert made_[1].made < 14 * size and made_[1].made <= made_[0].made + 5 * size
     made_.clear(); gc.collect(); assert not [o for o in gc.get_objects() if isinstance(o, chip.Run)] and "zero" not in open("/proc/self/maps").read()
 
+def test_fork_after_an_export(made, tmp_path):
+    """The process that encodes a film's sound inherits what is left of the export before, and must not give it back to the driver"""
+    text = """import gc, os, sys; from instant import chip, render
+runs, init = [], chip.Run.__init__
+chip.Run.__init__ = lambda self, *a, **k: (init(self, *a, **k), setattr(self, "loop", self))[0]            # rubbish that only the collector finds
+gc.disable()
+for _ in range(2): render.video(render.Clip.open(sys.argv[1]), (1024, 512), sys.argv[2], 0, 4, ["-f", "rawvideo"], workers=2, stitch="template", sound="none")
+if not (child := os.fork()): gc.collect(); os._exit(0)
+assert os.waitpid(child, 0)[1] == 0; gc.collect(); print("well")"""
+    r = subprocess.run([sys.executable, "-c", text, made["shaking"], tmp_path / "o"], capture_output=True, text=True, timeout=60, env={**os.environ, "INSTANT_STITCH": "own"})
+    assert r.returncode == 0 and "well" in r.stdout, r.stderr
+
 def looked(file):
     """The whole file without what it says about its greatest bitrate, and its decoded pictures"""
     b = re.sub(rb"(btrt.{4}).{4}", rb"\1", open(file, "rb").read(), flags=re.S)

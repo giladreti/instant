@@ -289,7 +289,8 @@ def _beside(things, n):
             raise got[1]
     finally:
         over.set()
-        thread.join()
+        if not sys.is_finalizing():            # then other threads no longer run
+            thread.join(5)
 
 
 def _from_file(clip, start, count, run=None):

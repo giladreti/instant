@@ -2,6 +2,7 @@
 import collections
 import contextlib
 import ctypes
+import functools
 import os
 from fractions import Fraction
 from pathlib import Path
@@ -58,9 +59,11 @@ class Display:
             raise Lacks(f"OpenCL takes no pictures of VAAPI ({said.value})")
         return cl.Context.from_int_ptr(p, False)
 
-    def close(self):
-        self.va.vaTerminate(self.at)
-        os.close(self.file)
+
+@functools.cache
+def display():
+    """One for all exports of this process, and never closed: Python may give OpenCL's pictures back long after an export, and Intel's driver then still needs it"""
+    return Display()
 
 
 class Decoder:

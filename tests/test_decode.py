@@ -82,6 +82,7 @@ def test_picture_that_the_chip_does_not_decode(made, tmp_path, monkeypatch, capf
     """The processor goes on from there: the same pictures"""
     from instant import decoder; from test_chip import export
     if not decoder.native.library("decode", "libavformat", "libavcodec", "libavutil") or not render._on_gpu(render.Clip.open(made["shaking"])): pytest.skip("no decoder of our own here")
+    alone = render._alone; monkeypatch.setattr(render, "_alone", lambda: alone(True))          # another test may be decoding now
     a = export(made, tmp_path / "a", monkeypatch, stitch="template"); image, n = decoder.Decoder._image, [0]
     def broken(self, *k):
         n[0] += 1

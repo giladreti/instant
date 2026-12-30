@@ -4,6 +4,7 @@ import collections
 import contextlib
 import ctypes
 import fcntl
+import gc
 import mmap
 import os
 import queue
@@ -75,6 +76,8 @@ class Feed:
 
     def release(self):
         self.broken = True
+        self.queue.mutex.acquire(timeout=.5)   # a Ctrl-C at the wrong moment leaves it locked, and who waits for it would never see the above
+        self.queue.mutex.release()
 
 
 def wanted():
@@ -89,6 +92,10 @@ def left(why):
     """Says so if somebody insists"""
     if os.environ.get("INSTANT_STITCH") == "own":
         raise ValueError(f"no stitch in our own process: {why}")
+
+
+# A forked process must not tidy up what is left of an export here: it would give the driver's pictures back through the same file, and take them from this process
+os.register_at_fork(after_in_child=gc.freeze)
 
 
 def start(*a, **k):
@@ -188,7 +195,7 @@ class Run:
             self.display = self.decoder = None
             if decode:
                 with contextlib.suppress(decoder.Lacks):
-                    self.display = decoder.Display()
+                    self.display = decoder.display()
                     self.context = self.display.context(cl, device)
             if not self.display:
                 self.context = cl.Context([device])
@@ -448,6 +455,3 @@ class Run:
         except (RuntimeError, TimeoutError):
             ctypes.pythonapi.Py_IncRef(ctypes.py_object(self))         # and so it stays, also when Python ends: giving it back would wait for the chip
         self.last = []
-        if self.display and not (self.decoder and self.decoder.busy):
-            self.display.close()
-            self.display = None
