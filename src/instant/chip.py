@@ -16,6 +16,8 @@ import weakref
 
 import numpy as np
 
+from . import decoder
+
 UNDER_WAY = 3                                  # pictures on the chip, or finished and waiting for the encoder
 LIMIT = 60                                     # seconds for a picture; one takes a tenth of a second
 STEP = .001
@@ -141,15 +143,15 @@ class Memory:
         at = a.__array_interface__["data"][0]
         return at if at in self.known else None
 
-    def lend(self, at):
-        """The block's buffer, for commands of the graphics chip"""
+    def lend(self, at, line=None):
+        """The block's buffer, for commands of the graphics chip. line: another queue, for this and `back`"""
         block = self.known[at]
-        block[2].release(self.line)
+        block[2].release(line or self.line)
         return block[1]
 
-    def back(self, at):
+    def back(self, at, line=None):
         cl, block = self.cl, self.known[at]
-        a, event = cl.enqueue_map_buffer(self.line, block[1], cl.map_flags.READ | cl.map_flags.WRITE, 0, (len(block[0]),), np.uint8, is_blocking=False)
+        a, event = cl.enqueue_map_buffer(line or self.line, block[1], cl.map_flags.READ | cl.map_flags.WRITE, 0, (len(block[0]),), np.uint8, is_blocking=False)
         block[2] = a.base
         return event
 
@@ -171,9 +173,10 @@ class Run:
     planes: (names, (rows, columns)) of what each decoded plane has for the two lenses; tables: [(name, array)], used for all pictures if nothing `moves`
     steps: up to the picture `out`, a grey one with the bytes for the encoder; ahead: how many planes may wait, 0 for any number
     cut: a detour.OnGpu between the steps, which are two lists then: the first ends with the picture `half`, which goes to the processor. In the second,
-    `numbers` is what comes back, and an input (name, n) is a picture of the first part, n frames later"""
+    `numbers` is what comes back, and an input (name, n) is a picture of the first part, n frames later
+    decode: whether to have a `decoder`, if there can be one"""
 
-    def __init__(self, planes, form, tables, steps, count, coder, moves=True, ahead=0, cut=None):
+    def __init__(self, planes, form, tables, steps, count, coder, moves=True, ahead=0, cut=None, decode=False):
         try:
             import pyopencl as cl
         except ImportError as e:
@@ -181,9 +184,19 @@ class Run:
         self.cl, self.count, self.error, self.over, self.last = cl, count, None, threading.Event(), []
         self.planes, self.still = planes, None if moves else [a for _, a in tables]
         try:
-            self.context = cl.Context([_device(cl)])
+            device = _device(cl)
+            self.display = self.decoder = None
+            if decode:
+                with contextlib.suppress(decoder.Lacks):
+                    self.display = decoder.Display()
+                    self.context = self.display.context(cl, device)
+            if not self.display:
+                self.context = cl.Context([device])
             self.line = cl.CommandQueue(self.context)
             self.memory = Memory(cl, self.context, self.line)
+            if self.display:
+                with contextlib.suppress(decoder.Lacks):
+                    self.decoder = decoder.Decoder(cl, self.context, self.display, self.memory, self._wait)
             self.cut, self.lag = cut, cut.frames // 2 + AHEAD if cut else 0
             self._prepare(form, tables, steps if cut else [steps])
             self.resets = _resets()
@@ -426,3 +439,6 @@ class Run:
         except (RuntimeError, TimeoutError):
             ctypes.pythonapi.Py_IncRef(ctypes.py_object(self))         # and so it stays, also when Python ends: giving it back would wait for the chip
         self.last = []
+        if self.display and not (self.decoder and self.decoder.busy):
+            self.display.close()
+            self.display = None

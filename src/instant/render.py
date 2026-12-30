@@ -249,19 +249,21 @@ def _alone(wait=False):
             fcntl.flock(f, fcntl.LOCK_UN)      # closing is not enough: the workers have been forked with the file open
 
 
-def _decoded(clip, start, count, room=None):
-    """The pictures of both lenses, left first: y, u and v, each (2, height, width). room(bytes): an array to decode a picture into"""
-    pictures = _from_file(clip, start, count, room)
+def _decoded(clip, start, count, run=None):
+    """The pictures of both lenses, left first: y, u and v, each (2, height, width). run: who gets them; a chip.Run has memory for them, and perhaps a decoder"""
+    pictures = _from_file(clip, start, count, run)
     fog = getattr(clip, "fog", None)
     return fog.pictures(pictures, start) if fog else pictures
 
 
-def _from_file(clip, start, count, room=None):
-    done, gpu = 0, _on_gpu(clip)
+def _from_file(clip, start, count, run=None):
+    done, gpu, room, own = 0, _on_gpu(clip), getattr(run, "room", None), getattr(run, "decoder", None)
     if gpu:
         with _alone() as alone:
-            for planes in _decode(clip, start, count, gpu, room) if alone else ():
+            for planes in (own.pictures(clip, start, count) if own else _decode(clip, start, count, gpu, room)) if alone else ():
                 if planes is None:             # the GPU failed: go on from here without it
+                    if own:
+                        print(f"instant: the GPU could not decode frame {start + done}, the CPU goes on from there: {own.said}", file=sys.stderr)
                     break
                 yield planes
                 done += 1
@@ -611,7 +613,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             nonlocal shown
             names = [((f"l{p}", f"r{p}"), (s, t)) for p, s, t in (("y", lh, lw), ("u", lh // 2, lw // 2), ("v", lh // 2, lw // 2))]
             tables = [("params", first[0]), ("maps", np.broadcast_to(np.float32(0), map_shape) if moving else first[1])]
-            p = steps and chip.start(names, "gray16le" if clip.ten_bit else "gray", tables, steps, count, coder, moving, 0 if looks else 3, *cuts)
+            p = steps and chip.start(names, "gray16le" if clip.ten_bit else "gray", tables, steps, count, coder, moving, 0 if looks else 3, *cuts, decode=bool(_on_gpu(clip)) and clip.size[0] % 16 == clip.size[1] % 2 == 0)
             if p:
                 ends.callback(p.close)
                 shown = p.pictures
@@ -629,12 +631,11 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 raise subprocess.CalledProcessError(code, "ffmpeg")
         shown = _Pipe(pictures, 0 if looks else 3, False)
         ends.callback(shown.release)
-        room = lambda p: getattr(p, "room", None)
         if not moving:
             p, _, guard = go()
             shown.start()
             try:
-                shown.follow(_decoded(clip, start, count, room(p)), p)
+                shown.follow(_decoded(clip, start, count, p), p)
                 code = p.wait()
             finally:
                 if p.poll() is None:
@@ -644,7 +645,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             return finish(code, guard)
         with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"), initializer=gc.freeze) as pool:
             if looks:
-                jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends, lambda plane: shown.put(plane), lambda: _decoded(clip, start, count, room(p)))
+                jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends, lambda plane: shown.put(plane), lambda: _decoded(clip, start, count, p))
             else:
                 jobs = _ahead((pool.submit(_tables, n) for n in range(start, start + count)), 3 * workers)
             pool.submit(int).result()                              # forks the workers before there is a thread
@@ -652,7 +653,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             try:
                 shown.start()
                 if not looks:
-                    threading.Thread(target=shown.follow, args=[_decoded(clip, start, count, room(p)), p], daemon=True).start()
+                    threading.Thread(target=shown.follow, args=[_decoded(clip, start, count, p), p], daemon=True).start()
                 for i, tables in enumerate(jobs):
                     if progress:
                         progress(i)
