@@ -440,14 +440,16 @@ def _export_graph(d, program, size, ten, ten_out, passes, cut):
             *_chain(d, passes, size, "rgba", "r1", "r2")[0]]
 
 
-def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, points=MAP, fused=False):
+def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, points=MAP, fused=False, lamp=None):
     """All of the above for chip.Run in place of ffmpeg, or None if something in it is not made for that. stitched, deep, points: see `_run`. With a cut there are two lists"""
     if len(cuts) > 1 or not all(isinstance(c, detour.OnGpu) for c in cuts):
         return None
     (w, h), whole, form, gray = size, (size[0], size[1] * 3 // 2), "rgba64le" if deep else "rgba", lambda t: "gray16le" if t else "gray"
     planes, steps = [f"{l}{p}" for l in "lr" for p in "yuv"], []
+    if lamp:
+        steps, planes = lamp.steps()
     if clip.lateral is not None:
-        more, planes = defringe.lateral_steps(clip, clip.lateral)
+        more, planes = defringe.lateral_steps(clip, clip.lateral, "c" * bool(lamp))
         steps += more
     # Where nothing comes between them, the kernels of own.cl do the same with less work
     quick = not (last or color.passes(color.again(clip.space[0])) or w % 8 or h % 2 or any(c.defines is None for c in cuts)) and os.environ.get("INSTANT_KERNELS") != "ffmpeg"
@@ -468,7 +470,7 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, p
     def chain(passes, picture):
         for n, one in enumerate(passes):
             if isinstance(one, list):                                 # chip.Steps already
-                name = lambda i: picture if i == "in" else f"{picture}/{n}{i}"
+                name = lambda i: (name(i[0]), i[1]) if isinstance(i, tuple) else picture if i == "in" else f"{picture}/{n}{i}"
                 steps.extend(s._replace(inputs=[name(i) for i in s.inputs], output=tuple((name(o), *more) for o, *more in s.output) if isinstance(s.output, tuple) else name(s.output)) for s in one)
                 picture = name("out")
                 continue
@@ -483,7 +485,7 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, p
         return picture
     program = export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0])
     try:
-        rgb = chain([*(p.quick(size, stitched, form) if quick and hasattr(p, "quick") else p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)], "rgb")
+        rgb = chain([*(p.own(size, stitched) if hasattr(p, "own") else p.quick(size, stitched, form) if quick and hasattr(p, "quick") else p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)], "rgb")
         if quick:
             low, luma, chroma = (w // 2, h // 2), gray(clip.ten_bit), "ya16le" if clip.ten_bit else "ya8"
             step("pack_near", [rgb], low, ("luma", luma, size), ("chroma", chroma, low))
@@ -643,14 +645,14 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         else:
             launch = lambda: subprocess.Popen([*head, ";".join(g + before + after), *seen, "-map", "[out]", "-fps_mode", "passthrough", *options, str(out)])
         # What this process can do itself goes without that ffmpeg; its pipes then stay unused
-        steps = _steps(clip, size, stitched, deep, ten, look is not None, passes, convert, last, cuts, points, fuse) if video and not (taps or lamp) and chip.wanted() else None
+        steps = _steps(clip, size, stitched, deep, ten, look is not None, passes, convert, last, cuts, points, fuse, lamp) if video and not taps and chip.wanted() else None
         if video and steps is None:
             chip.left("not everything that is on can be done there")
 
         def go(pool=None):
             nonlocal shown
             names = [((f"l{p}", f"r{p}"), (s, t)) for p, s, t in (("y", lh, lw), ("u", lh // 2, lw // 2), ("v", lh // 2, lw // 2))]
-            tables = [("params", first[0]), ("maps", np.broadcast_to(np.float32(0), map_shape) if moving else first[1])]
+            tables = [("params", first[0]), ("maps", np.broadcast_to(np.float32(0), map_shape) if moving else first[1]), *(("gains", a) for a in first[2:])]
             p = steps and chip.start(names, "gray16le" if clip.ten_bit else "gray", tables, steps, count, direct or coder, moving, 0 if looks else 3, *cuts, decode=bool(_on_gpu(clip)) and clip.size[0] % 16 == clip.size[1] % 2 == 0)
             if p:
                 ends.callback(p.close)

@@ -231,14 +231,14 @@ def lateral(clip, folder, tables, made=""):
     return g
 
 
-def lateral_steps(clip, tables):
+def lateral_steps(clip, tables, made=""):
     """The same for chip.Run: the steps, and the names of the planes after them"""
     w, h = clip.size
     steps, planes = [], []
     for n, l, t in zip("lr", lens.parse(meta.offset(clip.meta)), tables):
         some = bool(np.any(t))
-        planes += [f"{n}y", f"{n}u{'x' * some}", f"{n}v{'x' * some}"]
+        planes += [f"{n}y{made}", *(f"{n}{p}{'x' if some else made}" for p in "uv")]
         if some:
             text = lateral_source(clip, l, t)
-            steps += [chip.Step(text, f"lateral_{p}", [f"{n}{p}", f"{n}y", f"{n}{q}"], f"{n}{p}x", (w // 2, h // 2)) for p, q in ("uv", "vu")]
+            steps += [chip.Step(text, f"lateral_{p}", [f"{n}{p}{made}", f"{n}y{made}", f"{n}{q}{made}"], f"{n}{p}x", (w // 2, h // 2)) for p, q in ("uv", "vu")]
     return steps, planes

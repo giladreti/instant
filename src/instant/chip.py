@@ -234,6 +234,7 @@ class Run:
         self.names = [["", *(f"={n}" for n, _ in tables)], ["=numbers"]]
         given = set(self.images)
         self.rings = {i[0]: [] for s in steps for i in s.inputs if isinstance(i, tuple)}
+        away = lambda name: [i[1] for s in steps for i in s.inputs if isinstance(i, tuple) and i[0] == name]
         last = {name: k for k, s in enumerate(steps) for name in s.inputs}
         done = []
         for k, s in enumerate(steps):
@@ -243,7 +244,7 @@ class Run:
                 if name.startswith("="):
                     self.blocks[name] = form, size
                 elif name in self.rings:
-                    self.rings[name] = [self._image(name, form, size)[0] for _ in range(self.cut.frames + AHEAD)]
+                    self.rings[name] = [self._image(name, form, size)[0] for _ in range(self.cut.frames + AHEAD if max(away(name)) > 0 else 1 - min(away(name)))]
                 elif spare[form, size]:
                     self.images[name] = spare[form, size].pop()
                 else:

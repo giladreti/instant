@@ -1,6 +1,54 @@
 # Where the time of an export goes
 
-Two rounds of work: 27 December 2026, from "The first round" on, and 28 December, "Against the SDK". Everything on the user's laptop (i7-1165G7, 4 cores, 8 threads, its own graphics chip).
+Three rounds of work: 27 December 2026, from "The first round" on, 28 December, "Against the SDK", and 30 December, which comes first. Everything on the user's laptop (i7-1165G7, 4 cores, 8 threads, its own graphics chip).
+
+## 30 December: everything in our own process
+
+A quiet night (others below 0.25 threads in every run), versions by turns, order swapped every second round, middle of three. "Before" is commit b3d590c. Seconds:
+
+| X4 | before | now | now, `--fast` | SDK |
+|---|---|---|---|---|
+| 5760x2880, the defaults, 250 frames, one export after another | 64.2 | **40.0** | **28.9** | |
+| 1920x1080 view with keys, the defaults, 250 frames, one after another | 30.0 | **16.2** | **14.2** | |
+| 5760x2880, the defaults, 95 frames, after 45 s of rest | 22.7 | **12.3** | **10.3** | 23.6, with its fusion and denoise and no defringe |
+| 1920x1080 view with keys, 95 frames, rested | 8.1 | **5.6** | **5.3** | |
+| 5760x2880, `--plain`, 95 frames, rested | 14.8 | **10.0** | | 11.5, six runs |
+
+A run varies by 3 % or less, but for one of 46.5 s among the 40.0 and one of the SDK's of 13.0. A whole clip of 1,092 frames took about 175 s, with steady memory (1.15 GB).
+
+**Rested or not** makes such a difference because of the laptop's power limit: 15 W on average over half a minute. A long export runs at that limit, with processor and graphics chip at half their clock or less. Then only less work a
+frame helps, wherever it is done. The computer's own "performance" power mode may raise the limit; that was not tried, as it is a setting of the whole computer.
+
+**What was done**, all with the same pictures:
+
+| | before | now |
+|---|---|---|
+| Stitch and all passes (`chip.py`, `kernels/own.cl`, `kernels/defringe_own.cl`): several pixels a work item, a picture of u and v at half the size, fused passes | 89 ms of the chip | 45 |
+| Decoding (`decode.c`, `decoder.py`): the chip copies its pictures itself to memory that both share | 125 ms of the processor | about 15 |
+| Denoise's motion search and weights (`search.c`) | 99 ms of the processor | about 30 |
+| Seam search (`seam.c`) | 38 ms of the processor | 27 |
+| Encoder (`encode.c`): x264 in our process; with the steps above no picture goes through a pipe any more | 78 s of system time in 250 frames, all processes | 7 |
+| Decoding beside the seam search, not in turns with it | | `--fast` 30.4 to 28.5 s |
+
+x264 itself, with the settings that make the SDK's picture, is now more than half of the processor time and cannot get quicker.
+
+**`--fast`** gives the encoder's work to the graphics chip (H.265, same bitrate, no B pictures, the driver's quickest setting). Against the stitched pictures without loss, brightness only:
+
+| | usual encoder | `--fast` |
+|---|---|---|
+| X4, 5760x2880, leaves, 40 frames | 7.0 MB, 31.2 dB, SSIM .878, worst place 24.1 dB | 6.8 MB, 33.4 dB, .906, 26.2 dB |
+| X4, another clip, 40 frames | 8.1 MB, 27.4 dB, .808, 19.6 dB | 7.5 MB, 29.1 dB, .842, 20.7 dB |
+| X4, 1920x1080 view, 40 frames | 6.9 MB, 41.6 dB, .980, 36.6 dB | 6.6 MB, 44.3 dB, .985, 39.4 dB |
+| X5, 30 frames | 12.5 MB, 50.4 dB, .994, 43.1 dB | 11.9 MB, 52.7 dB, .996, 47.0 dB |
+| X6, 10 bits, 30 frames; the usual encoder is x265 | 4.9 MB, 50.2 dB, .995, 39.0 dB | 5.0 MB, 50.2 dB, .995, 39.3 dB |
+
+A place is 480x270 pixels of one frame. So it is not only quicker, but at least as good. It is not the default because it is not the file that the SDK makes, and H.265 does not play everywhere. In fine leaves it is a little softer where the usual
+encoder leaves blocks.
+
+**Not done, and why:** the chip's low power encoder (needs firmware that is not loaded here); a lighter denoise for `--fast` (without any denoise it would be 24.6 in place of 30.2 s, so a light one gains little);
+Rust (Python itself takes hardly any time: the loops are in C or on the chip).
+
+**A crash to know about:** the video engine hung when both lenses' pictures were given to it at once. `decode.c` waits for each lens, as ffmpeg does; no hang in some hundred exports since.
 
 ## Against the SDK
 
@@ -54,9 +102,7 @@ Only the first showed in the wall time. The other two showed step by step; a lat
 - The last two passes in one kernel: the stitching ffmpeg took 83 in place of 94 ms, the export the same.
 - Larger pipes, a lower priority for all but the encoder, the lens maps as compiled code (9.5 in place of 15 ms), giving out the first pictures earlier.
 
-**The next step, undecided: the stitch in our own process.** A prototype for X4 with `--plain` runs the same kernels through pyopencl, on memory that processor and graphics chip share. That stage alone took 8 ms of
-processor time a frame in place of about 90, and the file was the same byte for byte. No other camera, 10 bits or option was tried. It would be a module of about 200 lines, changes in `render.py` and `detour.py`, and pyopencl
-as a dependency. The defaults (denoise, defringe, fusion) would gain nothing until they are moved, too, which is the larger part.
+What came next: the round of 30 December, at the top.
 
 ## The first round, 27 December
 

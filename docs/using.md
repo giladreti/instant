@@ -133,9 +133,12 @@ Without `--crf` or `--preset` the encoder's settings are the SDK's: x264 or x265
 sound encoded anew. `--10bit` makes 10 bit H.265 from a 10 bit clip. As in the SDK, the video has one frame more than the clip: the
 last picture comes twice. H.264 files depend on the number of processors, as the SDK's do.
 
-`--codec hevc_vaapi` has the graphics chip encode, in H.265. That is much faster for 10 bit clips, but its pictures are not the SDK's encoder's, and it goes by `--bitrate` only.
+`--fast` has the graphics chip encode, in H.265 at the same bitrate; `--codec hevc_vaapi` is the same encoder, and what a project file calls it. Everything before the encoder stays as it is. The file is not the one
+that the SDK's encoder makes, but it is nearer to the stitched picture. Without such a chip `--fast` makes H.264 with less care. `instant render` has it, too. How much it gains: [where the time goes](speed.md).
 
-An export at 5760x2880 makes about three frames a second on an Intel laptop GPU, and one of a 10 bit clip, or two with that encoder ([where the time goes](speed.md)).
+`uv run` needs nothing else to be quick, but with a C compiler (`cc`), `pkg-config` and the headers of ffmpeg's libraries (on Ubuntu `gcc pkg-config libavformat-dev`) instant builds three small libraries when they are
+first used, for decoding, encoding and the searches. Without them it does the same in another, slower way. Settings for looking into trouble: `INSTANT_NATIVE=no` (none of these), `INSTANT_KERNELS=ffmpeg` (the older programs for the graphics
+chip), `INSTANT_STITCH=ffmpeg` (ffmpeg stitches), `INSTANT_DECODE=cpu`. The pictures are the same with all of them.
 
 ## What matches the SDK
 

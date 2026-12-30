@@ -2,6 +2,8 @@
 Brightness, contrast, shadows and highlights are set from the picture itself, over the last second, and applied without halos."""
 from pathlib import Path
 
+from . import chip
+
 KERNEL = Path(__file__).parent / "kernels" / "enhance.cl"
 NATURAL = dict(CONTRAST=.15, DETAIL=.35, VIBRANCE=.3,
                AIM=.4, LEAST=.75, SHADOWS=.8, GREYS=.8,       # brightness: how far to the middle, a limit for that, dark places, grey snow and rooms
@@ -25,6 +27,12 @@ def source(style="natural", strength=100):
     return "".join(f"#define {k} {float(v)}f\n" for k, v in values.items()) + KERNEL.read_text()
 
 
+def small(text, size, ten):
+    """chip.Steps from `in` to `small`, the small copy with 16 bits"""
+    return [chip.Step(text, "shrink", ["in"], "small", size)] if ten else [
+        chip.Step(text, "shrink", ["in"], "small8", size), chip.Step(text, "widen", ["small8", "small8"], "small", size, "rgba64le")]
+
+
 def passes(style="natural", strength=100):
     """For render.frames and render.video, none at strength 0"""
     check(style, strength)
@@ -44,4 +52,14 @@ def passes(style="natural", strength=100):
             ("fits_across", ("fit",), "fits", SMALL),
             ("fits_down", ("fits",), "smooth", SMALL),
             ("enhance", ("in", "curve", "smooth", "small"), "out", size)]
+    def own(size, ten):
+        """The same as chip.Steps"""
+        text, step = source(style, strength), lambda *a: chip.Step(text, *a)
+        names = [f"i{k}" for k in range(MEMORY)]
+        mean = (f"#define MEMORY {MEMORY}\n#define PICTURES {', '.join(f'read_only image2d_t {n}' for n in names)}\n"
+                f"#define SUM {' + '.join(f'CODES({n})' for n in names)}\n") + KERNEL.with_name("mean.cl").read_text()
+        return [*small(text, SMALL, ten), *(step(k, list(i), o, s) for k, i, o, s in enhance(size, ten)[1][3:6]),
+                chip.Step(mean, "mean", [("now", -k) for k in range(MEMORY)], (("curve", "rgba64le", LEVELS),), LEVELS),
+                *(step(k, list(i), o, s) for k, i, o, s in enhance(size, ten)[1][7:])]
+    enhance.own = own
     return [enhance] if strength else []

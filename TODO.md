@@ -53,7 +53,9 @@ An export at 5760x2880 with optical flow made about 2 frames per second. Measure
 - [x] **Starting**: 3 to 4 s in place of 8 to 15 on a busy computer. The driver keeps the compiled OpenCL programs.
 - [x] **GPU encoder, opt-in**: `--codec hevc_vaapi`. Worth it for 10 bits, where x265 holds the export up. The video differs from the SDK's, so never the default.
 - [x] **The SDK's networks go on running for the web preview**, for five minutes. That saves about 1 s a preview with the AI stitch and hardly anything with the others; more (opening one took 7 s) when the SDK's library has left the memory.
-- [ ] **As fast as the SDK, or faster.** Not yet: on a quiet computer 19.1 s against the SDK's 17.1 for the X4 clip (95 frames, 5760x2880, `--plain`), 20.1 before ([numbers and their limits](docs/speed.md)). Open, and the user's to decide: the stitch in our own process through pyopencl. A prototype, only for X4 with `--plain`, took 16.4 s and gave the same file, but none of its runs was as undisturbed as asked for. The plain path would come first; the defaults gain only when they are moved, too.
+- [x] **As fast as the SDK, or faster.** On a quiet computer, X4, 95 frames, 5760x2880: `--plain` 10.0 s against the SDK's 11.5; the defaults 12.3 s against 23.6 with the SDK's fusion and denoise (22.7 before). Everything now runs in our own process ([numbers](docs/speed.md)).
+- [x] **`--fast`**: the graphics chip encodes. Long exports 28.9 in place of 40.0 s, and at least as near to the stitched picture. Off by default.
+- [ ] **More speed, not begun:** exports with `--enhance` or a lamp correction still take ffmpeg's way; so do `instant frames` and photos. `instant render` still sends finished pictures through a pipe to its encoder.
 
 ## 4. Tests that do not force one look
 

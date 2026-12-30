@@ -9,7 +9,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from . import accessory, flowstate, gyro, lens, meta, programs, render
+from . import accessory, chip, flowstate, gyro, lens, meta, programs, render
 from .names import FLICKER as CHOICES
 
 GRID = 64, 32                   # directions of the world, equirectangular
@@ -283,6 +283,9 @@ class Lamp:
     def filters(self, folder):
         return filters(folder, self.clip)
 
+    def steps(self):
+        return steps(self.clip)
+
     def correct(self, planes, n):
         """Nearly what the kernels do, for the stitches that look at the pictures: [y] or [y, u, v] of both lenses (2, h, w). The change is reckoned at a quarter of the size"""
         top, low, ys, cs, middle = _codes(self.clip)
@@ -336,6 +339,13 @@ def kernels(clip, i):
     top, low, ys, cs, middle = _codes(clip)
     numbers = dict(TOP=top, UNIT=65535 if clip.ten_bit else 255, LOW=low, YS=ys, CS=cs, MIDDLE=middle)
     return f"#define LENS {i}\n" + "".join(f"#define {k} {v}.0f\n" for k, v in numbers.items()) + (render.KERNELS / "lampflicker.cl").read_text()
+
+
+def steps(clip):
+    """`filters` as chip.Steps, and the names of the planes after them"""
+    w, h = clip.size
+    return [chip.Step(kernels(clip, i), f"flicker_{p}", [*(f"{l}{q}" for q in (p, *rest)), "gains"], f"{l}{p}c", (w, h) if p == "y" else (w // 2, h // 2))
+            for i, l in enumerate("lr") for p, rest in (("y", "uv"), ("u", "yv"), ("v", "yu"))], [f"{l}{p}c" for l in "lr" for p in "yuv"]
 
 
 def filters(folder, clip, suffix="c"):
