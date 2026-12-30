@@ -1,5 +1,6 @@
 """The SDK's block motion search (bcv::BlockFlow), used by the video denoiser: MVTools' hierarchical search with 16x16 blocks,
 whole pixels and no overlap. See docs/sdk/denoise.md."""
+import ctypes
 import functools
 import platform
 
@@ -8,6 +9,8 @@ from llvmlite import ir
 from numba import njit, types
 from numba.core import cgutils
 from numba.extending import intrinsic
+
+from . import native
 
 BLOCK = 16
 LEVEL_PARAM = 2                                # largest square searched around the best guess on the coarse levels
@@ -235,13 +238,23 @@ def _search(a, b, v, tiles, top, bottom, glob, bad):
                 v[by, bx] = best[:3]
 
 
+def _in_c(a, b, v, tiles, top, bottom, glob, bad):
+    """_search by search.c, or without it"""
+    c = native.library("search")
+    if not c:
+        return _search(a, b, v, tiles, top, bottom, glob, bad)
+    at, n = lambda x: ctypes.c_void_p(x.ctypes.data), ctypes.c_int64
+    glob, tiles = np.array(glob, np.int64), np.ascontiguousarray(tiles, np.int64)
+    c.search(at(a), at(b), n(a.shape[1]), n(a.shape[0]), at(v), n(v.shape[0]), n(v.shape[1]), at(tiles), n(len(tiles)), int(top), int(bottom), at(glob), n(bad))
+
+
 def _global(v):
     """Twice the usual vector: the mean of those near the commonest"""
     v = v.reshape(-1, 3)[:, :2]
     mode = []
     for k in range(2):
-        values, n = np.unique(v[:, k], return_counts=True)
-        mode.append(values[np.argmax(n)])
+        low = v[:, k].min()
+        mode.append(low + np.argmax(np.bincount(v[:, k] - low)))
     near = v[(np.abs(v - mode) <= 5).all(1)]
     if not len(near):
         return 2 * int(mode[0]), 2 * int(mode[1]), 0
@@ -273,5 +286,5 @@ def flow(cur, ref, bad=BAD):
         if not top:
             glob = _global(v)
         v = np.zeros((rows, cols, 3), np.int64) if top else _finer(v, rows, cols)
-        _search(cur[i], ref[i], v, _tiles(rows, cols), top, i == 0, glob, bad)
+        _in_c(cur[i], ref[i], v, _tiles(rows, cols), top, i == 0, glob, bad)
     return v
