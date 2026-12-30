@@ -576,12 +576,13 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             rate = Fraction(clip.rate)
             total = export.length(clip) - start if count == left else count
             device, there = export.on_gpu(options, clip, ten)
-            inputs = [*_seek(clip, start), "-i", str(clip.path)]           # for its sound and what it says about itself
+            inputs, plain = [*_seek(clip, start), "-i", str(clip.path)], options           # for its sound and what it says about itself
             if sound == "sdk":
                 export.sound(clip, start, total, d / "sound.m4a")
                 inputs, options = [*inputs, "-i", str(d / "sound.m4a")], ["-map", "2:a", "-c:a", "copy", *options]
             elif sound == "copy":
                 options = ["-map", "1:a:0?", "-c:a", "copy", *options]
+            direct = export.direct(plain, clip, size, ten, inputs, options[:len(options) - len(plain)], count, total, out)
             coder = ["ffmpeg", "-v", "error", "-nostdin", "-y", *device, *(["-filter_hw_device", "va"] if device else []), "-f", "rawvideo", "-pix_fmt", "yuv420p10le" if ten else "yuv420p",
                      "-s", f"{w}x{h}", "-r", str(rate), "-thread_queue_size", "1", "-i", "pipe:0", *inputs, "-filter_complex",
                      f"[0:v]settb={rate.denominator}/{rate.numerator},setpts=N,tpad=stop_mode=clone:stop={max(0, total - count)},"
@@ -613,7 +614,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             nonlocal shown
             names = [((f"l{p}", f"r{p}"), (s, t)) for p, s, t in (("y", lh, lw), ("u", lh // 2, lw // 2), ("v", lh // 2, lw // 2))]
             tables = [("params", first[0]), ("maps", np.broadcast_to(np.float32(0), map_shape) if moving else first[1])]
-            p = steps and chip.start(names, "gray16le" if clip.ten_bit else "gray", tables, steps, count, coder, moving, 0 if looks else 3, *cuts, decode=bool(_on_gpu(clip)) and clip.size[0] % 16 == clip.size[1] % 2 == 0)
+            p = steps and chip.start(names, "gray16le" if clip.ten_bit else "gray", tables, steps, count, direct or coder, moving, 0 if looks else 3, *cuts, decode=bool(_on_gpu(clip)) and clip.size[0] % 16 == clip.size[1] % 2 == 0)
             if p:
                 ends.callback(p.close)
                 shown = p.pictures

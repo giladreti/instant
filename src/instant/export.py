@@ -1,4 +1,5 @@
 """What an export of the SDK has around the pictures: the number of frames, the encoders' settings and the sound."""
+import ctypes
 import multiprocessing
 import subprocess
 from concurrent.futures import ProcessPoolExecutor
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import color, native
 from .names import GPU, SOUND
 
 DEVICE = Path("/dev/dri/renderD128")
@@ -38,6 +40,59 @@ def encoder(clip, codec="libx264", bitrate=None, ten=False):
     own = ["-profile:v", "main10" if ten else "main", "-tag:v", "hvc1", "-x265-params", "log-level=error"] if codec == "libx265" else \
           ["-profile:v", "baseline", "-level", "41", "-x264-params", "force-cfr=1"]
     return ["-c:v", codec, "-preset", "veryfast", "-tune", "zerolatency", "-b:v", rate, "-g", every, *own]
+
+
+class Direct:
+    """The encoder in our own process, by encode.c. command: of the ffmpeg that puts its video and the sound together; it reads from pipe:0. again: how often the last picture comes once more"""
+
+    def __init__(self, library, name, settings, clip, size, ten, command, again):
+        self.library, self.command, self.again, rate = library, command, again, Fraction(clip.rate)
+        self.how = (name.encode(), *size, b"yuv420p10le" if ten else b"yuv420p", rate.numerator, rate.denominator, int(clip.full_range), color.tag(clip.space[0]).encode(),
+                    "\n".join(f"{k}={v}" for k, v in settings.items()).encode())
+        P, I = ctypes.c_void_p, ctypes.c_int
+        library.encoder_open.restype, library.encoder_open.argtypes = P, [I, ctypes.c_char_p, I, I, ctypes.c_char_p, I, I, I, ctypes.c_char_p, ctypes.c_char_p]
+        library.encoder_said.restype, library.encoder_said.argtypes = ctypes.c_char_p, [P]
+        library.encoder_give.argtypes, library.encoder_close.argtypes = [P, P], [P]
+
+    def write(self, pipe, pictures):
+        """Encodes arrays, each as a picture lies in a file"""
+        L, at, last = self.library, self.library.encoder_open(pipe, *self.how), None
+        if not at:
+            raise MemoryError("no encoder")
+
+        def give(a):
+            if code := L.encoder_give(at, a if a is None else a.ctypes.data):
+                raise BrokenPipeError if code == -2 else RuntimeError(f"no video: {L.encoder_said(at).decode(errors='replace')}")
+        try:
+            for a in pictures:
+                give(a)
+                last = a
+            for _ in range(self.again if last is not None else 0):
+                give(last)
+            give(None)
+        finally:
+            L.encoder_close(at)
+
+
+# The options of ffmpeg that Direct knows, and what encode.c calls them. These two encoders copy every picture, which it counts on
+NAMES = {"-preset": "preset", "-tune": "tune", "-b:v": "b", "-g": "g", "-profile:v": "profile", "-level": "level", "-x264-params": "x264-params", "-x265-params": "x265-params", "-crf": "crf"}
+DIRECT = "libx264", "libx265"
+
+
+def direct(options, clip, size, ten, inputs, sound, count, total, out):
+    """A Direct for these options, or None. inputs, sound: ffmpeg's options for the second input and the following, and for the sound"""
+    if len(options) % 2 or not all(k in NAMES or k in ("-c:v", "-tag:v") or k.startswith("-color") for k in options[::2]):
+        return None
+    given = dict(zip(options[::2], options[1::2]))
+    library = given.get("-c:v") in DIRECT and native.library("encode", "libavformat", "libavcodec", "libavutil")
+    if not library:
+        return None
+    scale = Fraction(clip.rate).numerator
+    while scale < 10000:                                      # as ffmpeg does by itself for a video that it encodes
+        scale *= 2
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "nut", "-i", "pipe:0", *inputs, "-map", "0:v", "-c:v", "copy", "-video_track_timescale", str(scale), "-map_metadata", "1", "-metadata", "creation_time=",
+               *(["-tag:v", given["-tag:v"]] if "-tag:v" in given else []), *sound, "-t", f"{float(total / Fraction(clip.rate)):.6f}", str(out)]
+    return Direct(library, given["-c:v"], {NAMES[k]: v for k, v in given.items() if k in NAMES}, clip, size, ten, command, max(0, total - count))
 
 
 def on_gpu(options, clip, ten):
