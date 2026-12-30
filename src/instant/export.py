@@ -81,7 +81,7 @@ class Direct:
 
         def give(a):
             if code := L.encoder_give(at, a if a is None else a.ctypes.data):
-                raise BrokenPipeError if code == -2 else RuntimeError(f"no video: {L.encoder_said(at).decode(errors='replace')}")
+                raise BrokenPipeError if code == -2 else ValueError(f"no video: {L.encoder_said(at).decode(errors='replace')}")
         try:
             yield give
             give(None)
@@ -107,11 +107,17 @@ class Part(chip.Taker):
         self.process, self.fifo, self.size, self.pid, self.error, self.reader = process, fifo, size, process.pid, None, None
 
     def write(self, pipe, pictures):
+        self._taken(pictures)
+        self.end(0)
+
+    def _taken(self, pictures):
         try:
-            super().write(pipe, pictures)
-        except BrokenPipeError:
-            self.end(self.process.wait() or 1)
-            raise
+            self.take(pictures)
+        except (BrokenPipeError, ValueError) as e:
+            if isinstance(e, ValueError) and self.process.poll() is None:
+                raise
+            self.end(self.process.wait() or 1)              # no more pictures came because it has ended
+            raise BrokenPipeError from None
 
     def poll(self):
         if self.code is None and self.process.poll() is not None:
@@ -127,7 +133,7 @@ class Part(chip.Taker):
 
         def read():
             try:
-                self.take(pictures())
+                self._taken(pictures())
             except (OSError, ValueError) as e:
                 self.error = e
         self.reader = threading.Thread(target=read, daemon=True)

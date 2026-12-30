@@ -33,7 +33,7 @@ def site(tmp_path, monkeypatch):
         out = str(Path(args[1]).with_name(f"{args[3] if len(args) > 3 else 'film'}.mp4")) if module != "instant" else args[2]
         return web.subprocess.Popen(["sh", "-c", 'case "$1" in *slow*) sleep 60;; esac; echo frame 3 >&2; echo instant: a note >&2; printf 0123456789 > "$1"', "sh", out],
                                     stderr=web.subprocess.PIPE, text=True, start_new_session=True)
-    monkeypatch.setattr(web, "_spawn", spawn)
+    monkeypatch.setattr(web, "_spawn", spawn); monkeypatch.setattr(web.App, "_show", lambda self, file, args: seen.append(args) or file)
     s, app = web.server(tmp_path, tmp_path / "out", 0)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     def ask(method, path, body=None, **headers):
@@ -138,10 +138,10 @@ def test_parallax_and_the_sdk(site, monkeypatch, tmp_path):
     monkeypatch.setenv("INSTANT_SDK", str(tmp_path / "sdk")); assert says()["sdk"] and ask(**{"sdk-defringe": True})[0] == 200
 
 def test_paused_picture(site):
-    """The options of the project go to instant frames, without those that only a film has; the look is put on afterwards"""
+    """The options of the project go to the program that draws, without those that only a film has; the look is put on afterwards"""
     q = web.urllib.parse.urlencode({"n": 7, "width": 1920, "options": json.dumps({"stitch": "dynamic", "fusion": False, "crf": 20, "deflicker": "50", "enhance": "vivid"})})
     site("GET", "/api/frame/0?" + q); a = site.seen[0]
-    assert a[0] == "frames" and a[a.index("--start") + 1] == "7" and a[-2:] == ["--stitch=dynamic", "--no-fusion"]
+    assert a[0] == "still" and a[a.index("--start") + 1] == "7" and a[-2:] == ["--stitch=dynamic", "--no-fusion"]
     for bad in ("n=100", "n=0&width=9", "n=0&options=[1]", "n=0&options=%7B%22out%22:1%7D"): assert site("GET", "/api/frame/0?" + bad)[0] == 400, bad
 
 def test_projects(site, tmp_path):
@@ -176,12 +176,12 @@ def test_draft(film, monkeypatch, tmp_path):
 
 def test_colours_alone_are_not_stitched_again(film, monkeypatch, tmp_path):
     """The colour steps on the stitched picture give the very same as all steps in one go"""
-    monkeypatch.setenv("INSTANT_DECODE", "cpu"); look = {"enhance": "vivid", "enhance-strength": 60, "exposure": 30, "definition": 40}; seen = []; spawn = web._spawn
-    monkeypatch.setattr(web, "_spawn", lambda args, *m, **env: seen.append(args[0]) or spawn(args, *m, **env))
+    monkeypatch.setenv("INSTANT_DECODE", "cpu"); look = {"enhance": "vivid", "enhance-strength": 60, "exposure": 30, "definition": 40}; seen = []; spawn, show = web._spawn, web.App._show
+    monkeypatch.setattr(web.App, "_show", lambda self, file, args: seen.append(args[0]) or show(self, file, args))
     app = web.App(film, tmp_path / "out")
     try:
-        one = app.picture(0, 3, 1024, {}); two = app.picture(0, 3, 1024, look); assert seen == ["frames", "colour"]
-        assert app.picture(0, 3, 1024, look) == two and seen == ["frames", "colour"]
+        one = app.picture(0, 3, 1024, {}); two = app.picture(0, 3, 1024, look); assert seen == ["still", "colour"] and one.suffix == ".bmp"
+        assert app.picture(0, 3, 1024, look) == two and seen == ["still", "colour"]
         spawn(["frames", str(film), str(tmp_path / "all"), "--size", "1024x512", "--start", "3", *web._words(look)]).communicate()
         a, b, c = (cv2.imread(str(f)) for f in (one, two, tmp_path / "all" / "3.png")); assert (b == c).all() and (a != b).any()
         view_, key = ["--view", "perspective", "--yaw=20", "--fov=70"], {"yaw": 20, "fov": 70}                       # a flat view gets the look that its own render has
@@ -190,6 +190,23 @@ def test_colours_alone_are_not_stitched_again(film, monkeypatch, tmp_path):
         assert d.shape == e.shape == (480, 640, 3) and abs(d - e).mean() < 3 and abs((d - e).mean()) < .5
     finally:
         app.close()
+
+def test_a_process_waits_for_the_next_picture(film, tmp_path):
+    """It is there before it is asked, ends with the page, and a newer request ends the one before"""
+    app = web.App(film, tmp_path / "out")
+    try:
+        app.picture(0, 1, 1024, {"plain": True}); waits = app.spare; assert waits.poll() is None
+        with pytest.raises(ValueError): app.picture(0, 10 ** 6, 1024, {})
+        app.picture(0, 2, 1024, {"plain": True}); assert waits.poll() == 0 and app.spare is not waits
+        ended = []
+        def slow():
+            try: app.picture(0, 4, 5760, {})
+            except InterruptedError: ended.append(True)
+        t = threading.Thread(target=slow); t.start(); time.sleep(.15); app.picture(0, 5, 1024, {"plain": True}); t.join(); assert ended
+        waits = app.spare
+    finally:
+        app.close()
+    assert waits.poll() is not None
 
 def test_fog_is_measured_once(site, monkeypatch, tmp_path):
     """Each map of a clip is kept, one that found nothing too; a render takes the same ones"""

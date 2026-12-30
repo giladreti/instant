@@ -2,7 +2,7 @@
 How bright the surroundings of a pixel are comes from the smooth copy of enhance, which keeps edges: no halos."""
 from pathlib import Path
 
-from . import chip, enhance
+from . import enhance
 
 KERNEL = Path(__file__).parent / "kernels" / "looks.cl"
 LOOKS = {"hdr": dict(SHADOWS=1., HIGHLIGHTS=.8, DETAIL=2.2, CONTRAST=.15, COLOUR=.5, GREY=0),
@@ -39,6 +39,10 @@ def passes(name, strength=100, flat=False):
             ("fits_across", ("fit",), "fits", small),
             ("fits_down", ("fits",), "smooth", small),
             ("look", ("in", "smooth", "small"), "out", size)]
-    look.own = lambda size, ten: [*enhance.small(source(name, strength, flat), look(size, ten)[1][0][3], ten),
-                                  *(chip.Step(source(name, strength, flat), k, list(i), o, s) for k, i, o, s in look(size, ten)[1][3:])]
+    def own(size, ten):
+        """The same as chip.Steps"""
+        from . import chip
+        text, steps = look(size, ten)
+        return [*enhance.small(text, steps[0][3], ten), *(chip.Step(text, k, list(i), o, s) for k, i, o, s in steps[3:])]
+    look.own = own
     return [look] if strength else []

@@ -1,7 +1,7 @@
 """The stitch in our own process (chip.py): the same bytes as ffmpeg's way, and an end whatever happens"""
 import hashlib, os, re, signal, subprocess, sys, threading, time
 import numpy as np, pytest
-from instant import adjust, blockdenoise, chip, defringe, render, view
+from instant import adjust, blockdenoise, chip, defringe, enhance, export as exports, lampflicker, looks, project, render, view
 from test_known_answer import made                             # noqa: F401, the fixture
 
 SIZE = (1024, 512)
@@ -26,12 +26,22 @@ def export(made, out, monkeypatch, way="own", count=6, start=2, size=SIZE, **how
     render.video(c, size, out, start, count, ["-f", "rawvideo"], workers=2, sound="none", **how)
     return np.fromfile(out, np.uint8).reshape(-1, size[0] * size[1] * 3 // 2)
 
-HOW = {"flow": {}, "still": dict(stabilise=False, stitch="template"), "template": dict(stitch="template"), "fusion": dict(fusion=True), "defringe": dict(passes=defringe.passes(50)),
+class Lamp:
+    """Gains of our deflicker for the made clip, others in every frame"""
+    def texture(self, n): return np.random.default_rng(n).uniform(.7, 1.3, (6 * 192, 48)).astype(np.float32)
+    def steps(self): return lampflicker.steps(self.clip)
+    def filters(self, folder): return lampflicker.filters(folder, self.clip)
+    def correct(self, planes, n): return planes
+
+HOW = {"flow": {}, "vivid": dict(stitch="template", passes=[*defringe.passes(50), *enhance.passes("vivid")]), "look": dict(stitch="template", passes=[*enhance.passes("natural", 60), *looks.passes("hdr")]),
+       "flat look": dict(stitch="template", look=view.View(), passes=looks.passes("bw", 70, True)), "lamp": dict(lamp=Lamp()), "lamp and lens colour": dict(stitch="template", lamp=Lamp(), lateral=np.array([np.linspace(0, 1, 26)] * 4).reshape(2, 2, 26)),
+       "still": dict(stabilise=False, stitch="template"), "template": dict(stitch="template"), "fusion": dict(fusion=True), "defringe": dict(passes=defringe.passes(50)),
        "lens colour": dict(stitch="template", lateral=np.array([np.linspace(0, 1, 26)] * 2 + [np.linspace(0, -1, 26)] * 2).reshape(2, 2, 26)),
        "view": dict(stitch="template", look=view.View()), "sliders": dict(stitch="template", passes=adjust.passes(dict(exposure=20, contrast=30, saturation=25, definition=40)))}
 
 @pytest.mark.parametrize("how", HOW)
 def test_same_as_ffmpeg(made, tmp_path, monkeypatch, ways, how):
+    Lamp.clip = render.Clip.open(made["shaking"]); monkeypatch.setattr(enhance, "MEMORY", 4)          # fewer frames than there are
     a, b = (export(made, tmp_path / w, monkeypatch, w, **HOW[how]) for w in ("own", "ffmpeg"))
     assert ways == ["own", "ffmpeg"] and len(a) == 6 and (a != b).sum() == 0 and len({r.tobytes() for r in a}) == 6
 
@@ -43,6 +53,32 @@ def test_denoise_same_as_ffmpeg(made, tmp_path, monkeypatch, ways, count, iso):
     monkeypatch.setattr(blockdenoise, "isos", lambda c: (np.array([0., 1000]), np.array([iso, iso * 1.5])))
     a, b = (export(made, tmp_path / w, monkeypatch, w, count, denoise=True, passes=defringe.passes(50)) for w in ("own", "ffmpeg"))
     assert ways[0] == "own" and set(ways[1:]) == {"ffmpeg"} and len(a) == count and (a != b).sum() == 0
+
+@pytest.mark.parametrize("how", [k for k in HOW if k != "lens colour"])
+def test_pictures_same_as_ffmpeg(made, tmp_path, monkeypatch, ways, how):
+    """instant frames: the same pixels, for a size that a video could not have, too"""
+    import cv2; Lamp.clip = c = render.Clip.open(made["shaking"]); more = dict(HOW[how]); c.lateral = more.pop("lateral", None); size = (1024, 512) if how in ("defringe", "vivid", "sliders") else (1022, 511)
+    for w in ("own", "ffmpeg"):
+        monkeypatch.setenv("INSTANT_STITCH", w); (tmp_path / w).mkdir(); render.frames(c, size, tmp_path / w / "%d.png", 3, 3, ["-start_number", "3"], workers=2, **more)
+    a, b = ([cv2.imread(str(tmp_path / w / f"{n}.png"), -1) for n in (3, 4, 5)] for w in ("own", "ffmpeg"))
+    assert ways == ["own", "ffmpeg"] and all(p.shape == (*size[::-1], 4) and (p == q).all() for p, q in zip(a, b))
+
+def test_films_same_as_ffmpeg(made, tmp_path, monkeypatch, ways):
+    """Cuts, speeds and fades; stitched here or by ffmpeg, encoded here or by ffmpeg: the same film"""
+    at = lambda n: round(n / 30, 4); out = []; clip = render.Clip.open(made["shaking"]); clip.frames
+    shots = [{"name": "a", "start": at(1), "end": at(9), "cuts": [[at(3), at(5)]], "fade": [at(2), at(2)]}, {"name": "b", "start": at(2), "end": at(8), "view": "perspective", "keys": [{"time": at(2), "speed": 2}, {"time": at(5), "speed": .5}]}]
+    for way, native in (("own", "yes"), ("own", "no"), ("ffmpeg", "yes"), ("ffmpeg", "no")):
+        monkeypatch.setenv("INSTANT_STITCH", way); monkeypatch.setenv("INSTANT_NATIVE", native); exports.native.library.cache_clear()
+        plan = project.check({"instant": 1, "clip": str(made["shaking"]), "size": "512x256", "options": {"stitch": "template", "enhance": "vivid"}, "shots": shots}); out.append(looked(project.render(plan, tmp_path, tmp_path / f"{way}{native}.mp4")[0]))
+    exports.native.library.cache_clear(); assert len(set(out)) == 1 and out[0][1].count("\n") > 12 and ways[:3] == ["own"] * 3 and ways[-1] == "ffmpeg"
+
+def test_film_ends_with_its_writer(made, tmp_path, monkeypatch):
+    """The ffmpeg that writes the film is gone: an error, no rest of the film, and no waiting"""
+    monkeypatch.setenv("INSTANT_STITCH", "own"); begin = exports.Direct.begin
+    def broken(self, pipe): p = begin(self, pipe); p.kill(); return p
+    monkeypatch.setattr(exports.Direct, "begin", broken); plan = project.check({"instant": 1, "clip": str(made["shaking"]), "size": "512x256", "options": {"plain": True}, "shots": [{}]})
+    with pytest.raises(subprocess.CalledProcessError): project.render(plan, tmp_path, tmp_path / "a.mp4")
+    assert not list(tmp_path.iterdir())
 
 def test_goes_back_to_ffmpeg(made, tmp_path, monkeypatch, ways, capfd):
     """Where the chip cannot be used from here"""
@@ -75,7 +111,7 @@ def test_chip_that_never_ends(made, tmp_path):
 def children(pid): return subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()
 
 def test_interrupted(made, tmp_path):
-    p = subprocess.Popen([sys.executable, "-m", "instant", "video", made["shaking"], tmp_path / "o.mp4", "--plain", "--size", "2048x1024", "--progress"], stderr=subprocess.PIPE, text=True,
+    p = subprocess.Popen([sys.executable, "-m", "instant", "video", made["shaking"], tmp_path / "o.mp4", "--plain", "--size", "5760x2880", "--progress"], stderr=subprocess.PIPE, text=True,
                          start_new_session=True, env={**os.environ, "INSTANT_STITCH": "own"})
     for line in p.stderr:
         if line.startswith("frame 4"): break
@@ -130,4 +166,4 @@ def test_c_changes_nothing(made, tmp_path, options):
 def test_encoder_in_our_process_fails(made, tmp_path, monkeypatch, settings):
     """With a reason, and it ends"""
     monkeypatch.setenv("INSTANT_STITCH", "own")
-    with pytest.raises((RuntimeError, subprocess.CalledProcessError)): render.video(render.Clip.open(made["shaking"]), SIZE, tmp_path / "a.mp4", 0, 5, settings, workers=2, stitch="template")
+    with pytest.raises((ValueError, subprocess.CalledProcessError)): render.video(render.Clip.open(made["shaking"]), SIZE, tmp_path / "a.mp4", 0, 5, settings, workers=2, stitch="template")

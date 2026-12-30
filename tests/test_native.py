@@ -1,6 +1,6 @@
 """The loops in C against those in Python: the same to the last bit"""
 import numpy as np, pytest
-from instant import blockdenoise, blockflow, fdsflow, native, optflow
+from instant import blockdenoise, blockflow, fdsflow, gyro, native, optflow
 F = np.float32
 pytestmark = pytest.mark.skipif(not (native.library("seam") and native.library("search")), reason="needs a C compiler")
 
@@ -41,3 +41,12 @@ def test_patches(full):
     for f in fdsflow._search, fdsflow._quick:
         S = np.zeros((2, hs, ws), F); f(a, pad(b), ka, pad(kb), W, gx, gy, T, U, V, HU, HV, heavy, whole, lo, hi, *S); out.append(S)
     assert (out[0] == out[1]).all() and out[0].std() > .5
+
+@pytest.mark.parametrize("kind", ["held", "at rest", "wild", "spikes"])
+@pytest.mark.parametrize("n", [3, 9, 700, 12000])
+def test_orientation(monkeypatch, kind, n):
+    """Long enough for the average of gravity, and not"""
+    r = np.random.default_rng(n); s = np.zeros((n, 7)); s[:, 6] = 5 + np.arange(n) * .001
+    if kind != "at rest": s[:, 2] = 1; s[:, :6] += r.normal(0, 8 if kind == "wild" else .01, (n, 6))
+    if kind == "spikes": s[::97, 3:6] += 20
+    a = gyro.orientation(s); monkeypatch.setattr(native, "library", lambda *k: None); b = gyro.orientation(s); assert [x.tobytes() for x in a] == [x.tobytes() for x in b] and a[1].shape == (max(n - 2, 1), 4)

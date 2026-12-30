@@ -7,7 +7,7 @@ from math import acos, cos, floor, pi, sin, sqrt
 import cv2
 import numpy as np
 
-from . import meta
+from . import meta, native
 
 F = np.float32
 WINDOW = 10.                      # seconds of the gravity average
@@ -107,9 +107,13 @@ def unit(q):
 
 def _integrate(raw):
     """(times, quaternions, running sum of the acceleration turned into the first frame)"""
-    f = _align(_jitter(raw)).tolist()
-    still = _Still()
-    for s in _align(raw[:2000]).tolist():
+    f, before = _align(_jitter(raw)), _align(raw[:2000])
+    if fast := native.library("gyro"):
+        ts, qs, acc = np.empty(len(f)), np.empty((len(f), 4)), np.empty((len(f), 3))
+        if native.give(fast.integrate, np.ascontiguousarray(f), len(f), np.ascontiguousarray(before), len(before), ts, qs, acc):
+            return ts, qs, acc
+    f, still = f.tolist(), _Still()
+    for s in before.tolist():
         still.add(*s[3:6])
     a0, a1, a2, px, py, pz, pt = f[0]
     q = (0., 0., 0., 1.)
@@ -168,6 +172,10 @@ def _butter(fcf):
 
 def _filter(b, a, x, z0, z1):
     """`iirf::filter` on one channel, second order"""
+    if fast := native.library("gyro"):
+        x = np.ascontiguousarray(x, np.float64)
+        native.give(fast.filter, np.array([*b, *a[1:], z0, z1]), x, len(x), y := np.empty(len(x)))
+        return y
     (b0, b1, b2), (_, a1, a2) = b, a
     y, p = [b0 * x[0] + z0], x[0]
     q = y[0]
@@ -321,14 +329,18 @@ def orientation(raw):
             x, y, z = x / k, y / k, z / k
         rx, ry, rz, rw = _from_down(x, y, z)
         out = []
-        for qx, qy, qz, qw in qs:
+        for qx, qy, qz, qw in np.array(qs).tolist():
             out.append(unit(((rz * qy + qw * rx) - (qz * ry - rw * qx), (rw * qy + qw * ry) + (qz * rx - rz * qx),
                              (qw * rz - qy * rx) + (qx * ry + qz * rw), (qw * rw - qy * ry) - (qx * rx + qz * rz))))
         return np.array(ts), np.array(out)
     gravity = _gravity(acc, dt)
-    if any(sqrt((x * x + y * y) + z * z) < .01 for x, y, z in acc):
+    x, y, z = np.array(acc).T
+    if (np.sqrt((x * x + y * y) + z * z) < .01).any():
         turn = _one_turn(gravity)
-        return np.array(ts), np.array([unit(_times(turn, q)) for q in qs])
+        return np.array(ts), np.array([unit(_times(turn, q)) for q in np.array(qs).tolist()])
+    if isinstance(qs, np.ndarray):
+        native.give(native.library("gyro").upright, qs, gravity.astype(np.float64), n, out := np.empty((n, 4)))
+        return ts, out
     rx, ry, rz, rw = 0., 0., 0., 1.
     out = []
     for (qx, qy, qz, qw), (gx, gy, gz) in zip(qs, gravity.astype(np.float64).tolist()):

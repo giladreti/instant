@@ -255,7 +255,7 @@ def test_fades(made, tmp_path):
 
 
 def test_stopped_encoder(made, tmp_path):
-    with pytest.raises(subprocess.CalledProcessError): film(made, tmp_path, [{}], options={"plain": True, "stitch": "template", "preset": "nothing"})
+    with pytest.raises((ValueError, subprocess.CalledProcessError)): film(made, tmp_path, [{}], options={"plain": True, "stitch": "template", "preset": "nothing"})
     assert not list(tmp_path.iterdir())
 
 

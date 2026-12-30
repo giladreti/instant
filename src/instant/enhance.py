@@ -2,8 +2,6 @@
 Brightness, contrast, shadows and highlights are set from the picture itself, over the last second, and applied without halos."""
 from pathlib import Path
 
-from . import chip
-
 KERNEL = Path(__file__).parent / "kernels" / "enhance.cl"
 NATURAL = dict(CONTRAST=.15, DETAIL=.35, VIBRANCE=.3,
                AIM=.4, LEAST=.75, SHADOWS=.8, GREYS=.8,       # brightness: how far to the middle, a limit for that, dark places, grey snow and rooms
@@ -29,6 +27,7 @@ def source(style="natural", strength=100):
 
 def small(text, size, ten):
     """chip.Steps from `in` to `small`, the small copy with 16 bits"""
+    from . import chip                                                       # heavy, and --help reads STYLES here
     return [chip.Step(text, "shrink", ["in"], "small", size)] if ten else [
         chip.Step(text, "shrink", ["in"], "small8", size), chip.Step(text, "widen", ["small8", "small8"], "small", size, "rgba64le")]
 
@@ -54,6 +53,7 @@ def passes(style="natural", strength=100):
             ("enhance", ("in", "curve", "smooth", "small"), "out", size)]
     def own(size, ten):
         """The same as chip.Steps"""
+        from . import chip
         text, step = source(style, strength), lambda *a: chip.Step(text, *a)
         names = [f"i{k}" for k in range(MEMORY)]
         mean = (f"#define MEMORY {MEMORY}\n#define PICTURES {', '.join(f'read_only image2d_t {n}' for n in names)}\n"
