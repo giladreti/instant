@@ -149,7 +149,7 @@ def has_sdk(a):
         return False
 
 
-def frames(a):
+def frames(a, ending="png"):
     c = opened(a.clip, a)
     if c.frames and a.start >= c.frames:
         raise ValueError(f"the clip has {c.frames} frames")
@@ -157,9 +157,9 @@ def frames(a):
     a.out.mkdir(parents=True, exist_ok=True)
     settle(a, c)
     if c.photo:
-        return save(c, a, look, a.out / "0.png")
+        return save(c, a, look, a.out / f"0.{ending}")
     c.fog = defog(a, c, a.start, a.count)
-    render.frames(c, a.size, a.out / "%d.png", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a, c, flat=bool(look))[0], look=look, shell=a.cooling_shell, lamp=lamp(a, c, a.start, a.count))
+    render.frames(c, a.size, a.out / f"%d.{ending}", a.start, a.count, ["-start_number", str(a.start)], a.flowstate, stitch=a.stitch, fusion=a.fusion, lock=a.lock, passes=passes(a, c, flat=bool(look))[0], look=look, shell=a.cooling_shell, lamp=lamp(a, c, a.start, a.count))
 
 
 def photo(a):

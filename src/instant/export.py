@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import color, native
+from . import chip, color, native
 from .names import GPU, SOUND
 
 DEVICE = Path("/dev/dri/renderD128")
@@ -98,43 +98,25 @@ class Direct:
                 give(last)
 
 
-class Part:
-    """`out` of a render.video whose pictures are part of a film: take(pictures) gets them, arrays, in place of an encoder of its own. process: the ffmpeg
-    that writes the film, without which there is no point in going on. fifo, size: where ffmpeg puts the pictures if it stitches, and their bytes.
-    For chip.Run it is the coder and its process at once"""
+class Part(chip.Taker):
+    """`out` of a render.video whose pictures are part of a film: take(pictures) gets them in place of an encoder of its own. process: the ffmpeg
+    that writes the film, without which there is no point in going on. fifo, size: where ffmpeg puts the pictures if it stitches, and their bytes"""
 
     def __init__(self, take, process, fifo, size):
-        self.take, self.process, self.fifo, self.size, self.pid = take, process, fifo, size, process.pid
-        self.over, self.code, self.error, self.reader = threading.Event(), None, None, None
-
-    def begin(self, pipe):
-        return self
+        super().__init__(take)
+        self.process, self.fifo, self.size, self.pid, self.error, self.reader = process, fifo, size, process.pid, None, None
 
     def write(self, pipe, pictures):
         try:
-            self.take(pictures)
-            self._end(0)
+            super().write(pipe, pictures)
         except BrokenPipeError:
-            self._end(self.process.wait() or 1)
+            self.end(self.process.wait() or 1)
             raise
-
-    def _end(self, code):
-        if self.code is None:
-            self.code = code
-        self.over.set()
 
     def poll(self):
         if self.code is None and self.process.poll() is not None:
-            self._end(self.process.returncode or 1)
+            self.end(self.process.returncode or 1)
         return self.code
-
-    def wait(self, timeout=None):
-        while self.poll() is None:
-            self.over.wait(.2)
-        return self.code
-
-    def kill(self):
-        self._end(-9)
 
     def listen(self):
         """ffmpeg stitches: the pictures come through the fifo"""

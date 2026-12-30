@@ -28,7 +28,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, adjust, color, draft, finder, finding, fog, guess, keeper, objects, parallax, photodenoise, player, project, redate, render, sdknet, view
+from . import accessory, adjust, chip, color, draft, finder, finding, fog, guess, keeper, objects, parallax, photodenoise, player, project, redate, render, sdknet, view
 
 PAGE = Path(__file__).with_name("page")
 FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
@@ -68,8 +68,8 @@ def _flat(o):
     return o
 
 
-def _spawn(args, module="instant", **env):
-    return subprocess.Popen([sys.executable, "-m", module, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+def _spawn(args, module="instant", stdin=subprocess.DEVNULL, **env):
+    return subprocess.Popen([sys.executable, "-m", module, *args], stdin=stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                             text=True, errors="replace", start_new_session=True, env={**os.environ, **env})
 
 
@@ -204,7 +204,7 @@ class App:
         self.filling, self.fill = threading.Lock(), None   # the outlines between two looks that are being made: {"sig", "run", "process", "of", "ready", "state", "asked"}
         self.sheeting, self.proposing, self.proposer = threading.Lock(), threading.Lock(), None
         self.writing, self.dating = threading.Lock(), None              # the camera file whose date is being changed
-        self.showing, self.measuring = None, threading.Lock()
+        self.showing, self.spare, self.measuring = None, None, threading.Lock()
         threading.Thread(target=self._work, daemon=True).start()
 
     def prepare(self):
@@ -720,7 +720,7 @@ class App:
         plain = len(rest) == len(options) and flat is None
         if color.passes(c.space[1]) if not c.photo else plain and options.get("denoise") is False:      # the conversion of such a clip comes after the colours
             return self._stitched(n, frame, width, options)
-        file = self._place(n, frame, width, options, flat).with_suffix(".bmp")      # written and read at once, where a PNG takes seconds
+        file = self._place(n, frame, width, options, flat)
         if plain and not c.photo:
             return self._stitched(n, frame, width, options)
         if file.exists():
@@ -728,28 +728,42 @@ class App:
             return file
         base = self._stitched(n, frame, width, {**rest, "denoise": False} if c.photo else rest)
         file.parent.mkdir(exist_ok=True)
-        return self._show(file, ["colour", str(base), str(c.path), str(file), "--size", flat["size"] if flat else f"{width}x{width // 2}", *_words(options), *(["--view", flat["view"], *(f"--{k}={v}" for k, v in flat["key"].items())] if flat else [])], "instant.web")
+        return self._show(file, ["colour", str(base), str(c.path), str(file), "--size", flat["size"] if flat else f"{width}x{width // 2}", *_words(options), *(["--view", flat["view"], *(f"--{k}={v}" for k, v in flat["key"].items())] if flat else [])])
 
     def _place(self, n, frame, width, options, flat=None):
-        return Path(self.cache.name) / hashlib.sha256(repr((n, width, sorted(options.items()), flat)).encode()).hexdigest()[:16] / f"{frame}.png"
+        return Path(self.cache.name) / hashlib.sha256(repr((n, width, sorted(options.items()), flat)).encode()).hexdigest()[:16] / f"{frame}.bmp"
 
     def _stitched(self, n, frame, width, options):
         file = self._place(n, frame, width, options)
         if file.exists():
             os.utime(file)
             return file
-        return self._show(file, ["frames", str(self.clip(n).path), str(file.parent), "--size", f"{width}x{width // 2}", "--start", str(frame), *_words(options)], _program(options))
+        return self._show(file, ["still", str(self.clip(n).path), str(file.parent), "--size", f"{width}x{width // 2}", "--start", str(frame), *_words(options)])
 
-    def _show(self, file, args, *module):
+    def _wait(self):
+        """Has a process ready for the next picture: to load the program takes as long as to make one"""
+        with self.lock:
+            if not self.closing and not self.spare:
+                self.spare = _spawn(["wait"], "instant.web", subprocess.PIPE, **{keeper.SOCKET: self.keeper.path})
+
+    def _show(self, file, args):
+        self._wait()
         with self.lock:
             if self.showing:
                 _stop(self.showing)
-            p = self.showing = _spawn(args, *module, **{keeper.SOCKET: self.keeper.path})
+            p, self.spare = self.spare, None
+            if not p:                                      # the page is closing, or another request was quicker
+                p = _spawn(["wait"], "instant.web", subprocess.PIPE, **{keeper.SOCKET: self.keeper.path})
+            self.showing = p
+            with contextlib.suppress(BrokenPipeError):
+                p.stdin.write(json.dumps(args) + "\n")
+                p.stdin.close()
         errors = p.stderr.read()
         code = p.wait()
         with self.lock:
             if self.showing is p:
                 self.showing = None
+        self._wait()
         if code:
             file.unlink(missing_ok=True)
             if code in (-signal.SIGTERM, -signal.SIGKILL, 128 + signal.SIGTERM):
@@ -948,8 +962,9 @@ class App:
                     _stop(j["process"])
                     shutil.rmtree(j["temporary"], ignore_errors=True)
         with self.lock:
-            if self.showing:
-                _stop(self.showing)
+            for p in self.showing, self.spare:
+                if p:
+                    _stop(p)
         self.keeper.close()
         self.cache.cleanup()
 
@@ -1185,24 +1200,31 @@ def colour(words):
     """`colour STITCHED CLIP OUT OPTIONS...`: the last steps of `instant frames` on a picture that has had all before them"""
     from . import cli
     base, clip, out, *options = words[1:]
-    quick = Path(base).with_suffix(".bmp")
-    if not quick.exists():
-        _write(quick, cv2.imread(base))
     a = cli.parser().parse_args(["frames", clip, out, *options])
     c = cli.opened(a.clip, a)
     cli.settle(a, c)
-    with tempfile.TemporaryDirectory(prefix="instant-") as d:
-        a.size, look = cli.picture(a)
-        if look:
-            quick = Path(d) / "flat.bmp"
-            cv2.imwrite(str(quick), draft.flat(cv2.imread(str(Path(base).with_suffix(".bmp"))), look, a.size))
-        chain, _ = render._chain(Path(d), [p(a.size, False) for p in cli.colours(a, bool(look))], a.size, "rgba")
-        data = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", "-i", str(quick), "-filter_complex",
-                               ";".join(["[0:v]format=rgba,hwupload[rgb]", *chain, "[passed]hwdownload,format=rgba[out]"]), "-map", "[out]", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, check=True).stdout
-    picture = np.frombuffer(data, np.uint8).reshape(a.size[1], a.size[0], 3)
+    a.size, look = cli.picture(a)
+    picture = cv2.imread(base)
+    if look:
+        picture = draft.flat(picture, look, a.size)
+    picture = cv2.cvtColor(render.through(cv2.cvtColor(picture, cv2.COLOR_BGR2RGBA), cli.colours(a, bool(look))), cv2.COLOR_RGBA2BGR)
     if c.photo and a.denoise:
         picture = photodenoise.denoise(picture[..., ::-1], c.camera, c.path.read_bytes(), a.sdk)[..., ::-1]
     _write(Path(out), picture)
+
+
+def still(words):
+    """`still CLIP FOLDER OPTIONS...`: `instant frames`, but as BMP: a PNG takes longer to write than the picture to make"""
+    from . import cli
+    cli.frames(cli.parser().parse_args(["frames", *words[1:]]), "bmp")
+
+
+def wait(words):
+    """Loads what a picture needs, and does what is then asked for on a line"""
+    from . import cli  # noqa: F401
+    chip.load()
+    if line := sys.stdin.readline():
+        main(json.loads(line))
 
 
 def measure(words):
@@ -1220,13 +1242,17 @@ def _title(plan):
     return plan.shots[0].name if len(plan.shots) == 1 else "film"
 
 
+def main(words):
+    if words[0] in ("frames", "video"):
+        from . import cli
+        sys.exit(cli.main(words))
+    {"colour": colour, "still": still, "wait": wait, "fog": measure, "render": draw}[words[0]](words)
+
+
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     _keep_fog()
     try:
-        if sys.argv[1] in ("frames", "video"):
-            from . import cli
-            sys.exit(cli.main())
-        {"colour": colour, "fog": measure, "render": draw}[sys.argv[1]](sys.argv[1:])
+        main(sys.argv[1:])
     except (ValueError, NotImplementedError, OSError, subprocess.CalledProcessError) as e:
         sys.exit(f"instant: {e}")

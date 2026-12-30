@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, aistitch, alpha, autostitch, blockdenoise, chip, color, coolingshell, defringe, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, programs, tap, view, watch
+from . import accessory, aistitch, alpha, autostitch, blockdenoise, chip, color, coolingshell, defringe, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, picture, programs, tap, view, watch
 
 F = np.float32
 MAP = 200, 100
@@ -440,8 +440,68 @@ def _export_graph(d, program, size, ten, ten_out, passes, cut):
             *_chain(d, passes, size, "rgba", "r1", "r2")[0]]
 
 
-def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, points=MAP, fused=False, lamp=None):
-    """All of the above for chip.Run in place of ffmpeg, or None if something in it is not made for that. stitched, deep, points: see `_run`. With a cut there are two lists"""
+def _own(p, size, ten, form):
+    """A pass for `_more`. form: of the pictures, if the kernels that do the same with less work are wanted"""
+    return p.own(size, ten) if hasattr(p, "own") else p.quick(size, ten, form) if form and hasattr(p, "quick") else p(size, ten)
+
+
+def _more(steps, passes, picture):
+    """Adds passes to chip.Steps, as `_chain` does for ffmpeg, and gives the name of the last picture. NotImplementedError if one is not made for that"""
+    for n, one in enumerate(passes):
+        if isinstance(one, list):                                     # chip.Steps already
+            name = lambda i: (name(i[0]), i[1]) if isinstance(i, tuple) else picture if i == "in" else f"{picture}/{n}{i}"
+            steps.extend([s._replace(inputs=[name(i) for i in s.inputs], output=tuple((name(o), *more) for o, *more in s.output) if isinstance(s.output, tuple) else name(s.output)) for s in one])
+            picture = name("out")
+            continue
+        source, some = one
+        name = {"in": picture}
+        for kernel, inputs, output, to in some:
+            if callable(kernel) or "," in kernel:
+                raise NotImplementedError
+            name[output] = f"{picture}/{n}{output}"
+            steps.append(chip.Step(source, kernel, [name[i] for i in inputs], name[output], to))
+        picture = name["out"]
+    return picture
+
+
+def _files(out, size, options):
+    """Writes numbered pictures here, if it can; ffmpeg takes seconds for a large PNG"""
+    out, first = Path(out), "".join(options[1:2])
+    write = picture.KINDS.get(out.suffix)
+    if not write or "%d" not in out.name or options != ["-start_number", first]:
+        return None
+
+    def take(pictures):
+        for n, a in enumerate(pictures, int(first)):
+            write(out.with_name(out.name.replace("%d", str(n))), a.reshape(size[1], size[0], 4))
+    return chip.Taker(take)
+
+
+def _named_out(steps):
+    end = steps[-1]
+    return [*steps[:-1], end._replace(output=tuple(("out", *more) for _, *more in end.output) if isinstance(end.output, tuple) else "out")]
+
+
+def through(a, passes):
+    """A picture, uint8 RGBA (h, w, 4), as it is after these passes"""
+    h, w = a.shape[:2]
+    if not passes:
+        return a
+    if chip.wanted():
+        steps = []
+        with contextlib.suppress(NotImplementedError):
+            _more(steps, [_own(p, (w, h), False, "rgba") for p in passes], "in")
+            if out := chip.one(a, _named_out(steps)):
+                return out[0].reshape(h, w, 4)
+    with tempfile.TemporaryDirectory(prefix="instant-") as d:
+        chain, _ = _chain(Path(d), [p((w, h), False) for p in passes], (w, h), "rgba")
+        out = subprocess.run(["ffmpeg", "-v", "error", "-init_hw_device", "opencl=ocl", "-filter_hw_device", "ocl", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-i", "-", "-filter_complex",
+                              ";".join(["[0:v]hwupload[rgb]", *chain, "[passed]hwdownload,format=rgba[out]"]), "-map", "[out]", "-f", "rawvideo", "-"], input=a.tobytes(), stdout=subprocess.PIPE, check=True).stdout
+    return np.frombuffer(out, np.uint8).reshape(h, w, 4)
+
+
+def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, points=MAP, fused=False, lamp=None, video=True):
+    """All of the above for chip.Run in place of ffmpeg, or None if something in it is not made for that. stitched, deep, points: see `_run`. With a cut there are two lists. video: else the pictures stay RGB"""
     if len(cuts) > 1 or not all(isinstance(c, detour.OnGpu) for c in cuts):
         return None
     (w, h), whole, form, gray = size, (size[0], size[1] * 3 // 2), "rgba64le" if deep else "rgba", lambda t: "gray16le" if t else "gray"
@@ -452,7 +512,7 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, p
         more, planes = defringe.lateral_steps(clip, clip.lateral, "c" * bool(lamp))
         steps += more
     # Where nothing comes between them, the kernels of own.cl do the same with less work
-    quick = not (last or color.passes(color.again(clip.space[0])) or w % 8 or h % 2 or any(c.defines is None for c in cuts)) and os.environ.get("INSTANT_KERNELS") != "ffmpeg"
+    quick = not (video and (last or color.passes(color.again(clip.space[0])) or w % 8 or h % 2) or any(c.defines is None for c in cuts)) and os.environ.get("INSTANT_KERNELS") != "ffmpeg"
     if quick:
         own = own_kernels(clip, size, stitched, ten, flat, fused, "".join(c.defines for c in cuts))
         step = lambda kernel, inputs, work, *outputs: steps.append(chip.Step(own, kernel, inputs, outputs, work))
@@ -467,25 +527,11 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, p
     else:
         steps.append(chip.Step(kernels(stitched, flat), "stitch", [planes[0], "params", "maps", *planes], "rgb", size, form))
 
-    def chain(passes, picture):
-        for n, one in enumerate(passes):
-            if isinstance(one, list):                                 # chip.Steps already
-                name = lambda i: (name(i[0]), i[1]) if isinstance(i, tuple) else picture if i == "in" else f"{picture}/{n}{i}"
-                steps.extend(s._replace(inputs=[name(i) for i in s.inputs], output=tuple((name(o), *more) for o, *more in s.output) if isinstance(s.output, tuple) else name(s.output)) for s in one)
-                picture = name("out")
-                continue
-            source, some = one
-            name = {"in": picture}
-            for kernel, inputs, output, to in some:
-                if callable(kernel) or "," in kernel:
-                    raise NotImplementedError
-                name[output] = f"{picture}/{n}{output}"
-                steps.append(chip.Step(source, kernel, [name[i] for i in inputs], name[output], to))
-            picture = name["out"]
-        return picture
     program = export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0])
     try:
-        rgb = chain([*(p.own(size, stitched) if hasattr(p, "own") else p.quick(size, stitched, form) if quick and hasattr(p, "quick") else p(size, stitched) for p in passes), *(p(size, deep, stitched) for p in convert)], "rgb")
+        rgb = _more(steps, [*(_own(p, size, stitched, quick and form) for p in passes), *(p(size, deep, stitched) for p in convert)], "rgb")
+        if not video:
+            return _named_out(steps)
         if quick:
             low, luma, chroma = (w // 2, h // 2), gray(clip.ten_bit), "ya16le" if clip.ten_bit else "ya8"
             step("pack_near", [rgb], low, ("luma", luma, size), ("chroma", chroma, low))
@@ -500,7 +546,7 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, p
             step("finish_near", seen, (w // 4, h // 2), ("=out", gray(ten), whole))
             return [first, steps] if cuts else steps
         steps.append(chip.Step(program, "pack1", [rgb, rgb], "yuv", whole, gray(clip.ten_bit)))
-        yuv = chain([p(size, clip.ten_bit) for p in last], "yuv")
+        yuv = _more(steps, [p(size, clip.ten_bit) for p in last], "yuv")
         first = []
         for c in cuts:
             first, steps = [*steps, chip.Step(c.source, "shrink", [yuv], "half", (w // 2, h // 2))], []
@@ -508,7 +554,7 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, p
             steps.append(chip.Step(c.source, "average", [*others, "numbers"], "steady", whole, gray(clip.ten_bit)))
             yuv = "steady"
         steps.append(chip.Step(program, "unpack", [yuv, yuv], "again", size, "rgba64le" if ten else "rgba"))
-        rgb = chain([p(size, ten) for p in color.passes(color.again(clip.space[0]))], "again")
+        rgb = _more(steps, [p(size, ten) for p in color.passes(color.again(clip.space[0]))], "again")
     except NotImplementedError:
         return None
     steps.append(chip.Step(program, "pack10" if ten else "pack2", [rgb, rgb], "out", whole, gray(ten)))
@@ -645,9 +691,10 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             launch = lambda: detour.Apart([*head, ";".join(g + before + after), *seen], coder)
         else:
             launch = lambda: subprocess.Popen([*head, ";".join(g + before + after), *seen, "-map", "[out]", "-fps_mode", "passthrough", *options, str(out)])
+            direct, coder = _files(out, size, options), ["ffmpeg", "-v", "error", "-nostdin", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{w}x{h}", "-r", str(clip.rate), "-i", "pipe:0", "-fps_mode", "passthrough", *options, str(out)]
         # What this process can do itself goes without that ffmpeg; its pipes then stay unused
-        steps = _steps(clip, size, stitched, deep, ten, look is not None, passes, convert, last, cuts, points, fuse, lamp) if video and not taps and chip.wanted() else None
-        if video and steps is None:
+        steps = _steps(clip, size, stitched, deep, ten, look is not None, passes, convert, last, cuts, points, fuse, lamp, video) if not taps and chip.wanted() else None
+        if steps is None:
             chip.left("not everything that is on can be done there")
 
         def go(pool=None):

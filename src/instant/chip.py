@@ -107,6 +107,54 @@ def start(*a, **k):
         print(f"instant: ffmpeg stitches, which is slower: {e}", file=sys.stderr, flush=True)
 
 
+class Taker:
+    """In place of an encoder: take(pictures) gets the finished pictures, arrays of bytes. For Run it is the coder and its process at once"""
+
+    def __init__(self, take):
+        self.take, self.over, self.code, self.pid = take, threading.Event(), None, os.getpid()
+
+    def begin(self, pipe):
+        return self
+
+    def write(self, pipe, pictures):
+        self.take(pictures)
+        self.end(0)
+
+    def end(self, code):
+        if self.code is None:
+            self.code = code
+        self.over.set()
+
+    def poll(self):
+        return self.code
+
+    def wait(self, timeout=None):
+        while self.poll() is None:
+            self.over.wait(.2)
+        return self.code
+
+    def kill(self):
+        self.end(-9)
+
+
+def one(picture, steps):
+    """[a single picture, uint8 RGBA (h, w, 4), after these steps from `in` to `out`], or None as `start`"""
+    made = []
+    if run := start([(("in",), picture.shape[:2])], "rgba", [], steps, 1, Taker(lambda pictures: made.extend(np.array(p) for p in pictures)), False):
+        run.pictures.put(np.ascontiguousarray(picture))
+        run.wait()
+        return made
+
+
+def load():
+    """What the first Run needs, before it is known what that will be"""
+    if wanted():
+        with contextlib.suppress(ImportError):
+            import pyopencl as cl
+            with contextlib.suppress(cl.Error, Lacks):
+                _device(cl)
+
+
 def _device(cl):
     found = [d for p in cl.get_platforms() for d in p.get_devices(cl.device_type.GPU)]
     if len(found) != 1:                        # ffmpeg, too, wants a single one
