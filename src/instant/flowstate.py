@@ -4,7 +4,7 @@ from math import acos
 
 import numpy as np
 
-from . import gyro
+from . import gyro, native
 from .lens import _FOV, lens_rotation, project, qmul
 
 STEPS = 50                # the frame's rows are covered by 51 orientations
@@ -59,6 +59,12 @@ def _directions(w, h):
     return np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)
 
 
+@functools.cache
+def _way(w, h):
+    """_directions as one array"""
+    return np.stack(_directions(w, h))
+
+
 def lens_map(lens, mount, view, middle, rows, size, src):
     """float32 (H, W, 3): u, v in one lens's image and 1 inside the lens, for a stabilised equirectangular grid.
     mount: from the body to the lens; view: from the output to the world, both quaternions; middle, rows: the body's
@@ -67,6 +73,11 @@ def lens_map(lens, mount, view, middle, rows, size, src):
     lens = lens.resized(*src)
     fov = np.pi * _FOV.get(lens.type, 190) / 180. * 1.2
     seg = _Segments(np.asarray(rows))
+    if c := native.library("maps"):
+        d = lambda *a: np.ascontiguousarray(np.concatenate([np.ravel(x) for x in a]), float)
+        native.give(c.lens_map, w, h, _way(w, h), d(lens.xi, lens.f, lens.c, lens.d), d(mount), d(view), d(middle), d(seg.q), d(np.where(seg.linear, 0., seg.th)), d(seg.s), d(seg.sign),
+                    d(np.cos(fov * .5) - .01), d(src), out := np.empty((h, w, 3), np.float32))
+        return out
     nu, nv = 1. / (src[0] - 1), 1. / (src[1] - 1)
 
     def at(q, k):

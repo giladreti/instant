@@ -1,7 +1,11 @@
 """Blend weights of the left lens on the equirect grid (TemplateBlenderImpl::getAlpha and RefineAlphaWithFishmask).
 The SDK computes these in float32 with glibc's float functions, so the same functions are called here."""
+import functools
+
 import numba
 import numpy as np
+
+from . import native
 
 F = np.float32
 
@@ -115,9 +119,14 @@ def refine(alphas, maps, masks, index):
     h, w = alphas[0].shape
     nx, ny = np.roll(np.arange(w), -1), np.minimum(np.arange(h) + 1, h - 1)
     idx = index | index[:, nx] | index[ny] | index[ny][:, nx]
+    use = np.stack([idx & 1, idx >> 1 & 1]).astype(np.uint8)
+    if c := native.library("maps"):
+        whole = lambda x: np.ascontiguousarray(x, F)
+        native.give(c.refine, w, h, whole(alphas), whole(maps[0]), whole(maps[1]), maps[0].shape[2], whole(masks[0]), whole(masks[1]), *masks[0].shape[::-1], use, out := np.empty((h, w), F))
+        return out
     a, m = [], []
     for i in range(2):
-        on = (idx >> i & 1).astype(bool)
+        on = use[i].astype(bool)
         ai = np.where(on, alphas[i], F(0))
         a.append(ai)
         m.append(np.where(ai > 0, _bilinear(masks[i], maps[i][..., 0], maps[i][..., 1]), F(0)))
@@ -189,8 +198,9 @@ def index_map(alphas):
     return sum(((a > 0).astype(np.uint8) << i for i, a in enumerate(alphas)), np.zeros(alphas[0].shape, np.uint8))
 
 
-def weights(lenses, maps, masks, size=(200, 100), blend=6., bottom=0.):
-    """The left lens's weight texture. blend: band width in degrees, bottom: width near the nadir when positive."""
+@functools.lru_cache(4)
+def _sides(lenses, size, blend, bottom):
+    """What `weights` begins with, the same for all frames: both lenses' weights and their index_map"""
     if bottom > 0:
         wide = max(blend, bottom) / 2
         widths = (1.1, blend / 2), (-0.9063077569007874, blend / 2), (-0.9848077297210693, wide), (-1.1, wide)
@@ -198,4 +208,10 @@ def weights(lenses, maps, masks, size=(200, 100), blend=6., bottom=0.):
         widths = (1.1, blend / 2), (-1.1, blend / 2)
     a = seam(size, rotation(lenses), widths)
     a = a, 1 - a
-    return refine(a, maps, masks, index_map(a))
+    return a, index_map(a)
+
+
+def weights(lenses, maps, masks, size=(200, 100), blend=6., bottom=0.):
+    """The left lens's weight texture. blend: band width in degrees, bottom: width near the nadir when positive."""
+    a, index = _sides(tuple(lenses), tuple(size), blend, bottom)
+    return refine(a, maps, masks, index)
