@@ -100,8 +100,10 @@ def find(nets, frame, floor=SURE, fine=True, shapes=False, stop=None, known=()):
             t = again if again and (again.name == t.name or again.name == "person") else None
         if t and named(t, floor) and not any(same(t, w) for w in known + whole):
             whole.append(t)
+    dark = [t for t in whole if t.name == "person" and shadow(frame, t)]
+    whole = [t for t in whole if not any(t is d for d in dark)]
     if shapes:
-        whole += _shapes(nets, frame, [t for t in seen if t.alone >= ALONE], known + whole)
+        whole += _shapes(nets, frame, [t for t in seen if t.alone >= ALONE], known + dark + whole)
     for t in whole:
         if t.name in ANIMALS and holds(frame, t, 4):                                            # heads and helmets from above
             t.name = "person"
@@ -113,6 +115,33 @@ def find(nets, frame, floor=SURE, fine=True, shapes=False, stop=None, known=()):
         whole = [t for t in whole if t is held or t.size <= HUGE and all(common(t, o)[0] < .6 for o in large)]
     whole = [t for t in whole if t.name not in ANIMALS or t.size < 60 or t.name in ("dog", "cat", "horse")]          # no whale is so near: it is a jacket
     return sorted(whole, key=lambda t: (t.name not in KNOWN, -t.score))
+
+
+def shadow(frame, t):
+    """Whether what looks like a person is a shadow on the ground: much darker than sunlit ground beside it, even inside, and of the ground's own colour or, with
+    a low sun, bluish, as only the sky lights it. Black clothes are without colour, and faces, hands and packs have others. That takes ground with a warm colour, such as
+    earth, sand or dry grass; on any other nobody can tell, and it stays a person"""
+    if t.size < 5:                                       # too few pixels, and their edges take colour from the ground
+        return False
+    look = Look(axes(t.aim), float(np.clip(2.2 * t.size, 8, 130)), 320)
+    own = inside(t, look, 160)
+    r, disc = math.sqrt(own.sum()), lambda r: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * round(r) + 1, 2 * round(r) + 1))
+    mask = own.astype(np.uint8)
+    core = cv2.erode(mask, disc(max(1, .05 * r))) > 0
+    beside = (cv2.dilate(mask, disc(.6 * r)) > 0) & ~(cv2.dilate(mask, disc(max(2, .12 * r))) > 0)
+    if core.sum() < 30 or beside.sum() < 30:
+        return False
+    light = np.log((cv2.resize(frame.see(look), (160, 160), interpolation=cv2.INTER_AREA).astype(F) / 255) ** 2.2 + .003)      # so a factor is a difference
+    level, colour = light.mean(-1), light[..., ::2] - light[..., 1:2]                                                          # red and blue against green
+    beside &= level >= np.median(level[beside])                      # its lighter half: other shadows and people are there as well
+    sunlit, ground = np.median(level[beside]), np.median(colour[beside], 0)
+    if sunlit < -1.75 or ground[0] < .45 or ground[1] > -.5:
+        return False
+    low, middle, high = np.percentile(level[core], (10, 50, 90))
+    tint = np.median(colour[core], 0)
+    mixed = np.percentile(np.linalg.norm(colour[core] - tint, axis=1), 85)
+    same_colour, sky = np.linalg.norm(tint - ground) < .5 * np.linalg.norm(tint), tint[0] > -.02 and tint[1] > .1
+    return bool(middle - sunlit < -1.8 and high - low < 2.5 and mixed < .5 and (same_colour or sky))
 
 
 def _shapes(nets, frame, seen, others):

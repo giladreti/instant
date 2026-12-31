@@ -88,8 +88,8 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **Folder page:** larger cards, sorting by date or length, favourites.
 - [x] **Render several clips:** the projects of all ticked clips, one after another.
 - [x] **Boundaries round objects** in the picture: outline, box or off.
-- [ ] **Shadows taken for people.** On clip 079 (frames 4090 to 4270) `instant find` names a long shadow on the ground a person, and misses two people farther away. The film leaves that find out. Look at
-  how often it happens, and whether darkness without colour of its own, lying flat on the ground, can rule it out without losing real people.
+- [x] **Shadows taken for people.** `track.shadow` leaves out what is only sunlit, warm-coloured ground made darker ([tracking](docs/tracking.md)): 12 of 13 on the marked moments, no real person lost.
+- [ ] **Shadows that still pass:** those that are black without any colour, in very low sun (031), and those on grey ground. One hiker far off in clip 079 (frame 4090) is still missed.
 - [x] **Clip library:** a folder page with thumbnails.
 - [x] **Contact sheet:** `instant sheet` ([small tools](docs/small-tools.md)). On the web page, too.
 - [x] **Shot suggestions:** `instant suggest` writes a project with shots where something moves. It finds movement, not what is interesting; beside a walking camera that is often only the nearest wall. On the web page, too.

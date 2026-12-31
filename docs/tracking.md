@@ -40,6 +40,9 @@ views are one thing when their outlines cover each other. Some rules come from w
 - **The camera holder** is the person at the bottom of the camera's body, where the stick is; that direction is known from the stabilisation (look360's rule). Seen from
   above a helmet is a "kite" to the network, so there an animal's name counts as a person.
 - What is more than 100 degrees large is the holder as well, and what lies in it is their clothes and hands, not somebody else.
+- **A shadow is not a person** (`track.shadow`). A "person" is left out when the ground beside it is sunlit and warm in colour (earth, sand, dry grass), and the inside is
+  less than a sixth as bright, even, of one colour, and that colour is the ground's own or, with a low sun, a little blue, as only the sky lights it. Black clothes have no colour
+  of their own; faces, hands and packs make the inside mixed. On grey ground, in the shade and under 5 degrees nobody can tell, so there it stays a person.
 
 **Following (`track.Follower`).** A video segmentation network gets a view that always points at where the thing should be and always shows it at the
 same size, so to the network it hardly moves. It remembers how the thing looked when it was marked, twice since when it was certain, and in the last four good pictures, and draws its
@@ -216,6 +219,21 @@ the camera; that is a choice of its, and most of the difference in the last colu
 Where look360 is better: it followed the farthest of 037 for 2 s longer. In single frames it found two people against the light on a hill that ours misses, and it calls the two sea stacks "sea stack" and "rock in the sea", where ours
 may call one of them a person.
 
+**Shadows**, the whole way of finding with and without that rule, from 0.4 on (`compare.py find`, then `judge FOLDER runs_whole`):
+
+| | things | found before | after | false before | after | shadows before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| the 17 moments above | 120 | 95 | 95 | 0 | 0 | 0 | 0 |
+| 16 sunny moments the rule was made on (075, 078, 031, one of 079) | 123 | 97 | 97 | 15 | 3 | 13 | 1 |
+| 10 sunny moments of 9 clips held back | 99 | 79 | 79 | 0 | 0 | 0 | 0 |
+
+The held-back moments have no shadow taken for a person, so they only show that no real person is lost. Beside them all 4530 finds called "person" in 529 frames of 17 clips were
+measured: the rule calls 46 of them shadows, and by eye all 46 are. 45 are from the clips it was made on or whose frames set its last limits (075, 031, 030); an earlier, narrower
+version had already caught one of the three of 030 before that clip was looked at. **At least 16 more shadows still pass**, nearly all in the low sun of 031, where they are
+black without colour, just as clothes are.
+
+Asking YOLOE for "shadow" and "shadow of a person" as well does not help: shadows get 0 to 0.49 for it, real people up to 0.67.
+
 **Whole shots**, both looking at the camera's full pictures:
 
 | | look360 | ours |
@@ -279,7 +297,7 @@ so what is left is the work itself. To make it faster still, `find(fine=False)` 
 
 ## What it cannot do
 
-- A long **shadow** of a person on the ground can be taken for a person (clip 079).
+- A **shadow** on grey ground, in very low sun or with stones and grass showing in it can still be taken for a person (clip 031).
 - **People who look alike** can be mixed up when one passes in front of the other, and are split into several objects when they were hidden for long.
 - It looks every 0.67 s on an X4. What crosses the picture faster may be missed. In between the outline follows the picture, but cannot show what was in neither look: a leg that comes out from behind the other.
 - What is under 4 degrees tall is often missed, or lost early.

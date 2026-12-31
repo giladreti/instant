@@ -160,6 +160,47 @@ def test_find_can_be_stopped():
         track.find(Nets(), Frame(0, []), stop=lambda: True)
 
 
+EARTH = (200, 140, 90)
+
+
+@pytest.mark.parametrize("ground, inside, head, answer", [
+    (EARTH, (70, 49, 32), None, True),                               # the ground, darker by one factor
+    (EARTH, (60, 50, 58), None, True),                               # what only the blue sky lights
+    (EARTH, (32, 32, 32), None, False),                              # black clothes
+    (EARTH, (70, 49, 32), (190, 150, 130), False),                   # brown ones, and a face
+    (EARTH, (150, 105, 68), None, False),                            # hardly darker
+    ((60, 42, 27), (21, 15, 9), None, False),                        # that ground is in the shade itself
+    ((150, 150, 150), (52, 52, 52), None, False)],                   # on grey nobody can tell
+    ids=["shadow", "blue shadow", "black", "face", "pale", "shade", "grey"])
+def test_shadow_or_person(ground, inside, head, answer):
+    aim, above = sphere.direction(20, -30), sphere.direction(20, -26.5)
+
+    class Ground(Frame):
+        def see(self, look):
+            y, x = np.mgrid[:look.size, :look.size] + .5
+            rays = look.rays(x, y)
+            out = np.full((look.size, look.size, 3), ground, np.uint8)
+            out[rays @ aim > math.cos(math.radians(5))] = inside
+            if head:
+                out[rays @ above > math.cos(math.radians(2.2))] = head
+            return out
+    a = np.linspace(0, 2 * math.pi, 40, endpoint=False)
+    r = math.tan(math.radians(5))
+    line = sphere.unit(np.stack([r * np.cos(a), r * np.sin(a), -np.ones(40)], -1) @ sphere.axes(aim).T)
+    assert track.shadow(Ground(0, []), objects.Thing("person", .8, line)) is answer
+
+
+def test_shadows_are_not_found(monkeypatch):
+    where = [(0, -30), (90, -30)]
+    frame = Frame(0, [(sphere.direction(*w), 4, RED) for w in where])
+    find = Nets().find
+    nets = SimpleNamespace(find=lambda *a: [("person", *f[1:]) for f in find(*a)])
+    assert len(track.find(nets, frame)) == 2
+    monkeypatch.setattr(track, "shadow", lambda frame, t: sphere.apart(t.aim, sphere.direction(*where[1])) < 5)
+    left, = track.find(nets, frame)
+    assert sphere.apart(left.aim, sphere.direction(*where[0])) < 1
+
+
 # --- following
 
 @pytest.mark.parametrize("named", [True, False])

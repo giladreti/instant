@@ -1,13 +1,17 @@
 """Judge detectors on the same flat views of one's own clips, against what somebody saw in them: uv run python tools/track/compare.py FOLDER ...
 
-    views FOLDER CLIP@SECOND ...     cuts the views track.find looks at out of the keyframes nearest to these moments, FOLDER/views/NAME/NN.jpg with views.json
+    views FOLDER CLIP@SECOND ...     cuts the views track.find looks at out of the keyframes nearest to these moments, FOLDER/views/NAME/NN.jpg with views.json.
+                                     CLIP@fNUMBER is that very frame
     run FOLDER NAME [WEIGHTS]        looks at all of them with one detector and writes FOLDER/runs/NAME.json. WEIGHTS: an OpenVINO finder with names beside it
     candidates FOLDER                a sheet per moment of everything any of them saw, numbered, for truth.json by hand:
                                      {"MOMENT": {"3": "person", "7": "boat"}, ...}; what is not in it is a false find, "-" is not counted
+                                     "shadow" is a false find that is counted by itself, too
+    find FOLDER NAME                 looks with the whole way of finding, track.find, at the same moments and writes FOLDER/runs_whole/NAME.json
     judge FOLDER [RUNS]              found, missed and false finds of every run in FOLDER/runs, or in FOLDER/RUNS
 
 A detector is one function: a flat RGB picture and the least score in, [(name, score, (x0, y0, x1, y1), outline (n, 2) or None), ...] out, in pixels.
 Finds of the same thing in several views are put together the same way for all. Nothing here belongs in git: the pictures are private."""
+import functools
 import json
 import sys
 import time
@@ -16,7 +20,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from instant import finder, objects, render, sphere, track
+from instant import finder, guess, objects, render, sphere, track
 
 F = np.float32
 FLOOR = .2
@@ -26,18 +30,25 @@ def moments(folder):
     return sorted(p for p in (folder / "views").iterdir() if p.is_dir())
 
 
+def opened(path, accessory=None):
+    """accessory: what was in front of the lenses; None: look, as `instant find` does"""
+    c = render.Clip.open(Path(path))
+    c.accessory = guess.front(c) if accessory is None else accessory
+    return sphere.Clip(c)
+
+
 def views(folder, wanted):
     for w in wanted:
         path, at = w.rsplit("@", 1)
-        c = sphere.Clip(render.Clip.open(Path(path)))
-        n = min(c.keys, key=lambda k: abs(k - float(at) * float(c.rate)))
+        c = opened(path)
+        n = int(at[1:]) if at[0] == "f" else min(c.keys, key=lambda k: abs(k - float(at) * float(c.rate)))
         to = folder / "views" / f"{Path(path).stem[-3:]}_{n / float(c.rate):.1f}"
         to.mkdir(parents=True, exist_ok=True)
         f, told = c.frame(n), []
         for i, (yaw, pitch, fov) in enumerate(track.ring()):
             cv2.imwrite(str(to / f"{i:02}.jpg"), f.see(sphere.Look(sphere.axes(sphere.direction(yaw, pitch)), fov, finder.SIDE))[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 95])
             told.append((yaw, pitch, fov))
-        (to / "views.json").write_text(json.dumps({"clip": path, "frame": n, "handle": track.handle(f).tolist(), "views": told}))
+        (to / "views.json").write_text(json.dumps({"clip": path, "frame": n, "accessory": c.clip.accessory, "handle": track.handle(f).tolist(), "views": told}))
         cv2.imwrite(str(to / "sphere.jpg"), f.panorama(3840)[..., ::-1])
         print(to.name, flush=True)
 
@@ -70,6 +81,20 @@ def run(folder, name, detect):
     print(name, f"{spent / n * 1000:.0f} ms a view", {k: len(v) for k, v in out.items()})
 
 
+def find(folder, name):
+    """The whole way of finding, closer looks and all"""
+    out, spent, nets = {}, 0., finder.Networks()
+    for m in moments(folder):
+        told = json.loads((m / "views.json").read_text())
+        f = opened(told["clip"], told.get("accessory", 0)).frame(told["frame"])
+        t = time.time()
+        out[m.name] = [{"name": t.name, "score": round(float(t.score), 3), "holder": t.holder, **t.told()} for t in track.find(nets, f)]
+        spent += time.time() - t
+        print(m.name, len(out[m.name]), flush=True)
+    (folder / "runs_whole").mkdir(exist_ok=True)
+    (folder / "runs_whole" / f"{name}.json").write_text(json.dumps({"ms": round(spent / len(out) * 1000), "found": out}))
+
+
 def read(d):
     v = np.array(d["outline"], F)
     return objects.Thing(d["name"], d["score"], sphere.direction(v[:, 0], v[:, 1]), not d.get("rough"), d.get("cut", False))
@@ -79,12 +104,13 @@ def runs(folder, of="runs"):
     return {p.stem: json.loads(p.read_text()) for p in sorted((folder / of).glob("*.json"))}
 
 
+@functools.lru_cache(None)
 def everything(folder, moment):
     """All finds of all runs in one moment, each thing once, always in the same order"""
     kept = folder / "candidates.json"
     old = json.loads(kept.read_text()) if kept.exists() else {}
     out = [read(d) for d in old.get(moment, [])]
-    for r in runs(folder).values():
+    for r in [*runs(folder).values(), *runs(folder, "runs_whole").values()]:
         for t in map(read, r["found"].get(moment, [])):
             if not any(objects.same(t, o) for o in out):
                 out.append(t)
@@ -118,20 +144,23 @@ def judge(folder, which="runs"):
     truth, all_runs = json.loads((folder / "truth.json").read_text()), runs(folder, which)
     truth = {m: t for m, t in truth.items() if all(m in r["found"] for r in all_runs.values())}
     print(f"{len(truth)} moments")
+    real = lambda k: k not in ("-", "shadow")
     for floor in (.25, .4, .5):
-        print(f"from {floor} on" + " " * 14 + "found  small  missed  false   ms a view")
+        print(f"from {floor} on" + " " * 14 + "found  small  missed  false  shadows   ms a view")
         for name, r in all_runs.items():
-            hit = small = false = of = tiny = 0
+            hit = small = false = dark = of = tiny = 0
             for m, labels in truth.items():
                 all_ = everything(folder, m)
-                there = {int(i): all_[int(i)] for i, k in labels.items() if k != "-"}
+                there = {int(i): all_[int(i)] for i, k in labels.items() if real(k)}
                 skip = [all_[int(i)] for i, k in labels.items() if k == "-"]
                 got = [t for t in map(read, r["found"].get(m, [])) if t.score >= floor]
                 seen = {i for i, w in there.items() if any(max(objects.common(t, w)) > .5 and min(objects.common(t, w)) > .25 for t in got)}
                 hit, of = hit + len(seen), of + len(there)
                 small, tiny = small + sum(there[i].size < 6 for i in seen), tiny + sum(w.size < 6 for w in there.values())
-                false += sum(not any(max(objects.common(t, w)) > .5 for w in [*there.values(), *skip]) for t in got)
-            print(f"  {name:22} {hit:3}/{of}  {small:2}/{tiny}  {of - hit:5}  {false:5}   {r['ms']}")
+                wrong = [t for t in got if not any(max(objects.common(t, w)) > .5 for w in [*there.values(), *skip])]
+                shadows = [all_[int(i)] for i, k in labels.items() if k == "shadow"]
+                false, dark = false + len(wrong), dark + sum(any(max(objects.common(t, w)) > .5 for w in shadows) for t in wrong)
+            print(f"  {name:22} {hit:3}/{of}  {small:2}/{tiny}  {of - hit:5}  {false:5}  {dark:7}   {r['ms']}")
 
 
 if __name__ == "__main__":
@@ -147,6 +176,8 @@ if __name__ == "__main__":
             nets.names = names["names"] if isinstance(names, dict) else names
             nets.loaded["finder"] = nets.core.compile_model(net, nets.device, {"PERFORMANCE_HINT": "LATENCY"}).create_infer_request()
         run(folder, more[0], nets.find)
+    elif what == "find":
+        find(folder, more[0])
     elif what == "candidates":
         candidates(folder)
     elif what == "judge":
