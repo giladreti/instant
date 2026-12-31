@@ -237,7 +237,11 @@ class App:
             strip = d.pop("strip", None)
             with self.lock:
                 self.cards[n] = {**self.cards.get(n, {}), **d.pop("about", {}), **d, **({"strip": strip} if strip else {})}
-        self._done(p)
+        if error := self._done(p):
+            with self.lock:
+                for n in range(len(self.clips)):
+                    if "strip" not in self.cards.get(n, {}) and not self.closing:
+                        self.cards[n] = {"bad": error, **self.cards.get(n, {})}
         draft.trim()
 
     def want(self, clips):
@@ -1003,10 +1007,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply({"error": "wrong host"}, code=403)
         try:
             act()
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             self.close_connection = True
         except Exception as e:
-            with contextlib.suppress(BrokenPipeError, ConnectionResetError):          # the page may have left meanwhile
+            with contextlib.suppress(ConnectionError):          # the page may have left meanwhile
                 self.fault(e)
 
     def fault(self, e):
@@ -1162,10 +1166,13 @@ def server(target, out, port=8360):
     return s, app
 
 
-def serve(target, out, port=8360):
+def serve(target, out, port=8360, show=False):
     s, app = server(target, out, port)
     app.prepare()
     print(f"http://127.0.0.1:{s.server_address[1]}/  ({len(app.clips)} clips, exports go to {app.out}; Ctrl-C ends it)", flush=True)
+    if show:
+        import webbrowser
+        threading.Timer(.3, webbrowser.open, [f"http://127.0.0.1:{s.server_address[1]}/"]).start()
     signal.signal(signal.SIGTERM, signal.default_int_handler)          # `kill` ends exports too, like Ctrl-C
     try:
         s.serve_forever()

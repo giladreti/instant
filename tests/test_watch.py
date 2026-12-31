@@ -119,7 +119,7 @@ def test_keeps_the_computer_awake():
 
 def test_tells_when_the_computer_slept(monkeypatch):
     said, slept = [], iter([10., 10., 10., 500.])
-    monkeypatch.setattr(watch.system, "slept", lambda: next(slept)); monkeypatch.setattr(watch.subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+    monkeypatch.setattr(watch.system, "slept", lambda: next(slept)); monkeypatch.setattr(watch.system.subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(OSError()))
     with watch.awake(said.append): pass
     assert not said
     with watch.awake(said.append): pass

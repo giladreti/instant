@@ -127,8 +127,9 @@ Cannot be finished or checked without it; no hurry.
 
 ## 8b. For a friend's computer
 
-- [ ] **Easy to install and working on a computer we do not know** (the user, 2026-12-31: a friend, processor and graphics chip unknown). The C calculations ready-made in the package for any
-  64-bit Linux processor, a command that checks the computer and says what is missing, a clean way back on other graphics chips, and a short guide. The friend has plain Windows (the user, 2026-12-31), so it has to run natively there; tried in a virtual machine with `~/projects/windows`.
+- [ ] **Easy to install and working on a computer we do not know** (the user, 2026-12-31: a friend with a normal Windows PC, processor and graphics chip unknown). `tools/package.py` makes a zip with three files to
+  double-click ([guide](docs/install.md)); proved on a fresh Windows 10 in a virtual machine without a graphics chip. Open until the friend has run *Check this computer*: any graphics chip under Windows.
+- [ ] Windows: decode and encode in the graphics chip (D3D11VA, NVENC, AMF, Quick Sync are in the ffmpeg that comes along). First correct, then quick.
 
 ## 9. Housekeeping
 

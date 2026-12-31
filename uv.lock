@@ -103,6 +103,9 @@ dependencies = [
 parallax = [
     { name = "openvino" },
 ]
+processor = [
+    { name = "intel-opencl-rt", marker = "sys_platform == 'win32'" },
+]
 track = [
     { name = "openvino" },
 ]
@@ -120,6 +123,7 @@ requires-dist = [
     { name = "argcomplete", specifier = ">=3.9.3" },
     { name = "av", specifier = "==13.1.0" },
     { name = "imageio-ffmpeg", marker = "sys_platform == 'win32'", specifier = ">=0.8.2" },
+    { name = "intel-opencl-rt", marker = "sys_platform == 'win32' and extra == 'processor'", specifier = ">=2026.3.1" },
     { name = "numba", specifier = ">=0.68.1" },
     { name = "numpy", specifier = ">=2" },
     { name = "opencv-python-headless", specifier = "==4.11.0.86" },
@@ -129,7 +133,7 @@ requires-dist = [
     { name = "rich", specifier = ">=15" },
     { name = "rich-argparse", specifier = ">=1.8" },
 ]
-provides-extras = ["parallax", "track"]
+provides-extras = ["processor", "parallax", "track"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -137,6 +141,26 @@ dev = [
     { name = "pillow" },
     { name = "pytest" },
     { name = "scipy" },
+]
+
+[[package]]
+name = "intel-cmplr-lic-rt"
+version = "2026.3.1"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8f/3f/cebb32480ea3e7a211d2d80e734d71df5db9de96823a1a0eb0644ba1c146/intel_cmplr_lic_rt-2026.3.1-py2.py3-none-win_amd64.whl", hash = "sha256:7575abdfac391ceec2c06dead6d4466a3efb537c23349aae5d3a4e888d52cf18", size = 49549, upload-time = "2026-12-30T09:37:27.469Z" },
+]
+
+[[package]]
+name = "intel-opencl-rt"
+version = "2026.3.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "intel-cmplr-lic-rt", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux')" },
+    { name = "tbb", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux')" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/af/c5/b6a66ec142cb273db0a55b75ff148981a9d5dda51d2b4b392a5460bcd97e/intel_opencl_rt-2026.3.1-py2.py3-none-win_amd64.whl", hash = "sha256:3913cd6fc6fc4c8b3fae6c0ba2d0c9fc605038f90547e57c476aa486cf81b423", size = 119444278, upload-time = "2026-12-30T09:37:07.635Z" },
 ]
 
 [[package]]
@@ -479,6 +503,25 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/a1/93/8645e1107beb8e015895de3c2eb33c5f9345ba65507de2b81ace5ffc25d8/siphash24-1.9-cp313-cp313-win32.whl", hash = "sha256:44c5258b9d67824a92630fd246b88ff1256c08438d6ade60baa4c2a804880c58", size = 64527, upload-time = "2026-09-08T21:19:51.884Z" },
     { url = "https://files.pythonhosted.org/packages/b1/ae/0ae957dd525850e8eb6d4f107267202744468b55b06b70e09c8634266a90/siphash24-1.9-cp313-cp313-win_amd64.whl", hash = "sha256:1da60d05b6014b3a6946a9829d83359b21a7e104ab5cf71dd2d835c1b78a7ebd", size = 77233, upload-time = "2026-09-08T21:19:53.256Z" },
     { url = "https://files.pythonhosted.org/packages/ef/36/bcf842269f5d8674b214181cdd826a131b95eed4c185f602a9a1172d90be/siphash24-1.9-cp313-cp313-win_arm64.whl", hash = "sha256:b76b09fe8167a29524476eaa300e4b8ea8affd6c69aa11854cecd0ebc76534c1", size = 66200, upload-time = "2026-09-08T21:19:54.441Z" },
+]
+
+[[package]]
+name = "tbb"
+version = "2023.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "tcmlib", marker = "(platform_machine != 'aarch64' and sys_platform == 'linux') or (sys_platform != 'darwin' and sys_platform != 'linux')" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b1/0d/2f9f97ed42fc6960ca3a638dbbddccc32243565f955fb6436f60ac75854b/tbb-2023.3.0-py3-none-win_amd64.whl", hash = "sha256:5c17113101423a7ca6e6b5054ee45645f552c0c29d55c497d382dadf1bd8060c", size = 436888, upload-time = "2026-12-17T09:21:48.341Z" },
+]
+
+[[package]]
+name = "tcmlib"
+version = "1.7.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dd/95/bde5f9c26b551f5c52d56da0d7c9f86d1b9dd8f12d3fc6916236e7a97ea7/tcmlib-1.7.0-py2.py3-none-win_amd64.whl", hash = "sha256:ffef1e8368f110a31096314fad3de2177a89f5b030fa79ed2d1674f83011d208", size = 393446, upload-time = "2026-12-17T09:22:16.57Z" },
 ]
 
 [[package]]

@@ -11,3 +11,5 @@ dist/
 *.lrv
 .work
 kernel.errors.txt
+src/instant/ready/
+*.zip

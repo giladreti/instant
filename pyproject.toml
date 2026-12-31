@@ -19,6 +19,9 @@ dependencies = [
 instant = "instant.start:run"
 
 [project.optional-dependencies]
+processor = [
+    "intel-opencl-rt>=2026.3.1; sys_platform == 'win32'",
+]
 parallax = [
     "openvino>=2026.5.1",
 ]

@@ -8,13 +8,16 @@ Turns Insta360 clips (`.insv`) and photos (`.insp`) into finished films: 360 vid
 
 ## Start
 
-Linux with [uv](https://docs.astral.sh/uv/), a graphics chip with an OpenCL driver, and an ffmpeg that has `program_opencl` (tested: ffmpeg 6.1.1 on Intel graphics).
+**Windows:** unpack the zip you were given, double-click *Check this computer*, then *Start instant*. **Linux,** with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv sync
+uv run instant doctor                                  # what works on this computer, and what repairs the rest
 uv run instant web ~/Videos --out ~/Videos/exports     # the editor: http://127.0.0.1:8360/
 uv run instant video clip.insv out.mp4                 # or straight to a 5760x2880 video
 ```
+
+[Installing, step by step](docs/install.md), for Windows and Linux, with what it was tested on. `tools/package.py` makes the zip.
 
 ## The web editor
 
@@ -130,7 +133,7 @@ A few options, all off by default, use networks from Insta360's MediaSDK and nee
 
 ## More
 
-- [Using instant](docs/using.md): every feature and option · [What to use when](docs/what-to-use-when.md)
+- [Installing](docs/install.md) · [Using instant](docs/using.md): every feature and option · [What to use when](docs/what-to-use-when.md)
 - [Projects](docs/projects.md) · [Objects](docs/tracking.md) · [Small tools](docs/small-tools.md) · [Recording date](docs/date.md)
 - [How Insta360's MediaSDK works, and how closely this follows it](docs/sdk/README.md) · [our own methods](docs/own)
 - [How the film was made](film/README.md), and how to change it

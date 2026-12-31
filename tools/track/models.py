@@ -2,7 +2,8 @@
 # requires-python = ">=3.12,<3.14"
 # dependencies = [
 #   "torch==2.15.0", "torchvision", "transformers==5.10.1", "ultralytics==8.4.230", "openvino==2026.5.1", "onnx", "safetensors", "timm",
-#   "clip @ git+https://github.com/ultralytics/CLIP.git@7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40",
+#   "msvc-runtime==14.51.36231; sys_platform == 'win32'",
+#   "clip @ https://github.com/ultralytics/CLIP/archive/7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40.zip",
 # ]
 # [[tool.uv.index]]
 # name = "cpu"
@@ -28,6 +29,10 @@ import urllib.request
 from pathlib import Path
 
 os.environ.update(YOLO_AUTOINSTALL="false", YOLO_VERBOSE="false")
+if os.name == "nt":                                    # torch and OpenVINO need Microsoft's C++ runtime, which a fresh Windows lacks; once loaded, they find it
+    import ctypes
+    for n in ("msvcp140", "msvcp140_1", "msvcp140_atomic_wait", "vcruntime140_threads"):
+        ctypes.WinDLL(str(Path(sys.prefix, "Scripts", n + ".dll")))
 NAMES = ["person", "bicycle", "car", "motorcycle", "bus", "truck", "boat", "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe",
          "dolphin", "whale", "airplane", "kite", "sea stack", "rock in the sea", "island", "mountain peak"]
 SAM = "https://huggingface.co/facebook/sam2.1-hiera-tiny/resolve/main/"
@@ -182,12 +187,14 @@ KEPT = Path(os.environ.get("INSTANT_MODELS") or Path(os.environ.get("XDG_CACHE_H
 
 if __name__ == "__main__":
     KEPT.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=KEPT) as d:
+    with tempfile.TemporaryDirectory(dir=KEPT, ignore_cleanup_errors=True) as d:
         work, out = Path(d) / "work", Path(d) / "out"
         work.mkdir(), out.mkdir()
         fetch(work)
+        print("turning them into networks for this computer: some minutes, without a word", flush=True)
         follower(work, out)
         finder(work, out)
+        os.chdir(KEPT)                                            # Windows deletes no folder that somebody stands in
         for f in out.iterdir():
             os.replace(f, KEPT / f.name)
     print(f"the networks are in {KEPT}")

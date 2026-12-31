@@ -141,6 +141,8 @@ it is slower than `--fast`. How much both gain: [where the time goes](speed.md).
 `uv run` needs nothing else to be quick, but with a C compiler (`cc`), `pkg-config` and the headers of ffmpeg's libraries (on Ubuntu `gcc pkg-config libavformat-dev`) instant builds a few small libraries when they are
 first used, for decoding, encoding, the lens maps and the searches. Without them it does the same in another, slower way. Settings for looking into trouble: `INSTANT_NATIVE=no` (none of these), `INSTANT_KERNELS=ffmpeg` (the older programs for the graphics
 chip), `INSTANT_STITCH=ffmpeg` (ffmpeg stitches), `INSTANT_DECODE=cpu`. The pictures are the same with all of them.
+`INSTANT_DEVICE=part of a name` picks one of several graphics chips, or the processor where that has an OpenCL driver; there the pictures differ in the last bits ([how much](install.md#what-it-was-tested-on)).
+`uv run instant doctor` says what this computer has and what works.
 
 ## What matches the SDK
 
