@@ -245,7 +245,7 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             for t, seen in zip(times, b.js(f"{json.dumps(times)}.map(t=>pathAt({json.dumps(path)},t))")): assert all(abs(seen[k] - getattr(move.at(t), k)) < 1e-9 for k in seen), t       # the page has view.Move once more
             colour = "(gl.finish(),[...(p=>(gl.readPixels(cv.width>>1,cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p))(new Uint8Array(4))])"      # a slider shows at once, on the draft too
             before = b.js(colour); b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.wait("lattice.includes('exposure')"); time.sleep(.3); after = b.js(colour); assert after[1] < .7 * before[1] and "quick colours" in b.js("$('which').textContent")
-            b.click("#undo"); time.sleep(.2); assert b.js(colour) == before
+            b.click("#undo"); b.wait(f"{colour}.join()==='{','.join(map(str, before))}'")                                       # as long as a busy computer needs
             b.wait("tiles.size&&!tileQueue.length&&!busy"); r = b.js("(r=>[r.x,r.y,r.width])($('tl').getBoundingClientRect())")                                     # pictures above the timeline
             x = r[0] + r[2] * b.js("(([a,b])=>(.4-a)/(b-a))(range())"); b.drag((x, r[1] + 76), (x, r[1] + 76), steps=1)                                               # a keyframe clicked there is alone in the panel
             assert b.js("[selK,$('onekey').offsetHeight>0,$('theshot').offsetHeight,$('onename').textContent]") == [1, True, 0, "Keyframe 2 of 2"]

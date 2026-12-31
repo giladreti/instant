@@ -39,6 +39,6 @@ def test_frames(name, start, count, tmp_path): check(name, start, count, tmp_pat
 def test_flow(name, frames, tmp_path): check(name, frames[0], len(frames), tmp_path, "_nofs" not in name, "optflow")
 
 @pytest.mark.parametrize("name,frames", OTHER, ids=[r[0] for r in OTHER])
-def test_other(name, frames, tmp_path, monkeypatch):
+def test_other(name, frames, tmp_path, monkeypatch, networks):
     monkeypatch.setenv("INSTANT_SDK", str(SDK))
     check(name, frames[0], len(frames), tmp_path, "_nofs" not in name, KIND[name.split("_")[2]], "_fus_" in name, behind(name))

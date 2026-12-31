@@ -13,7 +13,7 @@ FRAMES, FLOW, OTHER = (f"end_to_end -k test_{k}" for k in ("frames", "flow", "ot
 SEAM = [FLOW, OTHER, "accessory", "photo", "agree", "autostitch", "known_answer", "full_size", "whole_export"]
 NONE = []
 # the first rule that fits counts; names without src/instant/
-RULES = [("tests/test_*.py", None), ("tests/conftest.py", ["shared_pictures", FRAMES, FLOW]), ("*.md", NONE), ("docs/*", NONE), (".gitignore", NONE), ("film/*", NONE), ("tools/oracle/*", NONE), ("tools/colour_*", ["colour_report"]), ("tools/run_tests.py", ["run_tests"]), ("tools/*", ["small_tools"]),
+RULES = [("tests/test_*.py", None), *((f, ["shared_pictures", FRAMES, FLOW, OTHER, "deflicker", "photo", "sdk_filters"]) for f in ("tests/conftest.py", "tests/kept_networks.py")), ("*.md", NONE), ("docs/*", NONE), (".gitignore", NONE), ("film/*", NONE), ("tools/oracle/*", NONE), ("tools/colour_*", ["colour_report"]), ("tools/run_tests.py", ["run_tests"]), ("tools/*", ["small_tools"]),
          ("page/*", ["web"]), ("web.py", ["web", "project"]), ("draft.py", ["web"]), *((f, ["command_line", "defaults", "small_tools", "project", "web", "export", "agree"]) for f in ("cli.py", "options.py", "names.py", "start.py")),
          *((f, ["command_line"]) for f in ("helping.py", "terminal.py")),
          ("project.py", ["project", "web", "chip"]), ("looks.py", ["looks", "web", "chip"]), ("kernels/looks.cl", ["looks"]), ("*enhance*", ["enhance", "looks", "rules", "chip"]), ("kernels/mean.cl", ["chip"]), ("picture.py", ["picture", "chip", "web"]), ("gyro.c", ["native", "gyro", "lock"]),
@@ -22,7 +22,7 @@ RULES = [("tests/test_*.py", None), ("tests/conftest.py", ["shared_pictures", FR
          ("autostitch.py", ["autostitch", "known_answer"]), ("parallax.py", ["parallax"]), ("dynamic.py", [OTHER, "accessory", "full_size", "guess"]), ("fusion.py", [OTHER, "accessory", "full_size"]),
          ("aistitch.py", [OTHER, "accessory", "photo", "full_size"]), ("optflow.py", [*SEAM, "parallax"]), ("fdsflow.py", SEAM), ("refine.py", ["photo", "accessory"]),
          ("block*.py", ["denoise", "full_size", "whole_export"]), ("denoise.py", ["denoise", "sdk_filters"]), ("photodenoise.py", ["photo"]), ("photo.py", ["photo"]), ("jpeg.py", ["photo"]),
-         ("coolingshell.py", ["coolingshell", "accessory", "guess"]), ("accessory.py", ["accessory", "guess", "defaults", "photo"]), ("guess.py", ["guess", "defaults", "web"]), ("keeper.py", ["keeper", "web"]),
+         ("coolingshell.py", ["coolingshell", "accessory", "guess"]), ("accessory.py", ["accessory", "guess", "defaults", "photo"]), ("guess.py", ["guess", "defaults", "web"]), ("keeper.py", ["keeper", "web", OTHER]),
          ("sdknet.py", ["sdknet", "keeper", "colorplus", "sdkdefringe", "deflicker", OTHER]), ("colorplus.py", ["colorplus", "sdk_filters"]), ("sdkdefringe.py", ["sdkdefringe", "sdk_filters"]),
          ("chip.py", ["chip", "export", "watch", "web", "whole_export"]), ("export.py", ["chip", "export", "gpu_encoder", "project", "whole_export"]), ("view.py", ["view", "project", "web"]), ("kernels/view.cl", ["view", "looks"]),
          ("watch.py", ["watch", "decode", "export"]), ("native.py", ["native", "chip", "decode", "gpu_encoder", "denoise", *SEAM]), ("decode*.*", ["chip", "decode", "whole_export"]), ("kernels/decoded.cl", ["chip", "decode"]), ("encode.c", ["chip", "gpu_encoder", "whole_export"]),

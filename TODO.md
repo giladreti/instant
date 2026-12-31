@@ -66,7 +66,7 @@ Exact comparisons protect the SDK's look. These protect everything else, so that
 - [x] **Rules for each step** (`tests/test_rules.py`): sliders, `enhance`, seam weights, denoise, fusion.
 - [x] **Runs that must agree** (`tests/test_agree.py`): twice the same command, one worker or five, GPU or CPU decoding, one frame alone or within a longer run.
 - [x] **Colour report**, no pass or fail ([how](docs/colour-report.md)): `tools/colour_report.py` renders chosen moments with two sets of options or two versions of the code, and writes a page with flat views side by side, a line to drag, and numbers.
-- [ ] **Faster tests** (the user, 2026-12-28: each new feature takes too long). Done: `tools/run_tests.py` runs only what a change can touch (the user's choice); `--all` once before a batch goes into `main`. The comparisons share their decoded pictures (`tests/conftest.py`, up to 5 GB in `.oracle/decoded`). Next: look at what is left with a profile, on a quiet computer. 23 groups, 1,123 tests, 44 minutes of test time, 23 on the clock when little else runs. Without dropping any: decode the few clips of the comparisons once and share the pictures; render captures of the same clip with one start; keep networks open between tests; a script that says which groups a change can touch.
+- [ ] **Faster tests** (the user, 2026-12-28: each new feature takes too long). Done: `tools/run_tests.py` runs only what a change can touch (the user's choice); `--all` once before a batch goes into `main`. The comparisons share their decoded pictures (`tests/conftest.py`, up to 5 GB in `.oracle/decoded`). Since 1 January 2027 the SDK's networks stay open from one comparison to the next (`networks` in `tests/conftest.py`: stitches, photos, deflicker, filters), and what the SDK and its networks answered is kept under the hash of the input and of the SDK's files (`tests/kept_networks.py`, `.oracle/sdk_answers`, `.oracle/network_answers`, 250 MB). On a busy computer, before and after: filters 358 to 88 s, deflicker 303 to 48, photos 253 to 110, other stitches 326 to 212. Next: look at what is left with a profile, on a quiet computer. 23 groups, 1,123 tests, 44 minutes of test time, 23 on the clock when little else runs. Without dropping any: decode the few clips of the comparisons once and share the pictures; render captures of the same clip with one start; keep networks open between tests; a script that says which groups a change can touch.
 - [x] **Click through the web page in a real browser.** Done with the new editor page; `tests/test_web.py` drives Chrome with a made-up clip. Not tried there: the options that need the MediaSDK, and `parallax`.
 
 ## 5. Editor features
@@ -124,6 +124,11 @@ Cannot be finished or checked without it; no hurry.
 - [ ] **HDR brackets:** one bracketed set of photos.
 - [ ] **`--accessory auto` with a real one**: a dive case on X4, X4 Air or X6, any clip in water, guard AS on an X4. The rules are the SDK's; what its classifier says of such pictures is not tried.
 - [ ] **Accessories without a comparison:** some X5 lens types (117, 118), ND filters on X5, guard S on X4 Air, X5 and X6.
+
+## 8b. For a friend's computer
+
+- [ ] **Easy to install and working on a computer we do not know** (the user, 2026-12-31: a friend, processor and graphics chip unknown). The C calculations ready-made in the package for any
+  64-bit Linux processor, a command that checks the computer and says what is missing, a clean way back on other graphics chips, and a short guide. The friend has plain Windows (the user, 2026-12-31), so it has to run natively there; tried in a virtual machine with `~/projects/windows`.
 
 ## 9. Housekeeping
 

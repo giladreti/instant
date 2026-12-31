@@ -11,6 +11,7 @@ from instant import adjust, blockdenoise, deflicker, detour, render, sdkdeflicke
 
 ROOT = Path(__file__).parent.parent
 O, SDK = ROOT / ".oracle", ROOT / ".sdk/sdk"
+pytestmark = pytest.mark.usefixtures("networks")
 CLIPS = dict(l.split("\t") for l in (O / "clips.txt").read_text().splitlines()) if (O / "clips.txt").exists() else {}
 
 

@@ -27,7 +27,7 @@ def test_refinement():
     assert n
 
 @pytest.mark.parametrize("d", sorted(p.name for p in (O / "out").glob("*") if list(p.glob("out.*"))))
-def test_pictures(d, tmp_path):
+def test_pictures(d, tmp_path, networks):
     f = next((O / "out" / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
     iso = re.search(r"iso\d+", d); c = render.Clip.open(O / f"on_{d[:3]}.insp" if "_on" in d else O / f"{iso[0]}_{d[:3]}.insp" if iso else photo(d)); c.accessory = 11 if "_acc" in d else 0
     c.save(b.shape[1::-1], out, "_off" not in d, "dynamic" if "_dyn" in d else "optflow" if "_opt" in d else "template", [*(colorplus.passes(lambda: sdknet.Colorplus(SDK), 1.) if "_cp" in d else []), *adjust.passes(SLIDERS.get(d, {}))], None, "_fus" in d, "_den" in d, "_shell" in d, SDK)
@@ -36,7 +36,7 @@ def test_pictures(d, tmp_path):
 
 # stitches_photo_NUMBER[_off][_acc][_fus][_full]
 @pytest.mark.parametrize("d", sorted(p.name for p in O.parent.glob("stitches_photo_*") if list(p.glob("out.*"))))
-def test_ai_stitch(d, tmp_path, monkeypatch):
+def test_ai_stitch(d, tmp_path, monkeypatch, networks):
     monkeypatch.setenv("INSTANT_SDK", str(SDK)); f = next((O.parent / d).glob("out.*")); b = cv2.imread(str(f)); out = tmp_path / f.name
     c = render.Clip.open(photo(d.split("_")[2])); c.accessory = 11 if "_acc" in d else 0
     c.save(b.shape[1::-1], out, "_off" not in d, "sdk-ai", (), None, "_fus" in d)

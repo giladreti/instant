@@ -1,9 +1,10 @@
 """The comparisons decode the same moments of the same few clips again and again, which was most of their time. Here they share the
-pictures, kept in .oracle/decoded. Not for tests of decoding, nor for whole exports: those go the whole way."""
-import os
+pictures, kept in .oracle/decoded. Not for tests of decoding, nor for whole exports: those go the whole way.
+The SDK's networks stay open from one comparison to the next, as the web page does it, and their answers are kept (kept_networks.py)."""
+import os, subprocess, sys
 from pathlib import Path
 import numpy as np, pytest
-from instant import render
+from instant import keeper, render
 
 ORACLE = Path(__file__).resolve().parent.parent / ".oracle"
 STORE, MOST = ORACLE / "decoded", 5 << 30                   # bytes
@@ -37,3 +38,14 @@ def shared(decode, store=STORE, most=MOST):
 @pytest.fixture(autouse=True)
 def share_pictures(request, monkeypatch):
     if ORACLE.is_dir() and request.module.__name__ not in OWN_WAY: monkeypatch.setattr(render, "_from_file", shared(render._from_file))
+
+
+@pytest.fixture(scope="module")
+def networks(tmp_path_factory):
+    """INSTANT_NETWORKS for tests that ask for it. In a process of its own, as it must not find itself; it ends with its input, so also when pytest is killed"""
+    path = tmp_path_factory.mktemp("keeper") / "networks"
+    p = subprocess.Popen([sys.executable, str(Path(__file__).with_name("kept_networks.py")), str(path), str(ORACLE / "network_answers")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={k: v for k, v in os.environ.items() if k != keeper.SOCKET})
+    assert p.stdout.readline() == b"on\n"
+    with pytest.MonkeyPatch.context() as m:
+        m.setenv(keeper.SOCKET, str(path)); yield path
+    p.stdin.close(); p.wait(30); p.stdout.close()
