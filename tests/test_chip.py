@@ -82,7 +82,7 @@ def test_film_ends_with_its_writer(made, tmp_path, monkeypatch):
 
 def test_goes_back_to_ffmpeg(made, tmp_path, monkeypatch, ways, capfd):
     """Where the chip cannot be used from here"""
-    a = export(made, tmp_path / "a", monkeypatch, "auto", stitch="template"); monkeypatch.setattr(chip, "_device", lambda cl: (_ for _ in ()).throw(chip.Lacks("a reason")))
+    a = export(made, tmp_path / "a", monkeypatch, "auto", stitch="template"); monkeypatch.setattr(chip, "devices", lambda cl: (_ for _ in ()).throw(chip.Lacks("a reason")))
     b = export(made, tmp_path / "b", monkeypatch, "auto", stitch="template")
     assert ways == ["own", "ffmpeg"] and (a == b).all() and "a reason" in capfd.readouterr().err
     with pytest.raises(ValueError, match="a reason"): export(made, tmp_path / "c", monkeypatch, "own", stitch="template")

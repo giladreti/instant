@@ -12,11 +12,12 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 import weakref
 
 import numpy as np
 
-from . import decoder, system
+from . import decoder, programs, system
 
 UNDER_WAY = 3                                  # pictures on the chip, or finished and waiting for the encoder
 LIMIT = 60                                     # seconds for a picture; one takes a tenth of a second
@@ -172,6 +173,14 @@ def load():
                 _device(cl)
 
 
+def exact(cl, device):
+    """Goes before a program. native_* are the instructions that the SDK gets on Intel's graphics chips, good to the last bits; other drivers may make them as rough as they like. Intel's
+    own for the processor is off by 5e-5 in 1 / x, which moved pixels by a third of a point, near the poles by more. So there the exact ones take their place"""
+    if device.type & cl.device_type.GPU and device.vendor_id == 0x8086:
+        return ""
+    return "#define native_recip(x) (1.0f / (x))\n" + "".join(f"#define native_{n} {n}\n" for n in ("rsqrt", "sqrt", "sin", "cos", "exp2", "log2")) + "#line 1\n"
+
+
 def devices(cl):
     """What OpenCL can draw with, the best first: graphics chips with memory of their own, then those that share the processor's, then the processor itself, slow but right. INSTANT_DEVICE: a part of the
     name of the only one to take"""
@@ -184,7 +193,25 @@ def devices(cl):
         if not found:
             raise Lacks(f"no graphics chip has a name with {name} in it, as INSTANT_DEVICE wants")
     kind = lambda d: 3 if "OpenCLOn12" in d.platform.name else 2 if not d.type & cl.device_type.GPU else 1 if d.host_unified_memory else 0          # OpenCLOn12: Microsoft's, on top of the others
-    return sorted((d for d in found if d.available and d.image_support), key=lambda d: (kind(d), -d.global_mem_size))
+    first = "" if name else kept()
+    return sorted((d for d in found if d.available and d.image_support), key=lambda d: (d.name.strip() != first, kind(d), -d.global_mem_size))
+
+
+def _choice():
+    return programs.home().with_name("device.txt")
+
+
+def kept():
+    """The name of the device that `instant doctor` found better than the one that would be first, or ''"""
+    try:
+        return _choice().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def keep(name):
+    _choice().parent.mkdir(parents=True, exist_ok=True)
+    _choice().write_text(name, encoding="utf-8")
 
 
 def _device(cl):
@@ -330,7 +357,9 @@ class Run:
                 else:
                     self._image(name, form, size)
             if s.text not in programs:
-                programs[s.text] = cl.Program(self.context, s.text).build()
+                with warnings.catch_warnings():            # some drivers talk while they build
+                    warnings.simplefilter("ignore", cl.CompilerWarning)
+                    programs[s.text] = cl.Program(self.context, exact(cl, self.line.device) + s.text).build()
             kernel, names = cl.Kernel(programs[s.text], s.kernel), [*(o[0] for o in outputs), *([] if ours else [None]), *s.inputs]
             some = any(isinstance(i, tuple) or i and (i in self.rings or i.startswith("=")) for i in names)
             if not some:
@@ -468,7 +497,7 @@ class Run:
 
     def _wait(self, events):
         """Not cl.wait_for_events: that would never come back from a chip that hangs"""
-        checks = 0
+        checks, limit = 0, LIMIT if self.line.device.type & 4 else 10 * LIMIT         # 4: a GPU. A slow processor may need a minute
         for e in events:
             while state := e.command_execution_status:             # 0 is done
                 if state < 0:
@@ -476,8 +505,8 @@ class Run:
                 if self.over.is_set():
                     return False
                 checks += 1
-                if checks * STEP > LIMIT:
-                    raise TimeoutError(f"the graphics chip has not finished a picture in {LIMIT} s{OTHERWISE}")
+                if checks * STEP > limit:
+                    raise TimeoutError(f"the graphics chip has not finished a picture in {limit} s{OTHERWISE}")
                 time.sleep(STEP)
         return True
 

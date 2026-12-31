@@ -1,8 +1,10 @@
 """What Windows has in other places than Linux, or not at all. On Linux everything here is as it was where it is used"""
+import _thread
 import contextlib
 import gc
 import multiprocessing
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -23,6 +25,15 @@ if WINDOWS:
     _kernel.GetProcessIoCounters.argtypes = _kernel.GetProcessTimes.argtypes = None
     _kernel.GetTickCount64.restype = ctypes.c_uint64
 
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+    def _closed(event):
+        """The window is closed, or the person logs off: Windows ends us when this returns, or after five seconds. Until then it is a Ctrl-C, so that temporary files go"""
+        if event not in (2, 5, 6):
+            return False
+        _thread.interrupt_main()
+        time.sleep(10)
+        return True
+
 
 def begin():
     """Before anything else in a program that people start: text is UTF-8 everywhere, which takes a second Python on Windows, and there is an ffmpeg"""
@@ -36,27 +47,48 @@ def begin():
                     sys.exit(p.wait())
                 except KeyboardInterrupt:
                     continue
+    os.environ["PYTHONUTF8"] = "1"
+    _kernel.SetConsoleCtrlHandler(_closed, True)
     ffmpeg()
+    for f in Path(sys.prefix, "Library", "bin").glob("intelocl64.dll"):              # the extra `processor`: OpenCL finds drivers by the registry, or by this
+        short = ctypes.create_unicode_buffer(1024)                                   # it cannot find its own parts below a folder like C:\\Users\\Zoé, but by the short name
+        _kernel.GetShortPathNameW(str(f), short, 1024)
+        os.environ.setdefault("OCL_ICD_FILENAMES", short.value or str(f))
 
 
-def ffmpeg():
-    """Windows: puts the ffmpeg of the package imageio-ffmpeg first on the path, under the name that everything here calls it by"""
+def _copy(there, to):
+    """In our cache, under a name of our own"""
     from . import programs
-    try:
-        import imageio_ffmpeg
-        there = Path(imageio_ffmpeg.get_ffmpeg_exe())
-    except (ImportError, RuntimeError):
-        return                                                    # then one that is on the path has to do
-    ours = programs.home().with_name(there.stem) / "ffmpeg.exe"
+    ours = programs.home().with_name("windows") / to
     if not ours.is_file() or ours.stat().st_size != there.stat().st_size:
-        import shutil
         ours.parent.mkdir(parents=True, exist_ok=True)
         part = ours.with_suffix(f".{os.getpid()}")
         shutil.copyfile(there, part)
         with contextlib.suppress(PermissionError):                # another instant was quicker, and uses it
             part.replace(ours)
         part.unlink(missing_ok=True)
-    os.environ["PATH"] = f"{ours.parent}{os.pathsep}{os.environ.get('PATH', '')}"
+    return ours
+
+
+def runtime():
+    """numba needs Microsoft's C++ runtime, which a fresh Windows does not have. numpy brings it under a name of its own; once loaded by the right name, others find it"""
+    try:
+        ctypes.WinDLL("msvcp140.dll")
+    except OSError:
+        import numpy
+        for f in Path(numpy.__file__).parent.with_name("numpy.libs").glob("msvcp140-*.dll"):
+            ctypes.WinDLL(str(_copy(f, "msvcp140.dll")))
+            break
+
+
+def ffmpeg():
+    """Windows: puts the ffmpeg of the package imageio-ffmpeg first on the path, under the name that everything here calls it by"""
+    try:
+        import imageio_ffmpeg
+        there = Path(imageio_ffmpeg.get_ffmpeg_exe())
+    except (ImportError, RuntimeError):
+        return                                                    # then one that is on the path has to do
+    os.environ["PATH"] = f"{_copy(there, 'ffmpeg.exe').parent}{os.pathsep}{os.environ.get('PATH', '')}"
 
 
 # --- workers

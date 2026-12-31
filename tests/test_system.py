@@ -1,5 +1,6 @@
 """What was made for Windows, as far as it can be tried here: threads in place of forked workers, PyAV in place of ffprobe, one of several graphics chips, names that OpenCV does not know"""
-import json, subprocess
+import json, re, subprocess
+from pathlib import Path
 from types import SimpleNamespace as Some
 import numpy as np, pytest
 from instant import chip, picture, probe, render, system
@@ -66,3 +67,22 @@ def test_a_chip_that_fails_is_left(made, tmp_path, monkeypatch, capfd):
 @pytest.mark.skipif(not one_chip(), reason="needs a graphics chip with OpenCL")
 def test_without_named_pipes(made, tmp_path, monkeypatch):
     a = export(made, tmp_path / "a", monkeypatch, fusion=True); monkeypatch.setattr(system, "FIFOS", False); monkeypatch.setenv("INSTANT_WORKERS", "threads"); b = export(made, tmp_path / "b", monkeypatch, fusion=True); assert (a == b).all()
+
+
+def test_rough_functions_only_where_they_are_the_sdks():
+    """Another driver's native_recip moved pixels: exact ones there, and not a letter more on Intel's graphics chips"""
+    cl = type("cl", (), {"device_type": type("t", (), {"GPU": 4, "CPU": 2})}); device = lambda kind, maker: type("D", (), {"type": kind, "vendor_id": maker})
+    assert chip.exact(cl, device(4, 0x8086)) == ""
+    text = "".join(f.read_text() for f in sorted((Path(chip.__file__).parent / "kernels").glob("*.cl")))
+    for d in (device(2, 0x8086), device(4, 0x10de), device(4, 0x1002)): assert all(f"#define {n}" in chip.exact(cl, d) for n in {*re.findall(r"native_[a-z0-9]+", text)})
+
+
+def test_the_zip_for_others_has_no_pictures_and_notes(monkeypatch):
+    """docs/media, docs/own and docs/sdk hold pictures and numbers of the clips of whoever packs it"""
+    import subprocess
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent; monkeypatch.syspath_prepend(str(root / "tools")); import package
+    has = package.wanted(subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.splitlines())
+    assert {"docs/install.md", "docs/using.md", "src/instant/chip.py", "tools/windows/prepare.cmd", "uv.lock"} <= set(has)
+    assert {Path(f).suffix for f in has} <= {".py", ".c", ".h", ".cl", ".md", ".cmd", ".toml", ".lock", ".js", ".css", ".html", ".json", ".svg"}, sorted({Path(f).suffix for f in has})
+    assert not [f for f in has if f.startswith(("docs/own/", "docs/sdk/", "docs/media/", "tests/"))]
