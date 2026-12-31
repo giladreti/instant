@@ -31,9 +31,11 @@ def test_without_a_chip(monkeypatch, tmp_path):
 
 @chip
 def test_fast(made, tmp_path):
-    """The chip's encoder and nothing else; in our own process as by the command line of ffmpeg"""
-    for name, options in (("a", ["--fast"]), ("b", ["--codec", export.GPU])): instant("video", made["shaking"], tmp_path / f"{name}.mp4", "--count", 6, "--size", "1024x512", *options)
-    assert (tmp_path / "a.mp4").read_bytes() == (tmp_path / "b.mp4").read_bytes()
+    """The chip's quick encoder: every picture in its place and near to the usual one's, over several groups and with other bitrates; also in a film"""
+    for rate in ("3M", "20M"):
+        for name, options in (("a", ["--fast"]), ("b", ["--codec", export.GPU])): instant("video", made["shaking"], tmp_path / f"{name}.mp4", "--count", 6, "--size", "1024x512", "--no-flowstate", "--bitrate", rate, *options)
+        (a, p), (b, q) = (looked(tmp_path / f"{n}.mp4") for n in "ab"); assert a["nb_read_packets"] == "6" and all(a[k] == b[k] for k in ("codec_name", "pix_fmt", "color_range", "color_space", "codec_tag_string"))
+        assert np.abs((p - q).mean(1)).max() < .5 and all(2 * np.abs(p[i] - q[i]).mean() < np.abs(p[i] - q[i - 1]).mean() for i in range(1, 6))
     (tmp_path / "p.json").write_text(json.dumps({"instant": 1, "clip": str(made["shaking"]), "size": "1024x512", "options": {"crf": 20}, "shots": [{"name": "a", "start": 0, "end": .2}]}))
     instant("render", tmp_path / "p.json", "--fast", "-o", tmp_path); assert looked(tmp_path / "a.mp4")[0]["codec_name"] == "hevc"
 
@@ -53,3 +55,17 @@ def test_a_film_of_two_shots(made, tmp_path):
     (a, p), (b, q) = (looked(tmp_path / f"{c}.mp4") for c in ("libx265", export.GPU))
     assert b["codec_name"] == "hevc" and a["color_range"] == b["color_range"] == "pc" and p.shape == q.shape
     assert np.abs((p - q).mean(1)).max() < .3 and p[0].mean() < p[2].mean() - 5            # a wrong range would move the mean; the first is darker
+
+@chip
+def test_quick_keeps_the_bitrate(tmp_path):
+    """Easy pictures, then hard ones, then easy ones: the groups' qualities differ, and still all of it decodes, near to what went in and near to the bitrate"""
+    clip = argparse.Namespace(rate="30", bitrate=8000000, full_range=True, space=("bt709",)); out, n = tmp_path / "q.mp4", 240; w, h = SIZE
+    options = export.quick(clip, SIZE); direct = export._direct(options, clip, SIZE, False, 0, [], [str(out)]); assert direct and options[-1] == "8"
+    r = np.random.default_rng(1); ramp = np.add.outer(np.arange(h) // 4, np.arange(w) // 8).astype(np.uint8); rough = r.integers(0, 40, (8, h, w), np.uint8)
+    luma = [ramp + (rough[i % 8] if 80 <= i < 160 else 0) + i % 7 for i in range(n)]; p = direct.begin(subprocess.PIPE)
+    with direct.open(p.stdin.fileno()) as give:
+        for y in luma: give(np.concatenate([y.astype(np.uint8).ravel(), np.full(w * h // 2, 128, np.uint8)]))
+    p.stdin.close(); assert p.wait() == 0
+    said = subprocess.run(["ffmpeg", "-v", "error", "-i", out, "-f", "null", "-"], capture_output=True, text=True).stderr; s, seen = looked(out); assert not said and len(seen) == n
+    off = [np.abs(seen[i][:w * h] - luma[i].ravel()).mean() for i in range(n)]; assert max(off[:80] + off[170:]) < 6 and max(off) < 14
+    size = out.stat().st_size * 8 / 8; assert .3 * 8e6 < size < 1.35 * 8e6

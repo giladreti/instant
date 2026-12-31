@@ -114,7 +114,7 @@ def test_interrupted(made, tmp_path):
     p = subprocess.Popen([sys.executable, "-m", "instant", "video", made["shaking"], tmp_path / "o.mp4", "--plain", "--size", "5760x2880", "--progress"], stderr=subprocess.PIPE, text=True,
                          start_new_session=True, env={**os.environ, "INSTANT_STITCH": "own"})
     for line in p.stderr:
-        if line.startswith("frame 4"): break
+        if line.startswith("frame 1"): break                    # the clip is short
     group = os.getpgid(p.pid); os.killpg(group, signal.SIGINT); assert p.wait(20) != 0
     time.sleep(.5)
     with pytest.raises(ProcessLookupError): os.killpg(group, 0)

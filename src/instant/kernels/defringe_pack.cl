@@ -7,7 +7,7 @@ kernel void defringe_pack(write_only image2d_t luma, write_only image2d_t chroma
 #if DEEP
     s[i] = opened(rint(v * 65535.0f / 64.0f), 1);
 #else
-    s[i] = opened(rint(clamp(v, 0.0f, 1.0f) * 255.0f), 0);
+    s[i] = opened(rt_unorm8(v), 0);                  /* write_imagef stores the same: tests/test_own_kernels.py */
 #endif
   }
   pack_four(luma, chroma, c, s);

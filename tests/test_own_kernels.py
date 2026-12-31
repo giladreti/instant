@@ -26,3 +26,14 @@ kernel void means(global int *wrong) {                                  /* every
     for kernel, size in ((p.weights, (2201, 4096)), (p.means, (7 * 256, 1025 if deep else 257))):
         wrong = np.zeros(1, np.int32); b = cl.Buffer(context, cl.mem_flags.READ_WRITE | cl.mem_flags.COPY_HOST_PTR, hostbuf=wrong)
         kernel(line, size, None, b); cl.enqueue_copy(line, wrong, b); assert wrong[0] == 0
+
+def test_what_a_picture_stores():
+    """rt_unorm8 is what write_imagef makes of a number, too, so a kernel can go on without the picture: all numbers next to a step and many others"""
+    import pyopencl as cl
+    mesa = Path(blockdenoise.__file__).with_name("kernels").joinpath("mesa.cl").read_text()
+    text = mesa + "kernel void both(write_only image2d_t im, global const float *v, global uchar *own) { int2 p = (int2)(get_global_id(0), get_global_id(1)); float x = v[p.y * 1024 + p.x]; write_imagef(im, p, (float4)(x)); own[p.y * 1024 + p.x] = rt_unorm8((float3)(x)).x; }"
+    steps = ((np.arange(255) + .5) / 255).astype(np.float32).view(np.int32)[:, None] + np.arange(-20000, 20000, 7); v = np.concatenate([steps.view(np.float32).ravel(), np.random.default_rng(0).uniform(-.1, 1.1, 2 ** 20).astype(np.float32)])
+    v = np.resize(v, (len(v) // 1024 + 1, 1024)); device = chip._device(cl); context = cl.Context([device]); line = cl.CommandQueue(context); f = cl.mem_flags
+    im = cl.create_image(context, f.READ_WRITE, cl.ImageFormat(cl.channel_order.RGBA, cl.channel_type.UNORM_INT8), shape=v.shape[::-1]); own, seen = np.empty(v.shape, np.uint8), np.empty((*v.shape, 4), np.uint8); out = cl.Buffer(context, f.READ_WRITE, own.nbytes)
+    cl.Program(context, text).build().both(line, v.shape[::-1], None, im, cl.Buffer(context, f.READ_ONLY | f.COPY_HOST_PTR, hostbuf=v), out)
+    cl.enqueue_copy(line, own, out); cl.enqueue_copy(line, seen, im, origin=(0, 0), region=v.shape[::-1]); assert (own == seen[..., 0]).all() and len(np.unique(own)) == 256

@@ -52,7 +52,7 @@ def quick(clip, size, bitrate=None, ten=False):
     test = ["ffmpeg", "-v", "quiet", "-nostdin", "-init_hw_device", f"vaapi=va:{DEVICE}", "-f", "lavfi", "-i", f"color=s={size[0]}x{size[1]}:r=30", "-vf", f"format={form},hwupload=derive_device=vaapi",
             "-frames:v", "1", "-c:v", GPU, "-b:v", "20M", "-f", "null", "-"]
     if DEVICE.exists() and not subprocess.run(test).returncode:
-        return encoder(clip, GPU, bitrate, ten)
+        return [*encoder(clip, GPU, bitrate, ten)[:-1], "8"]           # beyond the driver's quickest: encode.c then takes the chip's low power encoder, ffmpeg goes back to 7
     options = encoder(clip, "libx264", bitrate, ten)
     options[options.index("-preset") + 1] = "superfast"
     return options

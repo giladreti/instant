@@ -83,10 +83,10 @@ def test_picture_that_the_chip_does_not_decode(made, tmp_path, monkeypatch, capf
     from instant import decoder; from test_chip import export
     if not decoder.native.library("decode", "libavformat", "libavcodec", "libavutil") or not render._on_gpu(render.Clip.open(made["shaking"])): pytest.skip("no decoder of our own here")
     alone = render._alone; monkeypatch.setattr(render, "_alone", lambda: alone(True))          # another test may be decoding now
-    a = export(made, tmp_path / "a", monkeypatch, stitch="template"); image, n = decoder.Decoder._image, [0]
+    a = export(made, tmp_path / "a", monkeypatch, stitch="template"); image, n = decoder.Surfaces.planes, [0]
     def broken(self, *k):
         n[0] += 1
         if n[0] > 12: raise RuntimeError("no such picture")
         return image(self, *k)
-    monkeypatch.setattr(decoder.Decoder, "_image", broken); b = export(made, tmp_path / "b", monkeypatch, stitch="template")
+    monkeypatch.setattr(decoder.Surfaces, "planes", broken); b = export(made, tmp_path / "b", monkeypatch, stitch="template")
     assert n[0] == 13 and (a == b).all() and "the CPU goes on" in capfd.readouterr().err
