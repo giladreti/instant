@@ -4,6 +4,7 @@ goes through the table (kernels/adjust.cl). Colours are in the order blue, green
 import ctypes
 import ctypes.util
 import math
+import os
 from pathlib import Path
 
 import cv2
@@ -13,7 +14,7 @@ from .names import SLIDERS
 
 F = np.float32
 KERNEL = Path(__file__).parent / "kernels" / "adjust.cl"
-_m = ctypes.CDLL(ctypes.util.find_library("m"))
+_m = ctypes.CDLL("ucrtbase" if os.name == "nt" else ctypes.util.find_library("m"))
 
 
 def _single(name, n):

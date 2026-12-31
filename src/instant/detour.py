@@ -1,15 +1,13 @@
 """Steps of the SDK in a video export that need the CPU. They work on the picture in YUV, between two ffmpegs: the first renders up to the
 step, the second goes on from there; with two steps there is a third. (One ffmpeg that also gets something back from what it gave out stops: version 6 waits for it.)"""
 import collections
-import contextlib
-import fcntl
 import os
 import subprocess
 import threading
 
 import numpy as np
 
-from . import programs
+from . import programs, system
 
 # All on the CPU. step: a generator over the pictures, (rows, columns) arrays, that gives as many
 OnCpu = collections.namedtuple("OnCpu", "step")
@@ -47,8 +45,7 @@ class Apart:
 
     def __init__(self, first, coder, pass_fds=(), **pipes):
         get, give = os.pipe()
-        with contextlib.suppress(OSError):                         # no more than so much for one user
-            fcntl.fcntl(give, fcntl.F_SETPIPE_SZ, 1 << 20)
+        system.widen(give)
         self.first = subprocess.Popen([*first, "-map", "[out]", "-fps_mode", "passthrough", "-avioflags", "direct", "-f", "rawvideo", f"pipe:{give}"], pass_fds=[give, *pass_fds], **pipes)
         self.second = subprocess.Popen(coder, stdin=get)
         os.close(get)

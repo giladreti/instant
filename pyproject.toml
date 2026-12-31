@@ -2,7 +2,7 @@
 name = "instant"
 version = "0.1.0"
 description = "Insta360 stitcher (CLI and web UI) that reproduces the MediaSDK pipeline step by step with ffmpeg and OpenCL"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.14"
 dependencies = [
     "argcomplete>=3.9.3",
     "av==13.1.0",
@@ -12,6 +12,7 @@ dependencies = [
     "pyopencl>=2026.1.5",
     "rich>=15",
     "rich-argparse>=1.8",
+    "imageio-ffmpeg>=0.8.2; sys_platform == 'win32'",
 ]
 
 [project.scripts]

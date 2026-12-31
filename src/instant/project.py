@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import adjust, export, render as stitcher, sdknet, view, watch
+from . import adjust, export, render as stitcher, sdknet, system, view, watch
 
 VERSION = 1
 SPEEDS = .5, 20
@@ -451,7 +451,8 @@ def _film(cli, clip, shots, path, step, note, alone):
     size, new = shots[0].size, path.with_name(f".{path.stem}.part.mp4")
     with tempfile.TemporaryDirectory(prefix="instant-") as d:
         fifo, voice = Path(d, "pictures"), Path(d, "sound.m4a")
-        os.mkfifo(fifo)
+        if system.FIFOS:
+            os.mkfifo(fifo)
         loud = any(s.options.sound != "none" for s in shots)
         if loud:
             export.apart(_sound, clip, shots, voice)

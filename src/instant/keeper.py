@@ -8,6 +8,8 @@ import socket
 import threading
 import time
 
+from . import system
+
 SOCKET = "INSTANT_NETWORKS"
 MOST, IDLE = 3, 300                            # networks that wait for the next program, and for how many seconds
 PATIENCE = 5                                   # seconds to wait for a network that another program is using, before a second one is opened
@@ -41,7 +43,7 @@ class Link:
 def ask(sizes, *key):
     """The keeper's network, or None where there is no keeper. sizes: bytes of its input and output; key: the arguments of sdknet.Network"""
     path = os.environ.get(SOCKET)
-    if not path:
+    if not path or system.WINDOWS:
         return None
     s = socket.socket(socket.AF_UNIX)
     try:
@@ -65,6 +67,10 @@ class Keeper:
         """path: of the socket, in a folder that only the user can enter; start: sdknet.Network"""
         self.path, self.start, self.idle = str(path), start, idle
         self.free, self.busy, self.change, self.over = {}, [], threading.Condition(), False          # key -> (network, since when), oldest first
+        if system.WINDOWS:                     # no networks of the SDK there, and none of these sockets
+            self.server = contextlib.nullcontext()
+            self.server.close = lambda: None
+            return
         self.server = socket.create_server(self.path, family=socket.AF_UNIX)
         for work in self._accept, self._tidy:
             threading.Thread(target=work, daemon=True).start()

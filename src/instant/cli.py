@@ -8,11 +8,11 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-import cv2
 import numpy as np
 
 from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, finder, fog, guess, lampflicker, looks, meta, objects, parallax, photodenoise, player, project, redate, render, sdkdeflicker, sdkdefringe, sdknet, sheet, sphere, suggest, terminal, track, view, watch, web
 from .names import DEFRINGE
+from .picture import write as write_picture
 from .options import clip_options, parser, size, stitch_options          # which others look for here
 from .start import main
 from .terminal import note
@@ -294,8 +294,7 @@ def find(a):
         for t in times:
             f = c.frame(int(t * float(c.rate)))
             rows.append(objects.drawn(f.panorama(a.width), [(o.name, x) for o in found if (x := o.at(t) if whole else o.sights[0][1])]))
-        if not cv2.imwrite(a.picture, np.vstack(rows)[..., ::-1]):
-            raise ValueError(f"could not write {a.picture}")
+        write_picture(a.picture, np.vstack(rows)[..., ::-1])
     if a.json:
         return print(json.dumps([o.told() for o in found]))
     print(f"{'':16} sure   yaw pitch   size in degrees" + "   in sight, seconds" * whole if found else "nothing found; instant track can follow other things, too, by --yaw and --pitch")

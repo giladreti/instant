@@ -1,13 +1,12 @@
 """Shots proposed for a clip: where something moves, see docs/small-tools.md. It finds movement and knows nothing of what is interesting:
 a flag in the wind counts, a view does not, and what is near a walking camera moves, too. A start for a project file, not an edit."""
-import json
 import subprocess
 from fractions import Fraction
 
 import cv2
 import numpy as np
 
-from . import draft, project
+from . import draft, probe, project
 
 F = np.float32
 SAMPLES = 5                                    # pictures a second
@@ -39,8 +38,7 @@ def changed(a, b):
 
 def movement(clip, source, progress=None):
     """(seconds, changes (n, rows, 360)) of the whole clip, from its small copy"""
-    s = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate", "-of", "json", str(source)], capture_output=True, text=True, check=True).stdout)["streams"][0]
-    rate, table, turns = Fraction(s["r_frame_rate"]), draft.table(clip), draft.turns(clip)
+    rate, table, turns = Fraction(probe.video(source)["r_frame_rate"]), draft.table(clip), draft.turns(clip)
     step, (w, h) = max(1, round(rate / SAMPLES)), (800, 400)
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-threads", "2", "-i", str(source), "-map", "0:v:0", "-vf", rf"select=not(mod(n\,{step})),scale={w}:{h}:flags=area,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo", "-"], stdout=subprocess.PIPE)
     seconds, out, before = [], [], None

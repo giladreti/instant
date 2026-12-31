@@ -1,18 +1,14 @@
 """Stitching a clip through ffmpeg: the maps are computed here, the pixels in program_opencl kernels."""
 import collections
 import contextlib
-import fcntl
-import gc
 import itertools
-import json
-import multiprocessing
 import os
 import queue
 import subprocess
 import sys
 import tempfile
 import threading
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from fractions import Fraction
@@ -20,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import accessory, aistitch, alpha, autostitch, blockdenoise, chip, color, coolingshell, defringe, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, picture, programs, tap, view, watch
+from . import accessory, aistitch, alpha, autostitch, blockdenoise, chip, color, coolingshell, defringe, detour, dynamic, export, flowstate, fusion, gyro, lens, mask, mesh, meta, optflow, parallax, picture, probe, programs, system, tap, view, watch
 
 F = np.float32
 MAP = 200, 100
@@ -103,8 +99,7 @@ class Clip:
             from .photo import Photo
             return Photo.open(path)
         m = meta.read(path)
-        streams = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)],
-                                            capture_output=True, text=True, check=True).stdout)["streams"]
+        streams = probe.streams(path)
         s, a = ([x for x in streams if x["codec_type"] == t] for t in ("video", "audio"))
         if not s:
             raise ValueError("there are no pictures in this clip: the recording is empty or was cut off")
@@ -245,6 +240,7 @@ def _on_gpu(clip):
 def _alone(wait=False):
     """Whether this is the only instant of this user that decodes on the GPU now. Intel's video engine hangs when two programs decode
     large pictures at once, which costs each of them many seconds; the CPU is quicker then."""
+    import fcntl                               # not on Windows, where nothing here decodes on the GPU
     with open(Path(tempfile.gettempdir()) / f"instant-decoder-{os.getuid()}", "a") as f:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
@@ -644,9 +640,10 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
         stitcher = programs.file(d, "stitch", kernels(stitched, look is not None))
         rgba = "rgba64le" if deep else "rgba"
         pipes, pictures = [d / "params", d / "maps", d / "gains"][:len(first)], d / "pictures"
-        os.mkfifo(pictures)
+        if system.FIFOS:
+            os.mkfifo(pictures)
         if moving:
-            for p in pipes:
+            for p in pipes if system.FIFOS else ():
                 os.mkfifo(p)
         else:
             for p, a in zip(pipes, first):
@@ -750,7 +747,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                 raise subprocess.CalledProcessError(code, "ffmpeg")
             if late:
                 raise late
-        shown = _Pipe(pictures, 0 if looks else 3, False)
+        shown = _Pipe(pictures, 0 if looks else 3, False) if system.FIFOS else chip.Feed()
         ends.callback(shown.release)
         if not moving:
             p, _, guard = go()
@@ -764,7 +761,7 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
                     p.wait()
                 guard.close()
             return finish(code, guard)
-        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork"), initializer=gc.freeze) as pool:
+        with system.workers(workers) as pool:
             if looks:
                 jobs = _follow(seam, fuse, pool, clip, start, count, workers, ends, lambda plane: shown.put(plane), lambda: _decoded(clip, start, count, p))
             else:

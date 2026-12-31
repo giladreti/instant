@@ -3,7 +3,6 @@ and the graphics chip share. ffmpeg only decodes and encodes. See docs/speed.md"
 import collections
 import contextlib
 import ctypes
-import fcntl
 import gc
 import mmap
 import os
@@ -17,11 +16,12 @@ import weakref
 
 import numpy as np
 
-from . import decoder
+from . import decoder, system
 
 UNDER_WAY = 3                                  # pictures on the chip, or finished and waiting for the encoder
 LIMIT = 60                                     # seconds for a picture; one takes a tenth of a second
 STEP = .001
+OTHERWISE = "; INSTANT_STITCH=ffmpeg stitches another way" if system.FIFOS else "; try again, or name another chip with INSTANT_DEVICE (instant doctor lists them)"
 FORMS = {"gray": ("R", "UNORM_INT8", 1), "gray16le": ("R", "UNORM_INT16", 2), "grayf32le": ("R", "FLOAT", 4), "rgba": ("RGBA", "UNORM_INT8", 4), "rgba64le": ("RGBA", "UNORM_INT16", 8),
          "ya8": ("RG", "UNORM_INT8", 2), "ya16le": ("RG", "UNORM_INT16", 4), "rgbaf32le": ("RGBA", "FLOAT", 16)}     # by ffmpeg's names
 
@@ -85,6 +85,8 @@ def wanted():
     how = os.environ.get("INSTANT_STITCH", "auto")
     if how not in ("auto", "own", "ffmpeg"):
         raise ValueError("INSTANT_STITCH must be auto, own or ffmpeg")
+    if how == "ffmpeg" and not system.FIFOS:
+        raise ValueError("INSTANT_STITCH=ffmpeg is not for Windows")
     return how != "ffmpeg"
 
 
@@ -95,16 +97,31 @@ def left(why):
 
 
 # A forked process must not tidy up what is left of an export here: it would give the driver's pictures back through the same file, and take them from this process
-os.register_at_fork(after_in_child=gc.freeze)
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=gc.freeze)
 
 
 def start(*a, **k):
     """A Run, or None if ffmpeg has to do it. Only when the workers have been forked: what a driver holds does not survive that"""
     try:
-        return Run(*a, **k)
-    except Lacks as e:
-        left(e)
-        print(f"instant: ffmpeg stitches, which is slower: {e}", file=sys.stderr, flush=True)
+        import pyopencl as cl
+        found, why = devices(cl) or [None], []
+    except (ImportError, Lacks) as e:
+        found, why = [], [str(e)]
+    for device in found:
+        try:
+            run = Run(*a, **k, device=device)
+        except Lacks as e:
+            why.append(f"{device.name.strip()}: {e}" if device and len(found) > 1 else str(e))
+            continue
+        if why:
+            print(f"instant: {device.name.strip()} draws the pictures, because of {'; '.join(why)}", file=sys.stderr, flush=True)
+        return run
+    why = "; ".join(why)
+    left(why)
+    if not system.FIFOS:                       # ffmpeg cannot help there
+        raise ValueError(f"the pictures cannot be drawn on this computer: {why}. `instant doctor` says what to do")
+    print(f"instant: ffmpeg stitches, which is slower: {why}", file=sys.stderr, flush=True)
 
 
 class Taker:
@@ -137,10 +154,10 @@ class Taker:
         self.end(-9)
 
 
-def one(picture, steps):
-    """[a single picture, uint8 RGBA (h, w, 4), after these steps from `in` to `out`], or None as `start`"""
+def one(picture, steps, tables=()):
+    """[a single picture, uint8 RGBA (h, w, 4), after these steps from `in` to `out`], or None as `start`. tables: as for Run"""
     made = []
-    if run := start([(("in",), picture.shape[:2])], "rgba", [], steps, 1, Taker(lambda pictures: made.extend(np.array(p) for p in pictures)), False):
+    if run := start([(("in",), picture.shape[:2])], "rgba", tables, steps, 1, Taker(lambda pictures: made.extend(np.array(p) for p in pictures)), False):
         run.pictures.put(np.ascontiguousarray(picture))
         run.wait()
         return made
@@ -155,12 +172,24 @@ def load():
                 _device(cl)
 
 
+def devices(cl):
+    """What OpenCL can draw with, the best first: graphics chips with memory of their own, then those that share the processor's, then the processor itself, slow but right. INSTANT_DEVICE: a part of the
+    name of the only one to take"""
+    try:
+        found = [d for p in cl.get_platforms() for d in p.get_devices()]
+    except cl.Error:                           # that is how it says that there is no driver
+        found = []
+    if name := os.environ.get("INSTANT_DEVICE", "").strip().lower():
+        found = [d for d in found if name in d.name.lower()]
+        if not found:
+            raise Lacks(f"no graphics chip has a name with {name} in it, as INSTANT_DEVICE wants")
+    kind = lambda d: 3 if "OpenCLOn12" in d.platform.name else 2 if not d.type & cl.device_type.GPU else 1 if d.host_unified_memory else 0          # OpenCLOn12: Microsoft's, on top of the others
+    return sorted((d for d in found if d.available and d.image_support), key=lambda d: (kind(d), -d.global_mem_size))
+
+
 def _device(cl):
-    found = [d for p in cl.get_platforms() for d in p.get_devices(cl.device_type.GPU)]
-    if len(found) != 1:                        # ffmpeg, too, wants a single one
-        raise Lacks(f"{len(found)} graphics chips with OpenCL")
-    if not found[0].image_support or not found[0].host_unified_memory:
-        raise Lacks("the graphics chip has memory of its own")
+    if not (found := devices(cl)):
+        raise Lacks("no graphics chip with an OpenCL driver")
     return found[0]
 
 
@@ -184,7 +213,8 @@ class Memory:
 
     def _make(self, size):
         cl, pages = self.cl, mmap.mmap(-1, -(-size // 4096) * 4096)
-        pages.madvise(mmap.MADV_DONTFORK)
+        if hasattr(mmap, "MADV_DONTFORK"):
+            pages.madvise(mmap.MADV_DONTFORK)
         flags = cl.mem_flags.READ_WRITE | cl.mem_flags.USE_HOST_PTR
         whole = np.frombuffer(pages, np.uint8)
         at = whole.ctypes.data
@@ -214,6 +244,9 @@ class Memory:
 def _resets():
     """How often the kernel had to stop work of this process on Intel's graphics chip because it hung: pictures may be wrong then"""
     n = 0
+    if system.WINDOWS:
+        return n
+    import fcntl
     for f in os.listdir("/proc/self/fd"):
         with contextlib.suppress(OSError):
             if not os.readlink(f"/proc/self/fd/{f}").startswith("/dev/dri/renderD"):
@@ -229,9 +262,9 @@ class Run:
     steps: up to the picture `out`, a grey one with the bytes for the encoder; ahead: how many planes may wait, 0 for any number
     cut: a detour.OnGpu between the steps, which are two lists then: the first ends with the picture `half`, which goes to the processor. In the second,
     `numbers` is what comes back, and an input (name, n) is a picture of the first part, n frames later
-    decode: whether to have a `decoder`, if there can be one"""
+    decode: whether to have a `decoder`, if there can be one; device: one of `devices`"""
 
-    def __init__(self, planes, form, tables, steps, count, coder, moves=True, ahead=0, cut=None, decode=False):
+    def __init__(self, planes, form, tables, steps, count, coder, moves=True, ahead=0, cut=None, decode=False, device=None):
         try:
             import pyopencl as cl
         except ImportError as e:
@@ -239,12 +272,12 @@ class Run:
         self.cl, self.count, self.error, self.over, self.last = cl, count, None, threading.Event(), []
         self.planes, self.still = planes, None if moves else [a for _, a in tables]
         try:
-            device = _device(cl)
+            device = device or _device(cl)
             self.display = self.decoder = None
             if decode:
                 with contextlib.suppress(decoder.Lacks):
-                    self.display = decoder.display()
-                    self.context = self.display.context(cl, device)
+                    display = decoder.display()
+                    self.context, self.display = display.context(cl, device), display
             if not self.display:
                 self.context = cl.Context([device])
             self.line = cl.CommandQueue(self.context)
@@ -261,8 +294,7 @@ class Run:
         self.halves, self.numbers = Feed(), Feed()
         self.places = threading.Semaphore(UNDER_WAY)
         get, give = os.pipe()
-        with contextlib.suppress(OSError):                         # no more than so much for one user
-            fcntl.fcntl(give, fcntl.F_SETPIPE_SZ, 1 << 20)
+        system.widen(give)
         self.direct = None if isinstance(coder, list) else coder
         self.coder = subprocess.Popen(coder, stdin=get) if isinstance(coder, list) else coder.begin(get)
         os.close(get)
@@ -440,12 +472,12 @@ class Run:
         for e in events:
             while state := e.command_execution_status:             # 0 is done
                 if state < 0:
-                    raise RuntimeError(f"the graphics chip failed (OpenCL's error {state}); INSTANT_STITCH=ffmpeg stitches another way")
+                    raise RuntimeError(f"the graphics chip failed (OpenCL's error {state}){OTHERWISE}")
                 if self.over.is_set():
                     return False
                 checks += 1
                 if checks * STEP > LIMIT:
-                    raise TimeoutError(f"the graphics chip has not finished a picture in {LIMIT} s; INSTANT_STITCH=ffmpeg stitches another way")
+                    raise TimeoutError(f"the graphics chip has not finished a picture in {LIMIT} s{OTHERWISE}")
                 time.sleep(STEP)
         return True
 
@@ -456,7 +488,7 @@ class Run:
             if not self._wait(events):
                 return
             if _resets() != self.resets:
-                raise RuntimeError("the graphics chip hung and lost a picture; try again, or with INSTANT_STITCH=ffmpeg")
+                raise RuntimeError(f"the graphics chip hung and lost a picture{OTHERWISE}")
             yield out
             del item, events, out, _
             self.places.release()
@@ -468,7 +500,7 @@ class Run:
             for out in self._results():
                 left = memoryview(out)
                 while left:
-                    left = left[os.write(pipe, left):]
+                    left = left[system.write(pipe, left):]
                 del out, left
         finally:
             os.close(pipe)

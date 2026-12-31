@@ -16,7 +16,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, flowstate, guess, gyro, meta, render, view
+from . import accessory, flowstate, guess, gyro, meta, picture as pictures, probe, render, view
 
 F = np.float32
 THUMBS, THUMB = 6, (480, 270)                  # pictures along a clip and their size
@@ -66,8 +66,7 @@ def small(clip):
         return clip.path
     p = beside(clip.path)
     if p:
-        said = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,duration", "-of", "json", str(p)], capture_output=True, text=True).stdout
-        s = (json.loads(said or "{}").get("streams") or [{}])[0]
+        s = probe.video(p)
         if s.get("codec_name") == "h264" and s.get("width") == 2 * s["height"] and abs(float(s.get("duration", 0)) - float(clip.duration)) < .5:
             return p
     made = folder(clip.path) / "small.mp4"
@@ -180,7 +179,8 @@ def flat(sphere, look, size):
 
 def frame(path, second=0., track=0):
     """One picture of a video, BGR"""
-    w, h = map(int, subprocess.run(["ffprobe", "-v", "error", "-select_streams", f"v:{track}", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True).stdout.strip().rstrip(",").split(","))
+    s = [s for s in probe.streams(path) if s["codec_type"] == "video"][track]
+    w, h = s["width"], s["height"]
     data = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-threads", "2", "-ss", f"{second:.5f}", "-i", str(path), "-map", f"0:v:{track}", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
     if len(data) != w * h * 3:
         raise ValueError(f"no picture at {second:.2f} s")
@@ -189,11 +189,8 @@ def frame(path, second=0., track=0):
 
 def key_before(path, second):
     """When the last picture before that moment was that can be decoded by itself: a hundred times quicker to get from the camera's big files"""
-    said = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", f"{second:.3f}%+#1", "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
-    try:
-        return max(0., float(said.split()[0].strip(",")))
-    except (IndexError, ValueError):
-        return second
+    t = probe.key_before(path, second)
+    return second if t is None else max(0., t)
 
 
 def front(turn):
@@ -249,7 +246,7 @@ def strip(clip):
         out.append(picture(both, where, all_turns[n], look, THUMB))
     file.parent.mkdir(parents=True, exist_ok=True)
     new = file.with_name(f"{os.getpid()}.jpg")
-    cv2.imwrite(str(new), np.hstack(out), [cv2.IMWRITE_JPEG_QUALITY, 82])
+    pictures.write(new, np.hstack(out), [cv2.IMWRITE_JPEG_QUALITY, 82])
     new.replace(file)
     return file
 

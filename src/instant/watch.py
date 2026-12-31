@@ -1,10 +1,10 @@
 """An export has to end. This ends one that waits for something that will not come: a process that has stopped, or one that stands still.
 Time is counted in checks, not by the clock: an export that was paused with Ctrl-Z may go on."""
 import contextlib
-import os
-import subprocess
 import threading
-import time
+from concurrent.futures import ThreadPoolExecutor
+
+from . import system
 
 LIMIT = 300                                    # seconds in which no ffmpeg reads or writes a byte; a slow encoder needs a few for a picture
 IDLE = 60                                      # seconds in which a process we wait for does not run at all
@@ -13,17 +13,7 @@ STEP = .2
 
 def _moved(pids):
     """How much these processes have read and written, pipes and files"""
-    n = 0
-    for p in pids:
-        with contextlib.suppress(OSError), open(f"/proc/{p}/io") as f:                 # it may have ended
-            n += sum(int(l.split()[1]) for l in f if l.startswith(("rchar", "wchar")))
-    return n
-
-
-def _worked(pid):
-    """The processor time it has used"""
-    with contextlib.suppress(OSError), open(f"/proc/{pid}/stat") as f:
-        return sum(map(int, f.read().rsplit(")", 1)[1].split()[11:13]))
+    return sum(map(system.moved, pids))
 
 
 def _still(over, state, limit):
@@ -42,7 +32,7 @@ def answering(process):
     over = threading.Event()
 
     def watch():
-        if _still(over, lambda: _worked(process.pid), IDLE):
+        if _still(over, lambda: system.worked(process.pid), IDLE):
             process.kill()
     t = threading.Thread(target=watch, daemon=True)
     t.start()
@@ -54,7 +44,9 @@ def answering(process):
 
 
 def end(pool):
-    """Ends the workers of a ProcessPoolExecutor, which would wait for each of them when it closes"""
+    """Ends the workers of a pool, which would wait for each of them when it closes"""
+    if isinstance(pool, ThreadPoolExecutor):
+        return pool.shutdown(wait=False, cancel_futures=True)
     answers = getattr(pool, "_result_queue", None)
     for p in list((getattr(pool, "_processes", None) or {}).values()):
         p.kill()
@@ -98,25 +90,12 @@ class Watch(threading.Thread):
         return self.error
 
 
-def _asleep():
-    """Seconds the computer has slept since it was started"""
-    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
-
-
 @contextlib.contextmanager
 def awake(note):
-    """Keeps the computer from going to sleep because nobody touches it, where systemd can. A closed lid still sends it to sleep, as a
+    """Keeps the computer from going to sleep because nobody touches it, where the system can. A closed lid still sends it to sleep, as a
     laptop at work in a bag gets hot; note(text) is told then: the graphics chip loses its memory, and a picture can come out wrong."""
-    before, lock = _asleep(), None
-    with contextlib.suppress(OSError):
-        lock = subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=instant", "--why=a video is being made", "tail", f"--pid={os.getpid()}", "-f", "/dev/null"],
-                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    try:
+    before = system.slept()
+    with system.awake():
         yield
-        if _asleep() - before > 1:
+        if system.slept() - before > 1:
             note("the computer slept while this was made, and a picture may have come out wrong: look at it, or make it again")
-    finally:
-        if lock:
-            with contextlib.suppress(OSError):
-                os.killpg(lock.pid, 15)
-            lock.wait()

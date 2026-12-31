@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import coolingshell, defringe, fusion as fuser, jpeg, meta, parallax, photodenoise, programs, render
+from . import chip, coolingshell, defringe, fusion as fuser, jpeg, meta, parallax, photodenoise, picture as pictures, programs, render
 
 F = np.float32
 
@@ -66,6 +66,26 @@ class Photo:
         if self.lateral is not None:
             picture = defringe.in_photo(self, picture, self.lateral)
         tables = self.tables(size, picture, stabilise, stitch, look, fusion, coolingshell.on(self, shell))
+        out = self._drawn(picture, tables, size, passes, look)
+        if out is None:
+            out = self._by_ffmpeg(picture, tables, size, passes, look)
+        return photodenoise.denoise(out, self.camera, data, sdk) if denoise else out
+
+    def _drawn(self, picture, tables, size, passes, look):
+        """In our own process, or None"""
+        if not chip.wanted():
+            return None
+        (w, h), text = size, render.kernels(flat=look is not None) + (render.KERNELS / "photo.cl").read_text()
+        steps, tables = [chip.Step(text, "photo", ["in", "params", "maps"], "rgb", size, "rgba")], [(n, np.ascontiguousarray(a, "<f4")) for n, a in zip(("params", "maps"), tables)]
+        try:
+            render._more(steps, [render._own(p, size, False, "rgba") for p in passes], "rgb")
+        except NotImplementedError:
+            chip.left("not everything that is on can be done there")
+            return None
+        out = chip.one(cv2.cvtColor(picture, cv2.COLOR_RGB2RGBA), render._named_out(steps), tables)
+        return out and out[0].reshape(h, w, 4)[..., :3]
+
+    def _by_ffmpeg(self, picture, tables, size, passes, look):
         (w, h), (sh, sw) = size, picture.shape[:2]
         with tempfile.TemporaryDirectory(prefix="instant-") as d, contextlib.ExitStack() as ends:
             d = Path(d)
@@ -89,11 +109,9 @@ class Photo:
                 raise error
             if p.returncode:
                 raise subprocess.CalledProcessError(p.returncode, "ffmpeg")
-        out = np.frombuffer(out, np.uint8).reshape(h, w, 4)[..., :3]
-        return photodenoise.denoise(out, self.camera, data, sdk) if denoise else out
+        return np.frombuffer(out, np.uint8).reshape(h, w, 4)[..., :3]
 
     def save(self, size, out, *how):
         """Written as the SDK does: by OpenCV, JPEG with quality 100; the ending of `out` chooses the format"""
         quality = [cv2.IMWRITE_JPEG_QUALITY, 100] if Path(out).suffix.lower() in (".jpg", ".jpeg") else []
-        if not cv2.imwrite(str(out), self.stitch(size, *how)[..., ::-1], quality):
-            raise ValueError(f"could not write {out}")
+        pictures.write(out, self.stitch(size, *how)[..., ::-1], quality)

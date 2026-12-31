@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import draft, view
+from . import draft, picture as pictures, view
 
 F = np.float32
 TILE = 320, 180
@@ -72,5 +72,4 @@ def save(picture, path):
     if path.suffix.lower() not in (".jpg", ".jpeg", ".png"):
         raise ValueError(f"{path.name}: a sheet ends in .jpg or .png")
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not cv2.imwrite(str(path), picture, [cv2.IMWRITE_JPEG_QUALITY, 90] if path.suffix.lower() != ".png" else []):
-        raise ValueError(f"could not write {path}")
+    pictures.write(path, picture, [cv2.IMWRITE_JPEG_QUALITY, 90] if path.suffix.lower() != ".png" else [])

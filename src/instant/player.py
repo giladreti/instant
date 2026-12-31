@@ -3,11 +3,12 @@ import html
 import http.server
 import json
 import re
-import subprocess
 import threading
 import webbrowser
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
+
+from . import probe
 
 PAGE = Path(__file__).with_name("player.html")
 
@@ -15,8 +16,7 @@ PAGE = Path(__file__).with_name("player.html")
 def make(video, out=None):
     """Writes NAME.html beside NAME.mp4, or `out` in the same folder; gives its path"""
     video = Path(video)
-    said = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(video)], capture_output=True, text=True)
-    s = (json.loads(said.stdout or "{}").get("streams") or [{}])[0]
+    s = probe.video(video)
     if not s:
         raise ValueError(f"{video} is not a video")
     if s["width"] != 2 * s["height"]:

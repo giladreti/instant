@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import chip, color, decoder, native
+from . import chip, color, decoder, native, system
 from .names import GPU, SOUND
 
 DEVICE = Path("/dev/dri/renderD128")
@@ -256,6 +256,8 @@ def sound(*a):
 
 def apart(job, *a):
     """A job that encodes sound, in a process of its own: a worker forked from one that has used PyAV hangs when Python collects the encoder there"""
+    if system.WINDOWS:                         # which forks nothing
+        return job(*a)
     with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("fork")) as pool:
         pool.submit(job, *a).result()
 

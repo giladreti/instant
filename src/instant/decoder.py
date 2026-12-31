@@ -50,7 +50,10 @@ class Display:
 
     def context(self, cl, device):
         """For OpenCL"""
-        C = ctypes.CDLL("libOpenCL.so.1")
+        try:
+            C = ctypes.CDLL("libOpenCL.so.1")
+        except OSError as e:
+            raise Lacks(e) from e
         C.clCreateContext.restype = ctypes.c_void_p
         C.clCreateContext.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
         said, properties = ctypes.c_int(), (ctypes.c_ssize_t * 5)(cl.context_properties.PLATFORM, device.platform.int_ptr, CONTEXT_DISPLAY, self.at.value, 0)

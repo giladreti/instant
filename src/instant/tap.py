@@ -7,6 +7,8 @@ import threading
 
 import numpy as np
 
+from . import system
+
 CLOCK = "settb=1/25,setpts=N"
 
 
@@ -17,6 +19,8 @@ class Tap(threading.Thread):
     def __init__(self, path, function, seen, size, form):
         super().__init__(daemon=True)
         self.path, self.function, self.seen, self.size, self.form, self.unit, self.error = path, function, seen, size, form, 1, None
+        if not system.FIFOS:
+            raise ValueError("this needs pipes with names between instant and ffmpeg, which Windows does not have")
         for p in ("out", "in"):
             os.mkfifo(f"{path}.{p}")
 

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import keeper, watch
+from . import keeper, system, watch
 
 LIBRARY = "lib/libMediaSDK.so"
 COLORPLUS = "colorplus_model.ins"
@@ -33,6 +33,8 @@ STRIP = {FLOW: (544, 64, 1), FLOW_PHOTO: (1088, 128, 214)}          # rows and c
 
 def folder(path=None):
     """The SDK's folder, the one with lib and bin/models: `path`, or else the environment's INSTANT_SDK"""
+    if system.WINDOWS:
+        raise ValueError("this runs networks of Insta360's MediaSDK for Linux, which Windows cannot")
     path = path or os.environ.get("INSTANT_SDK")
     if not path:
         raise ValueError("this needs the MediaSDK: name its folder, the one with lib and bin/models, with --sdk or INSTANT_SDK")

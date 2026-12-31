@@ -29,8 +29,26 @@ def png(path, a):
 
 
 def bmp(path, a):
-    if not cv2.imwrite(str(path), cv2.cvtColor(a, cv2.COLOR_RGBA2BGR)):
-        raise OSError(f"could not write {path}")
+    write(path, cv2.cvtColor(a, cv2.COLOR_RGBA2BGR))
+
+
+def write(path, a, how=()):
+    """cv2.imwrite, with any name: on Windows OpenCV itself knows only some letters. ValueError for an ending it does not know"""
+    try:
+        good, data = cv2.imencode(Path(path).suffix or "?", a, list(how))
+    except cv2.error:
+        good = False
+    if not good:
+        raise ValueError(f"could not write {path}")
+    Path(path).write_bytes(data)
+
+
+def read(path):
+    """cv2.imread, likewise"""
+    a = cv2.imdecode(np.frombuffer(Path(path).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    if a is None:
+        raise ValueError(f"{path} is not a picture")
+    return a
 
 
 KINDS = {".png": png, ".bmp": bmp}

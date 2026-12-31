@@ -28,7 +28,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, adjust, chip, color, draft, finder, finding, fog, guess, keeper, objects, parallax, photodenoise, player, project, redate, render, sdknet, view
+from . import accessory, adjust, chip, color, draft, finder, finding, fog, guess, keeper, objects, parallax, photodenoise, picture as pictures, player, project, redate, render, sdknet, system, view
 
 PAGE = Path(__file__).with_name("page")
 FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
@@ -50,18 +50,6 @@ def find(target):
     return clips
 
 
-def _stop(process):
-    """Ends the process and the ffmpeg and workers it started"""
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-        process.wait(5)
-    except subprocess.TimeoutExpired:
-        os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
-    except ProcessLookupError:
-        pass
-
-
 def _flat(o):
     if o is not None and not (isinstance(o, dict) and set(o) == {"size", "view", "key"} and isinstance(o["key"], dict) and set(o["key"]) <= set(view.TURNS) and o["view"] in view.MODES):
         raise ValueError("flat needs size, view and key")
@@ -69,8 +57,7 @@ def _flat(o):
 
 
 def _spawn(args, module="instant", stdin=subprocess.DEVNULL, **env):
-    return subprocess.Popen([sys.executable, "-m", module, *args], stdin=stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            text=True, errors="replace", start_new_session=True, env={**os.environ, **env})
+    return system.spawn([sys.executable, "-m", module, *args], stdin=stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace", env={**os.environ, **env})
 
 
 def _fog_file(path, node):
@@ -111,7 +98,7 @@ def _program(options):
 
 def _helper(args, stdin=subprocess.DEVNULL, module="instant.draft"):
     """draft.py, or another part, in a process of its own, with less claim to the processor than what the user waits for"""
-    return subprocess.Popen([sys.executable, "-m", module, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, preexec_fn=lambda: os.nice(5), stdin=stdin)
+    return system.spawn([sys.executable, "-m", module, *args], True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, stdin=stdin)
 
 
 def _number(o, key, low, high, default=None):
@@ -362,7 +349,7 @@ class App:
             name = next(x for x in names if not (folder / f"{x}.json").exists())
             p = self.proposer = self._help(["suggest", str(c.path), "-o", str(folder / f"{name}.json")], module="instant")
             error = self._done(p)
-            if p and p.returncode in (-signal.SIGTERM, 128 + signal.SIGTERM):
+            if p and system.stopped(p):
                 raise Stopped
             if error:
                 raise ValueError(error.removeprefix("instant: "))
@@ -660,7 +647,7 @@ class App:
                 f["ready"].append((d["id"], d["file"]))
             if time.time() - f["asked"] > 20 and f["state"] == "running":            # the page has gone
                 f["state"] = "stopped"
-                _stop(p)
+                system.stop(p)
         error = self._done(p)
         if f["state"] == "running":
             f.update(state="failed", error=error) if error else f.update(state="done")
@@ -669,7 +656,7 @@ class App:
         if self.fill and self.fill["state"] == "running":
             self.fill["state"] = "stopped"
             if self.fill["process"]:
-                _stop(self.fill["process"])
+                system.stop(self.fill["process"])
 
     def thing_picture(self, n, name, i):
         """A small picture of an object, from the camera's file"""
@@ -750,7 +737,7 @@ class App:
         self._wait()
         with self.lock:
             if self.showing:
-                _stop(self.showing)
+                system.stop(self.showing)
             p, self.spare = self.spare, None
             if not p:                                      # the page is closing, or another request was quicker
                 p = _spawn(["wait"], "instant.web", subprocess.PIPE, **{keeper.SOCKET: self.keeper.path})
@@ -766,7 +753,7 @@ class App:
         self._wait()
         if code:
             file.unlink(missing_ok=True)
-            if code in (-signal.SIGTERM, -signal.SIGKILL, 128 + signal.SIGTERM):
+            if system.stopped(p):
                 raise InterruptedError
             raise RuntimeError(errors.strip()[-400:] or "ffmpeg failed")
         room = KEPT
@@ -914,7 +901,7 @@ class App:
             elif j["state"] == "running":
                 j["state"] = "cancelled"
                 if j["process"]:
-                    _stop(j["process"])
+                    system.stop(j["process"])
 
     def _work(self):
         while True:
@@ -954,17 +941,17 @@ class App:
             self.closing = True
             helpers = list(self.helpers)
         for p in helpers:
-            _stop(p)
+            system.stop(p)
         with self.wake:
             for j in self.jobs.values():
                 if j["process"]:
                     j["state"] = "cancelled"
-                    _stop(j["process"])
+                    system.stop(j["process"])
                     shutil.rmtree(j["temporary"], ignore_errors=True)
         with self.lock:
             for p in self.showing, self.spare:
                 if p:
-                    _stop(p)
+                    system.stop(p)
         self.keeper.close()
         self.cache.cleanup()
 
@@ -1146,7 +1133,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(self.app.redate(self.index(m[1]), o))
         if self.path == "/api/suggest/stop":
             if p := self.app.proposer:
-                _stop(p)
+                system.stop(p)
             return self.reply({})
         if m := re.fullmatch(r"/api/suggest/(\d+)", self.path):
             try:
@@ -1204,7 +1191,7 @@ def colour(words):
     c = cli.opened(a.clip, a)
     cli.settle(a, c)
     a.size, look = cli.picture(a)
-    picture = cv2.imread(base)
+    picture = pictures.read(base)
     if look:
         picture = draft.flat(picture, look, a.size)
     picture = cv2.cvtColor(render.through(cv2.cvtColor(picture, cv2.COLOR_BGR2RGBA), cli.colours(a, bool(look))), cv2.COLOR_RGBA2BGR)
@@ -1234,7 +1221,7 @@ def measure(words):
 
 def _write(path, picture):
     new = path.with_name(f".{os.getpid()}{path.suffix}")
-    cv2.imwrite(str(new), picture)
+    pictures.write(new, picture)
     new.replace(path)
 
 
