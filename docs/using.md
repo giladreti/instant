@@ -133,11 +133,13 @@ Without `--crf` or `--preset` the encoder's settings are the SDK's: x264 or x265
 sound encoded anew. `--10bit` makes 10 bit H.265 from a 10 bit clip. As in the SDK, the video has one frame more than the clip: the
 last picture comes twice. H.264 files depend on the number of processors, as the SDK's do.
 
-`--fast` has the graphics chip encode, in H.265 at the same bitrate; `--codec hevc_vaapi` is the same encoder, and what a project file calls it. Everything before the encoder stays as it is. The file is not the one
-that the SDK's encoder makes, but it is nearer to the stitched picture. Without such a chip `--fast` makes H.264 with less care. `instant render` has it, too. How much it gains: [where the time goes](speed.md).
+`--fast` has the graphics chip encode, in H.265 at the same bitrate, with the chip's low power encoder where it has one. Everything before the encoder stays as it is. The file is not the one
+that the SDK's encoder makes, but on average it is nearer to the stitched picture. That encoder knows no bitrate, only a fixed quality, so instant chooses a new quality about every second: the first seconds can be some way off the
+bitrate, and a group of pictures can be shorter than a second. Without such a chip `--fast` makes H.264 with less care. `instant render` has it, too. `--codec hevc_vaapi` is the chip's usual encoder, also for a project file;
+it is slower than `--fast`. How much both gain: [where the time goes](speed.md).
 
-`uv run` needs nothing else to be quick, but with a C compiler (`cc`), `pkg-config` and the headers of ffmpeg's libraries (on Ubuntu `gcc pkg-config libavformat-dev`) instant builds three small libraries when they are
-first used, for decoding, encoding and the searches. Without them it does the same in another, slower way. Settings for looking into trouble: `INSTANT_NATIVE=no` (none of these), `INSTANT_KERNELS=ffmpeg` (the older programs for the graphics
+`uv run` needs nothing else to be quick, but with a C compiler (`cc`), `pkg-config` and the headers of ffmpeg's libraries (on Ubuntu `gcc pkg-config libavformat-dev`) instant builds a few small libraries when they are
+first used, for decoding, encoding, the lens maps and the searches. Without them it does the same in another, slower way. Settings for looking into trouble: `INSTANT_NATIVE=no` (none of these), `INSTANT_KERNELS=ffmpeg` (the older programs for the graphics
 chip), `INSTANT_STITCH=ffmpeg` (ffmpeg stitches), `INSTANT_DECODE=cpu`. The pictures are the same with all of them.
 
 ## What matches the SDK

@@ -106,7 +106,7 @@ plan shots, check the framing and render.
 Stitching, colours and views run on the graphics chip through OpenCL, also on one built into the processor. It decodes the clip, too. Seam search, denoise's search and, unless you say `--fast`, the video encoder run on the processor.
 
 On a laptop with Intel Iris Xe graphics (i7-1165G7) a 5760x2880 export with the default corrections makes about six frames a second, and with `--fast`, which lets the
-chip encode as well, about nine. [Where the time goes](docs/speed.md).
+chip encode as well, nearly ten. [Where the time goes](docs/speed.md).
 
 ## On the command line
 

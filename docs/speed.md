@@ -1,6 +1,48 @@
 # Where the time of an export goes
 
-Four rounds of work: 27 December 2026, from "The first round" on, 28 December, "Against the SDK", and two on 30 December, which come first, the later one at the top. Everything on the user's laptop (i7-1165G7, 4 cores, 8 threads, its own graphics chip).
+Five rounds of work: 27 December 2026, from "The first round" on, 28 December, "Against the SDK", two on 30 December and one on 31 December, which come first, the latest at the top. Everything on the user's laptop (i7-1165G7, 4 cores, 8 threads, its own graphics chip).
+
+## 31 December: a third less than the SDK, or a third of it
+
+A quiet computer, middle of three. "Before" is commit d98cfd3. The short exports ran by turns, but for the 23.5 and the 7.4, which are from three hours earlier; of the long ones "before", "now" and the SDK are three series of the same night. Seconds, 5760x2880:
+
+| | before | now | SDK |
+|---|---|---|---|
+| X4 Air, 238 frames, one export after another: `--plain` | 33.2 | **30.4** | 47.6 |
+| the defaults | 41.5 | **38.4** | 76.1, with its fusion and denoise and no defringe |
+| `--fast` | 31.1 | **24.9** | the same 76.1 |
+| `--plain --fast` | 21.0 | **14.8** | the same 47.6 |
+| X4, 95 frames, after 45 s of rest: `--plain` | 10.3 | **9.1** | 10.8 |
+| the defaults | 11.6 | **10.1** | 23.5 |
+| `--fast` | 10.4 | **8.9** | the same 23.5 |
+| `--plain --fast` | 7.4 | **6.1** | the same 10.8 |
+
+The SDK finds no hardware here to decode or encode with: it only knows NVIDIA's.
+
+**What was done**, with the same pictures but for `--fast`:
+
+- **Fewer pictures between the kernels.** What a full picture costs the chip is mostly writing it to memory and reading it again. The stitch now makes defringe's small picture as well, and the last kernel before the encoder makes yuv
+  itself (`kernels/pack.cl`, `kernels/defringe_pack.cl`). 63 ms of the chip a frame became 53, with `--plain` 27 became 19. A kernel that goes on without the picture has to round as the picture does: `tests/test_own_kernels.py`.
+- **Lens maps and weights in C** (`maps.c`): 49 ms of a worker process a frame became 6 (beside other work, so both too long), the same numbers to the last bit. Fusion's reading of the seam, too.
+- **`--fast` without copies**: the chip puts its picture straight into the encoder's memory.
+- **`--fast` with the chip's low power encoder** (`encode.c`). It has fixed function parts for what the usual one computes on the chip's other units, which the stitch needs. Its own bitrate control needs firmware that is not loaded here, so instant keeps the
+  bitrate itself: it chooses a quality for each second of pictures by what the second before took.
+- **One lock for the video engine.** Decoder and encoder used it at the same time, and in one `--plain --fast` before this round it hung; the export went on by the processor and took 53 s. No hang since.
+
+**`--fast` against the stitched pictures**, brightness only; "worst place" is 480x270 pixels of one frame:
+
+| | usual encoder | `--fast` before | `--fast` now |
+|---|---|---|---|
+| X4, 40 frames | 8.1 MB, 27.8 dB, SSIM .818, worst place 22.6 dB | 7.8 MB, 29.4, .852, 23.3 | 8.7 MB, 30.3, .874, 25.4 |
+| X4, leaves, 40 frames | 7.0 MB, 30.8 dB, .869, 23.1 | 6.9 MB, 32.6, .894, 25.6 | 5.8 MB, 32.4, .890, 27.2 |
+| X4, 1920x1080 view, 40 frames | 8.1 MB, 39.3 dB, .977, 34.5 | 7.8 MB, 41.6, .980, 37.3 | 5.8 MB, 39.7, .972, 36.7 |
+| X5, 30 frames | 12.4 MB, 50.3 dB, .994, 45.1 | 11.4 MB, 52.3, .995, 49.1 | 11.9 MB, 52.0, .995, 48.2 |
+| X6, 10 bits, 30 frames | 4.6 MB, 50.8 dB, .998, 39.4 | 4.6 MB, 50.8, .998, 40.2 | 4.2 MB, 50.4, .997, 40.7 |
+
+The first second can miss the bitrate by a third or more, as the sizes show; from the third on it is near. The very first picture is about as good as the usual encoder's, no longer much better.
+
+**x264** gives the same bytes from a build of our own, so that was tried: for this processor 1 % quicker, with a profile 3 %, with link time optimisation 5 %, of x264 alone. Not worth a library of our own. Without AVX-512 it is as quick as with it.
+It needs 64 ms a frame on the rested computer, 6 of the 9 s of the short `--plain` export; so with the SDK's own picture that one cannot get much quicker.
 
 ## 30 December, second round: looks, lamps, films and single pictures
 
@@ -76,7 +118,7 @@ frame helps, wherever it is done. The computer's own "performance" power mode ma
 | Encoder (`encode.c`): x264 in our process; with the steps above no picture goes through a pipe any more | 78 s of system time in 250 frames, all processes | 7 |
 | Decoding beside the seam search, not in turns with it | | `--fast` 30.4 to 28.5 s |
 
-x264 itself, with the settings that make the SDK's picture, is now more than half of the processor time and cannot get quicker.
+x264 itself, with the settings that make the SDK's picture, is now more than half of the processor time.
 
 **`--fast`** gives the encoder's work to the graphics chip (H.265, same bitrate, no B pictures, the driver's quickest setting). Against the stitched pictures without loss, brightness only:
 

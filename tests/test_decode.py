@@ -86,7 +86,7 @@ def test_picture_that_the_chip_does_not_decode(made, tmp_path, monkeypatch, capf
     a = export(made, tmp_path / "a", monkeypatch, stitch="template"); image, n = decoder.Surfaces.planes, [0]
     def broken(self, *k):
         n[0] += 1
-        if n[0] > 12: raise RuntimeError("no such picture")
+        if n[0] > 6: raise RuntimeError("no such picture")                     # each lens of a picture asks once
         return image(self, *k)
     monkeypatch.setattr(decoder.Surfaces, "planes", broken); b = export(made, tmp_path / "b", monkeypatch, stitch="template")
-    assert n[0] == 13 and (a == b).all() and "the CPU goes on" in capfd.readouterr().err
+    assert n[0] == 7 and (a == b).all() and "the CPU goes on" in capfd.readouterr().err
