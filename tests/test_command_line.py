@@ -52,7 +52,7 @@ def test_every_option_is_as_it_was():
     old, new = json.loads(OLD.read_text()), json.loads(json.dumps(now()))
     for w, a in old["parsed"].items(): assert new["parsed"][w] == a, w
     for k, a in old["commands"].items(): assert new["commands"][k] == a, k
-    assert {*new["commands"]} - {*old["commands"]} == {"help", "completion"}
+    assert {*new["commands"]} - {*old["commands"]} == {"help", "completion", "doctor"}
 
 
 @pytest.mark.parametrize("words", REFUSED)

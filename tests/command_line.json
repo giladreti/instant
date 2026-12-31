@@ -12,7 +12,7 @@
 "suggest": {"options": [[["--length"], "length", "_StoreAction", null, null, 6.0, "float", null, false], [["--shots"], "shots", "_StoreAction", null, null, 6, "number", null, false], [["-h", "--help"], "help", "_HelpAction", 0, null, "==SUPPRESS==", null, null, false], [["-o", "--out"], "out", "_StoreAction", null, null, null, "Path", null, true]], "arguments": [["clip", null, null, "Path", true]], "one of": []},
 "player": {"options": [[["--play"], "play", "_StoreTrueAction", 0, true, false, null, null, false], [["-h", "--help"], "help", "_HelpAction", 0, null, "==SUPPRESS==", null, null, false], [["-o", "--out"], "out", "_StoreAction", null, null, null, "Path", null, false]], "arguments": [["video", null, null, "Path", true]], "one of": []},
 "date": {"options": [[["--set"], "set", "_StoreAction", null, null, null, null, null, false], [["--undo"], "undo", "_StoreTrueAction", 0, true, false, null, null, false], [["--write"], "write", "_StoreTrueAction", 0, true, false, null, null, false], [["-h", "--help"], "help", "_HelpAction", 0, null, "==SUPPRESS==", null, null, false]], "arguments": [["files", "+", null, "Path", true]], "one of": [["set", "undo"]]},
-"web": {"options": [[["--out"], "out", "_StoreAction", null, null, "exports", "Path", null, false], [["--parallax-model"], "parallax_model", "_StoreAction", null, null, null, null, null, false], [["--port"], "port", "_StoreAction", null, null, 8360, "int", null, false], [["--sdk"], "sdk", "_StoreAction", null, null, null, null, null, false], [["-h", "--help"], "help", "_HelpAction", 0, null, "==SUPPRESS==", null, null, false]], "arguments": [["path", "?", ".", "Path", false]], "one of": []}},
+"web": {"options": [[["--choose"], "choose", "_StoreTrueAction", 0, true, false, null, null, false], [["--open"], "open", "_StoreTrueAction", 0, true, false, null, null, false], [["--out"], "out", "_StoreAction", null, null, "exports", "Path", null, false], [["--parallax-model"], "parallax_model", "_StoreAction", null, null, null, null, null, false], [["--port"], "port", "_StoreAction", null, null, 8360, "int", null, false], [["--sdk"], "sdk", "_StoreAction", null, null, null, null, null, false], [["-h", "--help"], "help", "_HelpAction", 0, null, "==SUPPRESS==", null, null, false]], "arguments": [["path", "?", ".", "Path", false]], "one of": []}},
 
 "parsed": {
 "info a.insv": {"command": "info", "clip": "a.insv"},
@@ -44,5 +44,5 @@
 "date a.insv b.insp": {"command": "date", "files": ["a.insv", "b.insp"], "set": null, "undo": false, "write": false},
 "date a.insv --set=-1d12h --write": {"command": "date", "files": ["a.insv"], "set": "-1d12h", "undo": false, "write": true},
 "date a.insv --undo": {"command": "date", "files": ["a.insv"], "set": null, "undo": true, "write": false},
-"web": {"command": "web", "path": ".", "out": "exports", "port": 8360, "sdk": null, "parallax_model": null},
-"web dir --out o --port 0 --sdk /s --parallax-model f": {"command": "web", "path": "dir", "out": "o", "port": 0, "sdk": "/s", "parallax_model": "f"}}}
+"web": {"command": "web", "path": ".", "out": "exports", "port": 8360, "open": false, "choose": false, "sdk": null, "parallax_model": null},
+"web dir --out o --port 0 --sdk /s --parallax-model f": {"command": "web", "path": "dir", "out": "o", "port": 0, "open": false, "choose": false, "sdk": "/s", "parallax_model": "f"}}}

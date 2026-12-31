@@ -4,7 +4,7 @@ import signal
 import subprocess
 import sys
 
-from . import helping, options, terminal
+from . import helping, options, system, terminal
 
 
 def main(argv=None):
@@ -23,6 +23,7 @@ def main(argv=None):
 
 def run():
     """The command itself: Tab, and errors in colour"""
+    system.begin()
     if "_ARGCOMPLETE" in os.environ:
         helping.complete(options.parser())
     try:

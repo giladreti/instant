@@ -16,7 +16,7 @@ from .helping import Formatter
 from .names import ACCESSORIES, DEFRINGE, FARTHEST, FLICKER, GPU, SLIDERS, SOUND, STITCH, VIEWS
 
 COMMANDS = {"Clips and photos": ("info", "frames", "photo", "video"), "Projects of several shots": ("edit", "check", "render", "suggest"),
-            "Finding and following": ("find", "track"), "Small tools": ("sheet", "player", "date"), "The program": ("web", "help", "completion")}
+            "Finding and following": ("find", "track"), "Small tools": ("sheet", "player", "date"), "The program": ("web", "doctor", "help", "completion")}
 
 
 # ---- what a value may be
@@ -361,8 +361,14 @@ def parser():
     add(q, "path", type=Path, nargs="?", default=Path("."), tab=CLIPS, help="a clip or a folder of clips; default: this folder")
     add(q, "--out", type=Path, default=Path("exports"), metavar="FOLDER", tab=FOLDERS, help="folder for exports, default ./exports")
     add(q, "--port", type=int, default=8360, metavar="N", help="default 8360")
+    add(q, "--open", action="store_true", help="show the page in the browser")
+    add(q, "--choose", action="store_true", help="ask for the folder in a window, and show the page\nFor people who start instant with a double-click. Exports then go to a folder instant in your videos, unless --out names another.")
     add(q, "--sdk", metavar="FOLDER", tab=FOLDERS, help="the MediaSDK's folder, for the filters that need it\nDefault: the environment's INSTANT_SDK")
     add(q, "--parallax-model", metavar="FILE", tab=ANY, help="the network of the parallax stitch\nDefault: the environment's INSTANT_PARALLAX")
+
+    q = command("doctor", "doctor", "what of instant works on this computer, and what is missing", "", "--quick", more="Looks at the processor, the graphics chip, ffmpeg and the rest, and says what works, what is slower and what repairs it. Then stitches a small made-up clip, as proof. Installs nothing.")
+    add(q, "--quick", action="store_true", help="without the made-up clip")
+    add(q, "--save", type=Path, metavar="FILE", tab=ANY, help="write what it says to a text file, too, to send to somebody")
 
     q = command("help", None, "all about a command, or about one of its options", "video", "video stitch")
     add(q, "about", nargs="?", metavar="COMMAND", tab=lambda **_: {a.dest: a.help for a in s._choices_actions}, help="such as video")

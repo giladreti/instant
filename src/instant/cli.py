@@ -356,7 +356,16 @@ def serve(a):
         os.environ["INSTANT_SDK"] = str(sdknet.folder(a.sdk))          # the exports are programs of their own and get it from there
     if a.parallax_model:
         os.environ["INSTANT_PARALLAX"] = str(parallax.model(a.parallax_model))
-    web.serve(a.path, a.out, a.port)
+    if a.choose:
+        from . import choose
+        a.path = choose.folder() if a.path == Path(".") else a.path
+        a.out = choose.exports() if a.out == Path("exports") else a.out
+    web.serve(a.path, a.out, a.port, a.open or a.choose)
+
+
+def doctor(a):
+    from .doctor import doctor
+    sys.exit(doctor(a.quick, a.save))
 
 
 def passes(a, clip, ten=False, video=False, flat=False):
