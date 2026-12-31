@@ -3,6 +3,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/hwcontext.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -31,6 +32,10 @@ typedef struct {
   double start;
   char said[300];
 } Decoder;
+
+/* Intel's video engines hang when they get large pictures of two at once, be it two decoders or a decoder and an encoder. Who gives them work holds this until it is done; encode.c gets it, too */
+static pthread_mutex_t engine = PTHREAD_MUTEX_INITIALIZER;
+void *decoder_engine(void) { return &engine; }
 
 static _Thread_local Decoder *now;
 static void log_line(void *who, int level, const char *format, va_list args) {
@@ -127,6 +132,17 @@ static int read_for(Decoder *d, Lens *want) {
   return 1;
 }
 
+/* Has this lens's decoder work on a packet, NULL at the end, and waits for it. Which surface it went to nobody says, so wait for them all */
+static int decode(Decoder *d, Lens *l, AVPacket *p) {
+  int e = avcodec_send_packet(l->codec, p);
+  if (e < 0) return failed(d, "decoding", e);
+  if (l->codec->hw_frames_ctx) {
+    VaapiFrames *f = ((AVHWFramesContext *)l->codec->hw_frames_ctx->data)->hwctx;
+    for (int k = 0; k < f->many; k++) if (d->sync(d->display, f->surfaces[k])) return failed(d, "waiting for a picture", 0);
+  }
+  return 0;
+}
+
 /* The next picture of each lens, left first: their surfaces, and what to give back to decoder_free. 1, 0 at the end, -1 when it failed */
 int decoder_next(Decoder *d, unsigned int surface[2], void *frame[2]) {
   now = d;
@@ -138,14 +154,11 @@ int decoder_next(Decoder *d, unsigned int surface[2], void *frame[2]) {
       if (more < 0) return -1;
       AVPacket *p = more ? l->packets[l->at] : NULL;
       if (more) { l->at = (l->at + 1) % PACKETS; l->left--; } else l->ended = 1;
-      e = avcodec_send_packet(l->codec, p);
+      pthread_mutex_lock(&engine);
+      e = decode(d, l, p);
+      pthread_mutex_unlock(&engine);
       av_packet_free(&p);
-      if (e < 0) return failed(d, "decoding", e);
-      /* Intel's video engines hang when they get large pictures of two decoders at once. Which surface this packet went to nobody says, so wait for them all */
-      if (l->codec->hw_frames_ctx) {
-        VaapiFrames *f = ((AVHWFramesContext *)l->codec->hw_frames_ctx->data)->hwctx;
-        for (int k = 0; k < f->many; k++) if (d->sync(d->display, f->surfaces[k])) return failed(d, "waiting for a picture", 0);
-      }
+      if (e < 0) return -1;
       if (fetch(d, l) < 0) return -1;
     }
   }

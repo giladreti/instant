@@ -119,7 +119,7 @@ bool place(int2 p, read_only image2d_t params, float *n, float2 *uv) {
   float v[13];
   float3 ray;
   for (int i = 0; i < 13; i++) v[i] = read_imagef(params, PIX, (int2)(59 + i, 8)).x;
-  if (!view_ray(p, v, &ray)) return false;
+  if (!view_ray(p, (int2)(get_global_size(0), get_global_size(1)), v, &ray)) return false;
   *uv = sphere_uv(ray.x, ray.y, ray.z, n);
 #else
   *uv = map_plane_uv(mesh_uv(p, params), n);

@@ -38,18 +38,24 @@ def passes(strength):
             ("small", ("in",), "small", small), ("light_across", ("small",), "across", small), ("light_down", ("across",), "light", small),
             ("gather", ("small", "light"), "cells", grid), ("grid_across", ("cells",), "wide", grid), ("grid_down", ("wide",), "grid", grid),
             ("defringe", ("in", "light", "grid"), "out", size)]
-    def quick(size, ten, form):
-        """The same as chip.Steps, from `in` to `out`. form: of the pictures"""
+    def quick(size, ten, form, small=False, pack=None):
+        """The same as chip.Steps, from `in` to `out`. form: of the pictures. small: there is a picture `small` already. pack: goes on to the pictures `luma` and `chroma` in place of `out`:
+        (render.pack_kernels, the form of each). Names with / in front are not the pass's own, see render._more"""
         (w, h), text = size, source(strength / 100, size, ten) + (KERNELS / "defringe_own.cl").read_text()
-        (_, _, _, small), *_, (_, _, _, grid), (_, _, _, _) = defringe(size, ten)[1]
+        (_, _, _, low), *_, (_, _, _, grid), (_, _, _, _) = defringe(size, ten)[1]
         cells, reach = (grid[0] // 2, grid[1]), 6              # stretch() is 6 at most
-        fades = max(int(np.ceil(2.5 * w / 960 * reach)), 16 * reach) + 2, small[1] + grid[1] // BINS
+        fades = max(int(np.ceil(2.5 * w / 960 * reach)), 16 * reach) + 2, low[1] + grid[1] // BINS
         step = lambda kernel, inputs, name, form, size: chip.Step(text, kernel, inputs, ((name, form, size),), size)
-        return [chip.Step(text, "small", ["in"], "small", small), step("fades", ["small"], "fades", "grayf32le", fades), step("light_across_near", ["small", "fades"], "across", form, small),
-                chip.Step(text, "light_down", ["across"], "light", small), step("open_light", ["light"], "light1", "grayf32le", small),
-                chip.Step(text, "gather", ["small", "light"], "cells", grid), step("open_cells", ["cells"], "cells1", "rgbaf32le", cells), step("grid_across_near", ["cells1", "fades"], "wide", form, grid),
-                step("open_cells", ["wide"], "wide1", "rgbaf32le", cells), step("grid_down_near", ["wide1"], "grid", form, grid), step("open_cells", ["grid"], "grid1", "rgbaf32le", cells),
-                step("defringe_near", ["in", "light1", "grid1"], "out", form, size)]
+        little, steps = "/small" if small else "small", [] if small else [chip.Step(text, "small", ["in"], "small", low)]
+        steps += [step("fades", [little], "fades", "grayf32le", fades), step("light_across_near", [little, "fades"], "across", form, low),
+                  chip.Step(text, "light_down", ["across"], "light", low), step("open_light", ["light"], "light1", "grayf32le", low),
+                  chip.Step(text, "gather", [little, "light"], "cells", grid), step("open_cells", ["cells"], "cells1", "rgbaf32le", cells), step("grid_across_near", ["cells1", "fades"], "wide", form, grid),
+                  step("open_cells", ["wide"], "wide1", "rgbaf32le", cells), step("grid_down_near", ["wide1"], "grid", form, grid), step("open_cells", ["grid"], "grid1", "rgbaf32le", cells)]
+        if not pack:
+            return [*steps, step("defringe_near", ["in", "light1", "grid1"], "out", form, size)]
+        more, luma, chroma = pack
+        text += f"#define DEEP {int(ten)}\n" + more + (KERNELS / "defringe_pack.cl").read_text()
+        return [*steps, chip.Step(text, "defringe_pack", ["in", "light1", "grid1"], (("/luma", luma, size), ("/chroma", chroma, (w // 2, h // 2))), (w // 2, h // 2))]
     defringe.quick = quick
     return [defringe] if strength else []
 

@@ -2,7 +2,7 @@
  * to 8 bit RGB, and turns this into the 4:2:0 YUV that the encoder gets.
  * A picture in YUV is one grey image, 3/2 the height: the luma, and below it u (left half) and v (right half). The last one has u and v one after the other
  * instead, as they are in a file.
- * The including program defines TEN (the first two steps have 10 bits), TEN_OUT (all of them have), TEN_BACK (the picture from YUV has), and the constants RGB2YUV1, RGB2YUV2 (rows y, u, v
+ * Comes after pack.cl. The including program defines TEN (the first two steps have 10 bits), TEN_OUT (all of them have), TEN_BACK (the picture from YUV has), and the constants RGB2YUV1, RGB2YUV2 (rows y, u, v
  * with their offsets) and YUV2RGB (the matrix, then the chroma offset). */
 constant sampler_t MID = CLK_NORMALIZED_COORDS_FALSE | CLK_ADDRESS_CLAMP_TO_EDGE | CLK_FILTER_LINEAR;
 
@@ -19,14 +19,6 @@ int3 file_source(int2 p, int2 size) {
   int half_w = size.x / 2, n = half_w * (size.y / 2), i = (p.y - size.y) * size.x + p.x, v = i >= n;
   i -= v * n;
   return (int3)(2 * (i % half_w), 2 * (i / half_w) + 1, 1 + v);
-}
-
-float to_yuv8(float4 c, constant float *q) {
-  return fma(c.z, q[2], fma(c.x, q[0], fma(c.y, q[1], q[3])));
-}
-
-float to_yuv10(float4 c, constant float *q) {
-  return fma(c.x, q[0], fma(c.y, q[1], fma(c.z, q[2], q[3])));
 }
 
 #if TEN

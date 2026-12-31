@@ -11,10 +11,11 @@ from pathlib import Path
 
 import numpy as np
 
-from . import chip, color, native
+from . import chip, color, decoder, native
 from .names import GPU, SOUND
 
 DEVICE = Path("/dev/dri/renderD128")
+KERNEL = Path(__file__).parent / "kernels" / "encoded.cl"
 RATE, FRAME = 48000, 1024                                 # of the sound
 
 
@@ -62,35 +63,77 @@ class Direct:
 
     def __init__(self, library, name, settings, clip, size, ten, command, again):
         self.library, self.command, self.again, rate = library, command, again, Fraction(clip.rate)
-        self.how = (name.encode(), *size, b"yuv420p10le" if ten else b"yuv420p", rate.numerator, rate.denominator, int(clip.full_range), color.tag(clip.space[0]).encode(), str(DEVICE).encode() if name == GPU else None,
-                    "\n".join(f"{k}={v}" for k, v in settings.items()).encode())
+        self.how = (name.encode(), *size, b"yuv420p10le" if ten else b"yuv420p", rate.numerator, rate.denominator, int(clip.full_range), color.tag(clip.space[0]).encode(), str(DEVICE).encode() if name == GPU else None)
+        self.settings, self.size, self.ten = "\n".join(f"{k}={v}" for k, v in settings.items()).encode(), size, ten
         P, I = ctypes.c_void_p, ctypes.c_int
-        library.encoder_open.restype, library.encoder_open.argtypes = P, [I, ctypes.c_char_p, I, I, ctypes.c_char_p, I, I, I, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
+        library.encoder_open.restype, library.encoder_open.argtypes = P, [I, ctypes.c_char_p, I, I, ctypes.c_char_p, I, I, I, ctypes.c_char_p, ctypes.c_char_p, P, P, ctypes.c_char_p]
+        library.encoder_empty.restype, library.encoder_empty.argtypes, library.encoder_filled.argtypes = ctypes.c_int64, [P], [P]
         library.encoder_said.restype, library.encoder_said.argtypes = ctypes.c_char_p, [P]
         library.encoder_give.argtypes, library.encoder_close.argtypes = [P, P], [P]
+
+    @staticmethod
+    def _engine():
+        """The lock of the chip's video engine, if this process may decode there, too"""
+        if decode := native.library("decode", "libavformat", "libavcodec", "libavutil"):
+            decode.decoder_engine.restype = ctypes.c_void_p
+            return decode.decoder_engine()
 
     def begin(self, pipe):
         return subprocess.Popen(self.command, stdin=pipe)
 
     @contextlib.contextmanager
-    def open(self, pipe):
-        """Gives the function that encodes an array, which has a picture as it lies in a file"""
-        L, at = self.library, self.library.encoder_open(pipe, *self.how)
+    def open(self, pipe, run=None):
+        """Gives the function that encodes an array, which has a picture as it lies in a file. run: the chip.Run that made it"""
+        display = getattr(run, "display", None) if self.how[-1] else None
+        L, at = self.library, self.library.encoder_open(pipe, *self.how, display and display.at, self._engine() if self.how[-1] else None, self.settings)
         if not at:
             raise MemoryError("no encoder")
+        fill = display and self._filler(run)
 
         def give(a):
-            if code := L.encoder_give(at, a if a is None else a.ctypes.data):
+            if fill and a is not None and run.memory.address(a) is not None:
+                surface = L.encoder_empty(at)
+                if surface >= 0 and not fill(a, surface):
+                    raise BrokenPipeError                     # it was stopped
+                code = -1 if surface < 0 else L.encoder_filled(at)
+            else:
+                code = L.encoder_give(at, a if a is None else a.ctypes.data)
+            if code:
                 raise BrokenPipeError if code == -2 else ValueError(f"no video: {L.encoder_said(at).decode(errors='replace')}")
         try:
             yield give
             give(None)
         finally:
+            fill = None                                       # and with it the surfaces
             L.encoder_close(at)
 
-    def write(self, pipe, pictures):
+    def _filler(self, run):
+        """The function that has the chip copy an array to a surface of its own, or None. It says whether that is done"""
+        cl, memory, (w, h) = run.cl, run.memory, self.size
+        if w % 8 or h % 2:
+            return None
+        try:
+            surfaces = decoder.Surfaces(cl, run.context, cl.mem_flags.WRITE_ONLY)
+        except decoder.Lacks:
+            return None
+        line = cl.CommandQueue(run.context)
+        program = cl.Program(run.context, f"#define DEEP {int(self.ten)}\n" + KERNEL.read_text()).build()
+        luma, chroma = program.luma, program.chroma
+
+        def fill(a, surface):
+            at, images = memory.address(a), surfaces.planes(surface)
+            buffer = memory.lend(at, line)
+            with surfaces.lent(line, images):
+                luma(line, (w // 4, h), None, images[0], buffer)
+                chroma(line, (w // 8, h // 2), None, images[1], buffer, np.uint32(w * h), np.uint32(w * h * 5 // 4))
+            event = memory.back(at, line)
+            line.flush()
+            return run._wait([event])
+        return fill
+
+    def write(self, pipe, pictures, run=None):
         last = None
-        with self.open(pipe) as give:
+        with self.open(pipe, run) as give:
             for a in pictures:
                 give(a)
                 last = a
@@ -106,7 +149,7 @@ class Part(chip.Taker):
         super().__init__(take)
         self.process, self.fifo, self.size, self.pid, self.error, self.reader = process, fifo, size, process.pid, None, None
 
-    def write(self, pipe, pictures):
+    def write(self, pipe, pictures, run=None):
         self._taken(pictures)
         self.end(0)
 

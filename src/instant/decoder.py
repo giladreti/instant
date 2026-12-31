@@ -66,14 +66,11 @@ def display():
     return Display()
 
 
-class Decoder:
-    """display: a Display, of whose context and `memory` (chip.Memory) this is"""
+class Surfaces:
+    """The chip's pictures that libva has, for OpenCL. Drop it before they go"""
 
-    def __init__(self, cl, context, display, memory, wait):
-        self.cl, self.context, self.display, self.memory, self.wait, self.images = cl, context, display, memory, wait, {}
-        self.busy = False
-        self.line = cl.CommandQueue(context, properties=[cl.queue_properties.PROPERTIES, 0, QUEUE_PRIORITY, HIGH])       # the stitch would keep it waiting
-        self.library = display.library
+    def __init__(self, cl, context, flags):
+        self.cl, self.context, self.flags, self.images = cl, context, flags, {}
         platform = context.devices[0].platform.int_ptr
         C = ctypes.CDLL("libOpenCL.so.1")
         C.clGetExtensionFunctionAddressForPlatform.restype = ctypes.c_void_p
@@ -88,15 +85,39 @@ class Decoder:
         self._create = function(b"clCreateFromVA_APIMediaSurfaceINTEL", P, P, ctypes.c_ulong, P, U, P)
         self._acquire, self._release = (function(n, ctypes.c_int, P, U, P, U, P, P) for n in (b"clEnqueueAcquireVA_APIMediaSurfacesINTEL", b"clEnqueueReleaseVA_APIMediaSurfacesINTEL"))
 
-    def _image(self, surface, plane):
-        """A decoder uses the same few surfaces again and again"""
-        if (surface, plane) not in self.images:
-            said = ctypes.c_int()
-            p = self._create(self.context.int_ptr, self.cl.mem_flags.READ_ONLY, ctypes.byref(ctypes.c_uint(surface)), plane, ctypes.byref(said))
-            if said.value:
-                raise RuntimeError(f"a picture that OpenCL cannot read ({said.value})")
-            self.images[surface, plane] = self.cl.Image.from_int_ptr(p, False)
-        return self.images[surface, plane]
+    def planes(self, surface):
+        """Its luma and its chroma. The same few surfaces come again and again"""
+        if surface not in self.images:
+            made = []
+            for plane in 0, 1:
+                said = ctypes.c_int()
+                p = self._create(self.context.int_ptr, self.flags, ctypes.byref(ctypes.c_uint(surface)), plane, ctypes.byref(said))
+                if said.value:
+                    raise RuntimeError(f"a picture that OpenCL cannot read ({said.value})")
+                made.append(self.cl.Image.from_int_ptr(p, False))
+            self.images[surface] = made
+        return self.images[surface]
+
+    @contextlib.contextmanager
+    def lent(self, line, images):
+        """While the commands are given that use them"""
+        given = (ctypes.c_void_p * len(images))(*(i.int_ptr for i in images))
+        if code := self._acquire(line.int_ptr, len(images), given, 0, None, None):
+            raise RuntimeError(f"a picture that OpenCL does not get ({code})")
+        yield
+        if code := self._release(line.int_ptr, len(images), given, 0, None, None):
+            raise RuntimeError(f"a picture that OpenCL does not give back ({code})")
+
+
+class Decoder:
+    """display: a Display, of whose context and `memory` (chip.Memory) this is"""
+
+    def __init__(self, cl, context, display, memory, wait):
+        self.cl, self.context, self.display, self.memory, self.wait = cl, context, display, memory, wait
+        self.busy = False
+        self.line = cl.CommandQueue(context, properties=[cl.queue_properties.PROPERTIES, 0, QUEUE_PRIORITY, HIGH])       # the stitch would keep it waiting
+        self.library = display.library
+        self.surfaces = Surfaces(cl, context, cl.mem_flags.READ_ONLY)
 
     def pictures(self, clip, start, count):
         """As render._decode with the graphics chip: y, u and v of both lenses, each (2, height, width); None in place of a picture if anything went wrong, and then no more. Says why in `said`"""
@@ -115,17 +136,14 @@ class Decoder:
             if L.decoder_next(decoder, surface, frame) != 1:
                 self.said = L.decoder_said(decoder).decode(errors="replace") or "it stopped"
                 return False
-            images = [self._image(s, k) for s in surface for k in (0, 1)]
-            a, given = self.memory.array(3 * whole * kind.itemsize), (ctypes.c_void_p * 4)(*(i.int_ptr for i in images))
+            images = [i for s in surface for i in self.surfaces.planes(s)]
+            a = self.memory.array(3 * whole * kind.itemsize)
             at = self.memory.address(a)
             buffer = self.memory.lend(at, self.line)
-            if code := self._acquire(self.line.int_ptr, 4, given, 0, None, None):
-                raise RuntimeError(f"a picture that OpenCL does not get ({code})")
-            for lens in range(2):
-                luma(self.line, (w // 4, h), None, buffer, images[2 * lens], np.uint32(lens * whole))
-                chroma(self.line, (w // 8, h // 2), None, buffer, images[2 * lens + 1], np.uint32(2 * whole + lens * part), np.uint32(2 * whole + (2 + lens) * part))
-            if code := self._release(self.line.int_ptr, 4, given, 0, None, None):
-                raise RuntimeError(f"a picture that OpenCL does not give back ({code})")
+            with self.surfaces.lent(self.line, images):
+                for lens in range(2):
+                    luma(self.line, (w // 4, h), None, buffer, images[2 * lens], np.uint32(lens * whole))
+                    chroma(self.line, (w // 8, h // 2), None, buffer, images[2 * lens + 1], np.uint32(2 * whole + lens * part), np.uint32(2 * whole + (2 + lens) * part))
             flight.append((self.memory.back(at, self.line), a, list(frame)))
             self.line.flush()
             return True
@@ -163,6 +181,6 @@ class Decoder:
                 with contextlib.suppress(RuntimeError, TimeoutError):
                     finish()
             if decoder:
-                self.images.clear()
+                self.surfaces.images.clear()
                 L.decoder_close(decoder)
             self.busy = False

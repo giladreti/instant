@@ -116,7 +116,7 @@ class Taker:
     def begin(self, pipe):
         return self
 
-    def write(self, pipe, pictures):
+    def write(self, pipe, pictures, run=None):
         self.take(pictures)
         self.end(0)
 
@@ -464,7 +464,7 @@ class Run:
     def _give(self, pipe):
         try:
             if self.direct:
-                return self.direct.write(pipe, self._results())
+                return self.direct.write(pipe, self._results(), self)
             for out in self._results():
                 left = memoryview(out)
                 while left:

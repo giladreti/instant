@@ -35,17 +35,25 @@ def kernels(ten=False, flat=False):
         + "".join((KERNELS / n).read_text() for n in ("mesa.cl", "view.cl", "stitch.cl"))
 
 
+def _table(name, v):
+    return f"constant float {name}[] = {{{', '.join(float(x).hex() + 'f' for x in v)}}};\n"
+
+
+def pack_kernels(full_range, ten, space, alone=True):
+    """What a kernel needs that gives the first yuv picture itself. alone: the program is not `kernels`"""
+    return (f"#undef TEN\n#define TEN {int(ten)}\n" + (KERNELS / "mesa.cl").read_text() if alone else "") + _table("RGB2YUV1", color.to_yuv(full_range, ten, space)) + (KERNELS / "pack.cl").read_text()
+
+
 def export_kernels(full_range, ten, ten_out=False, space="bt709", flat=False):
     """The stitch program with the passes of a video export. ten: the passes before the last have 10 bits; ten_out: all have. space: the clip's matrix"""
-    table = lambda name, v: f"constant float {name}[] = {{{', '.join(float(x).hex() + 'f' for x in v)}}};\n"
     back = ten_out and not color.passes(color.again(space))          # a second conversion gets 8 bits, as the first does without a 10 bit export
-    return f"#define TEN_OUT {int(ten_out)}\n#define TEN_BACK {int(back)}\n" + kernels(ten, flat) + table("RGB2YUV1", color.to_yuv(full_range, ten, space)) + table("RGB2YUV2", color.to_yuv(full_range, ten_out, color.encoded(space))) \
-        + table("YUV2RGB", color.back(full_range, ten, space)) + (KERNELS / "export.cl").read_text()
+    return f"#define TEN_OUT {int(ten_out)}\n#define TEN_BACK {int(back)}\n" + kernels(ten, flat) + pack_kernels(full_range, ten, space, False) + _table("RGB2YUV2", color.to_yuv(full_range, ten_out, color.encoded(space))) \
+        + _table("YUV2RGB", color.back(full_range, ten, space)) + (KERNELS / "export.cl").read_text()
 
 
-def own_kernels(clip, size, stitched, ten, flat, fused, denoise):
-    """The program of chip.Run in place of all these: own.cl. stitched: the stitch gives 10 bits; ten: the export does. fused: with image fusion. denoise: a detour.OnGpu's `defines` or ''"""
-    return f"#define STITCH_TEN {int(stitched)}\n#define FUSED {int(fused)}\n#define PARAMS {72 if flat else max(*size, 72)}\n#define DENOISE {int(bool(denoise))}\n{denoise}" \
+def own_kernels(clip, size, stitched, ten, flat, fused, denoise, side=1, small=False, pack=False):
+    """The program of chip.Run in place of all these: own.cl. stitched: the stitch gives 10 bits; ten: the export does. fused: with image fusion. denoise: a detour.OnGpu's `defines` or ''. side, small, pack: see its stitch_near"""
+    return f"#define STITCH_TEN {int(stitched)}\n#define FUSED {int(fused)}\n#define PARAMS {72 if flat else max(*size, 72)}\n#define DENOISE {int(bool(denoise))}\n#define SIDE {side}\n#define SMALL {int(small)}\n#define PACK {int(pack)}\n{denoise}" \
         + export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0], flat) + (KERNELS / "own.cl").read_text()
 
 
@@ -458,7 +466,7 @@ def _more(steps, passes, picture):
     """Adds passes to chip.Steps, as `_chain` does for ffmpeg, and gives the name of the last picture. NotImplementedError if one is not made for that"""
     for n, one in enumerate(passes):
         if isinstance(one, list):                                     # chip.Steps already
-            name = lambda i: (name(i[0]), i[1]) if isinstance(i, tuple) else picture if i == "in" else f"{picture}/{n}{i}"
+            name = lambda i: (name(i[0]), i[1]) if isinstance(i, tuple) else picture if i == "in" else i[1:] if i[0] == "/" else f"{picture}/{n}{i}"
             steps.extend([s._replace(inputs=[name(i) for i in s.inputs], output=tuple((name(o), *more) for o, *more in s.output) if isinstance(s.output, tuple) else name(s.output)) for s in one])
             picture = name("out")
             continue
@@ -523,7 +531,10 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, p
     # Where nothing comes between them, the kernels of own.cl do the same with less work
     quick = not (video and (last or color.passes(color.again(clip.space[0])) or w % 8 or h % 2) or any(c.defines is None for c in cuts)) and os.environ.get("INSTANT_KERNELS") != "ffmpeg"
     if quick:
-        own = own_kernels(clip, size, stitched, ten, flat, fused, "".join(c.defines for c in cuts))
+        low, luma, chroma = (w // 2, h // 2), gray(clip.ten_bit), "ya16le" if clip.ten_bit else "ya8"
+        yuv, small, pack = [("luma", luma, size), ("chroma", chroma, low)], bool(passes) and hasattr(passes[0], "quick"), video and not passes and not convert
+        side = 4 if small else 1 if w % 2 or h % 2 else 2
+        own = own_kernels(clip, size, stitched, ten, flat, fused, "".join(c.defines for c in cuts), side, small, pack)
         step = lambda kernel, inputs, work, *outputs: steps.append(chip.Step(own, kernel, inputs, outputs, work))
         long = max(w, h, 72), 2
         if not flat:
@@ -532,18 +543,23 @@ def _steps(clip, size, stitched, deep, ten, flat, passes, convert, last, cuts, p
         step("weight_points", ["maps"], points, ("weight", "grayf32le", points))
         if fused:
             step("gain_points", ["maps"], (MAP[0], 2 * MAP[1]), ("gain", "rgbaf32le", (MAP[0], 2 * MAP[1])))
-        step("stitch_near", ["=params", "points" if flat else "mesh", "points", "weight", *["gain"] * fused, *planes], size, ("rgb", form, size))
+        step("stitch_near", ["=params", "points" if flat else "mesh", "points", "weight", *["gain"] * fused, *planes], (w // side, h // side), *(yuv if pack else [("rgb", form, size)]), *[("small", form, (w // 4, h // 4))] * small)
     else:
         steps.append(chip.Step(kernels(stitched, flat), "stitch", [planes[0], "params", "maps", *planes], "rgb", size, form))
 
     program = export_kernels(clip.full_range, clip.ten_bit, ten, clip.space[0])
     try:
-        rgb = _more(steps, [*(_own(p, size, stitched, quick and form) for p in passes), *(p(size, deep, stitched) for p in convert)], "rgb")
+        made = [_own(p, size, stitched, quick and form) for p in passes]
+        if quick and small:                                           # what would be a picture between two kernels is none, where one can do the work of both
+            last_too = video and not convert and len(passes) == 1
+            made[0] = passes[0].quick(size, stitched, form, True, last_too and (pack_kernels(clip.full_range, clip.ten_bit, clip.space[0]), luma, chroma))
+            pack = pack or last_too
+        rgb = _more(steps, [*made, *(p(size, deep, stitched) for p in convert)], "rgb")
         if not video:
             return _named_out(steps)
         if quick:
-            low, luma, chroma = (w // 2, h // 2), gray(clip.ten_bit), "ya16le" if clip.ten_bit else "ya8"
-            step("pack_near", [rgb], low, ("luma", luma, size), ("chroma", chroma, low))
+            if not pack:
+                step("pack_near", [rgb], low, *yuv)
             first, seen = [], ("luma", "chroma")
             for c in cuts:
                 step("shrink_near", ["luma"], (w // 8, h // 2), ("=half", "gray", low))

@@ -68,16 +68,16 @@ float4 grid_near(read_only image2d_t im, float2 at, float y) {
   }
   return s;
 }
-kernel void defringe_near(write_only image2d_t dst, read_only image2d_t rgb, read_only image2d_t light, read_only image2d_t grid) {
-  int2 p = (int2)(get_global_id(0), get_global_id(1));
+float4 defringed(int2 p, read_only image2d_t rgb, read_only image2d_t light, read_only image2d_t grid) {
   float4 in = read_imagef(rgb, PIX, p);
   float3 c = in.xyz;
   float2 at = convert_float2(p) + 0.5f;
   float y = luma(c), near = light_near(light, at / 4.0f - 0.5f);
-  if (near > 0.0f && y > 0.1f && y < 0.85f) {                      /* else `most` is 0 below */
+  float2 is = chroma(c);
+  /* else `most`, `hue` or the last factor is 0 below, whatever the grid has */
+  if (near > 0.0f && y > 0.1f && y < 0.85f && is.x > 0.0f && is.y < 0.8f * fmax(is.x, 1e-3f) + 1e-6f && (y < 0.6801f || is.y > -0.6001f * is.x)) {
     float4 g = grid_near(grid, at / (4.0f * CELL) - 0.5f, y);
     float known = g.z / (g.z + 2e-3f);
-    float2 is = chroma(c);
     float2 seen = g.xy / (g.z + 1e-5f);
     float violet = violetness(is);
     float2 ought = mix(0.4f * is, seen, known * (1.0f - 0.7f * violet * (1.0f - violetness(seen))));
@@ -95,5 +95,9 @@ kernel void defringe_near(write_only image2d_t dst, read_only image2d_t rgb, rea
 #if TEN
   c = rint(clamp(c, 0.0f, 1.0f) * 65535.0f / 64.0f) * 64.0f / 65535.0f;
 #endif
-  write_imagef(dst, p, (float4)(c, in.w));
+  return (float4)(c, in.w);
+}
+kernel void defringe_near(write_only image2d_t dst, read_only image2d_t rgb, read_only image2d_t light, read_only image2d_t grid) {
+  int2 p = (int2)(get_global_id(0), get_global_id(1));
+  write_imagef(dst, p, defringed(p, rgb, light, grid));
 }

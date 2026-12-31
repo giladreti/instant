@@ -3,6 +3,7 @@ in colour at the seam and fade out away from it. float32 in the SDK's order of o
 import cv2
 import numpy as np
 
+from . import native
 from .alpha import F, acosf, cosf, sinf
 
 W, H = 200, 100                          # the gain maps
@@ -328,8 +329,13 @@ class Fusion:
         """uv: the two lens maps, in units of a lens's picture. planes: per lens the decoded y, u and v, or the photo in RGB with uv in units of all of it. Returns the two maps of gains, blue first"""
         bands = [band(m, self.grid) for m in uv]
         hole = ~np.all([(b >= 0) & (b <= 1) for b in bands], (0, -1))
+        fast = native.library("maps")
         for b, p, f in zip(bands, planes, self.fine):
-            self._picture(p, _finer(b), f)
+            if fast and not isinstance(p, np.ndarray) and all(a.dtype == f.dtype and a.strides[1] == a.itemsize for a in p):
+                native.give(fast.band, np.ascontiguousarray(b, F), *b.shape[1::-1], *p, np.array([(*a.shape[::-1], a.strides[0] // a.itemsize) for a in p], np.int64),
+                            self.ten_bit, np.array(self.colour, np.int64), *FINE, f)
+            else:
+                self._picture(p, _finer(b), f)
         third = W // 3                                           # of 200 columns, though the pictures have 800: the SDK watches only a quarter
         means = np.array([[cv2.mean(f[:, i * third:(i + 1) * third])[:3] for i in range(3)] for f in self.fine])
         if self.means is None or (np.abs(means - self.means) > (771 if self.ten_bit else 3)).any():

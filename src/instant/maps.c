@@ -142,3 +142,35 @@ void refine(int64_t w, int64_t h, const float *alphas, const float *left, const 
   }
   for (int64_t y = 0; y < h; y++) if (y > h * .8) straighten(out + y * w, w);
 }
+
+/* fusion._read. A plane of w by h, `line` samples from row to row */
+static int32_t sample(const void *plane, int deep, int64_t w, int64_t h, int64_t line, float u, float v) {
+  float x = fminf(u * (float)w, (float)w - 1), y = fminf(v * (float)h, (float)h - 1);
+  int64_t i = x > 0 ? x : 0, j = y > 0 ? y : 0, i1 = i + 1 < w ? i + 1 : w - 1, j1 = j + 1 < h ? j + 1 : h - 1;
+  float a = x > 0 ? x - (float)i : 0, b = y > 0 ? y - (float)j : 0;
+#define P(j, i) (float)(deep ? ((const uint16_t *)plane)[(j) * line + (i)] : ((const uint8_t *)plane)[(j) * line + (i)])
+  return ((P(j, i1) * a + P(j, i) * (1 - a)) * (1 - b)) + (P(j1, i1) * a + P(j1, i) * (1 - a)) * b;
+#undef P
+}
+
+/* fusion._finer and Fusion._picture: the band of W by H points as a picture of blue, green and red. planes: three, with their w, h and line in `sizes`; colour: as there */
+void band(const float (*m)[2], int64_t W, int64_t H, const void *y, const void *u, const void *v, const int64_t *sizes, int deep, const int64_t *colour, int64_t width, int64_t height, void *out) {
+  float along = (W - 1.) / (width - 1.), down = (H - 1.) / (height - 1.);
+  const void *planes[] = {y, u, v};
+  for (int64_t r = 0; r < height; r++) for (int64_t c = 0; c < width; c++) {
+    float x = (float)c * along, z = fminf((float)r * down, H - 1), at[2];
+    int64_t i = x, j = z, i1 = (i + 1) % W, j1 = j + 1 < H ? j + 1 : H - 1;
+    float a = (float)i + (1 - x), b = z > 0 ? (1 - z) + (float)j : 1, ab = a * b, k0 = b - ab, k2 = a - ab, k3 = ((1 - a) - b) + ab;
+    for (int n = 0; n < 2; n++) at[n] = ((m[j * W + i1][n] * k0 + ab * m[j * W + i][n]) + m[j1 * W + i][n] * k2) + k3 * m[j1 * W + i1][n];
+    if (!(at[0] > 0 && at[1] > 0)) continue;
+    uint32_t p[3];                                                            /* it may overflow, as in the SDK */
+    for (int n = 0; n < 3; n++) p[n] = (uint32_t)sample(planes[n], deep, sizes[3 * n], sizes[3 * n + 1], sizes[3 * n + 2], at[0], at[1]) << (deep ? 6 : 0);
+    uint32_t l = (p[0] - (uint32_t)colour[1]) * (uint32_t)colour[0], U = p[1] - (128 << (deep ? 8 : 0)), V = p[2] - (128 << (deep ? 8 : 0));
+    int32_t bgr[3] = {l + (uint32_t)colour[3] * U + 0x2000, l - (uint32_t)colour[4] * V - (uint32_t)colour[5] * U + 0x2000, l + (uint32_t)colour[2] * V + 0x2000};
+    for (int n = 0; n < 3; n++) {
+      int32_t q = bgr[n] >> 14, most = deep ? 65535 : 255;
+      q = q < 0 ? 0 : q > most ? most : q;
+      if (deep) ((uint16_t *)out)[(r * width + c) * 3 + n] = q; else ((uint8_t *)out)[(r * width + c) * 3 + n] = q;
+    }
+  }
+}

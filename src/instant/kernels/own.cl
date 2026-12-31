@@ -49,71 +49,111 @@ float2 mesh_near(int2 p, global const float *n, read_only image2d_t mesh) {
   return (float2)(fma((x.w - x.z) * sx, x.x - x.y, x.y), fma(y.z * sy, y.y - y.x, y.x));
 }
 
-/* params: the same numbers as the picture of that name */
-kernel void stitch_near(write_only image2d_t dst, global const float *params, read_only image2d_t mesh, read_only image2d_t points, read_only image2d_t weight,
-#if FUSED
-                        read_only image2d_t gain,
+#if STITCH_TEN
+#define STORE rt_unorm10
+#else
+#define STORE rt_unorm8
 #endif
-                        read_only image2d_t ly, read_only image2d_t lu, read_only image2d_t lv, read_only image2d_t ry, read_only image2d_t ru, read_only image2d_t rv) {
-  int2 p = (int2)(get_global_id(0), get_global_id(1)), msz = get_image_dim(points);
-  global const float *g = params + 8 * PARAMS;
-  float n[39];
-  for (int i = 0; i < 39; i++) n[i] = g[i];
+/* What the stitch stores for pixel p of a picture of this size, 0 to 255 or 1023. n: the numbers of params; g: there */
+#define FROM global const float *g, read_only image2d_t mesh, read_only image2d_t points, read_only image2d_t weight, GAIN \
+  read_only image2d_t ly, read_only image2d_t lu, read_only image2d_t lv, read_only image2d_t ry, read_only image2d_t ru, read_only image2d_t rv
+#if FUSED
+#define GAIN read_only image2d_t gain,
+#define THESE g, mesh, points, weight, gain, ly, lu, lv, ry, ru, rv
+#else
+#define GAIN
+#define THESE g, mesh, points, weight, ly, lu, lv, ry, ru, rv
+#endif
+float3 stitched(int2 p, int2 size, const float *n, FROM) {
+  int2 msz = get_image_dim(points);
   float2 uv, bs = vload2(0, n + 33), src = vload2(0, n + 37);
-  float3 v = (float3)(0.0f), one = (float3)(1.0f), fa = one, fb = one;
-  int seen = 1;
+  float3 one = (float3)(1.0f), fa = one, fb = one, a = (float3)(0.0f);
 #if VIEW
-  float w[13];
   float3 ray;
-  for (int i = 0; i < 13; i++) w[i] = g[59 + i];
-  if ((seen = view_ray(p, w, &ray))) uv = sphere_uv(ray.x, ray.y, ray.z, n);
+  if (!view_ray(p, size, n + 39, &ray)) return STORE(a);
+  uv = sphere_uv(ray.x, ray.y, ray.z, n);
 #else
   uv = map_plane_uv(mesh_near(p, g, mesh), n);
 #endif
-  if (seen) {
 #if FUSED
-    Tap at = tap_near(uv, (int2)(200, 100));
-    fa = between(gain, at, 0).xyz; fb = between(gain, at, 100).xyz;
+  Tap at = tap_near(uv, (int2)(200, 100));
+  fa = between(gain, at, 0).xyz; fb = between(gain, at, 100).xyz;
 #endif
-    uv.y = fma(uv.y, (float)msz.y - 1.0f, 0.5f) * native_recip((float)msz.y);
-    uv.x = fma(0.5f, native_recip((float)msz.x), uv.x);
-    Tap t = tap_near(uv, msz);
-    float4 f = between(points, t, 0);
-    float alpha = lerp1(weight, t, (int2)(0));
-    float2 cl = (float2)(f.x * 2.0f, f.y), cr = (float2)((f.z - 0.5f) * 2.0f, f.w);
-    float3 a = yuv2rgb(n + 16, box(ly, cl, src, bs), box(lu, cl, src * 0.5f, bs), box(lv, cl, src * 0.5f, bs), one, fa);
-    float3 b = yuv2rgb(n + 16, box(ry, cr, src, bs), box(ru, cr, src * 0.5f, bs), box(rv, cr, src * 0.5f, bs), one, fb);
-    float la = alpha, ra = 1.0f - alpha;
-    if (fmax(la, ra) > 0.0f) alpha = la * native_recip(la + ra);
-    v = fma((float3)(alpha), a - b, b);
+  uv.y = fma(uv.y, (float)msz.y - 1.0f, 0.5f) * native_recip((float)msz.y);
+  uv.x = fma(0.5f, native_recip((float)msz.x), uv.x);
+  Tap t = tap_near(uv, msz);
+  float4 f = between(points, t, 0);
+  float alpha = lerp1(weight, t, (int2)(0));
+  float2 cl = (float2)(f.x * 2.0f, f.y), cr = (float2)((f.z - 0.5f) * 2.0f, f.w);
+  /* Most pixels are of one lens. With 0 the sum below is b, whatever a is. With 1 it is a but for the last bits, which seldom change what is stored */
+  if (alpha > 0.0f) {
+    a = yuv2rgb(n + 16, box(ly, cl, src, bs), box(lu, cl, src * 0.5f, bs), box(lv, cl, src * 0.5f, bs), one, fa);
+    float3 k = STORE(a + 2.5e-7f);
+    if (alpha >= 1.0f && all(STORE(a - 2.5e-7f) == k)) return k;
   }
-  int2 to = (int2)(p.x, get_global_size(1) - 1 - p.y);
-#if STITCH_TEN
-  write_imagef(dst, to, (float4)(rt_unorm10(v) * 64.0f / 65535.0f, 1.0f));
+  float3 b = yuv2rgb(n + 16, box(ry, cr, src, bs), box(ru, cr, src * 0.5f, bs), box(rv, cr, src * 0.5f, bs), one, fb);
+  float la = alpha, ra = 1.0f - alpha;
+  if (fmax(la, ra) > 0.0f) alpha = la * native_recip(la + ra);
+  return STORE(fma((float3)(alpha), a - b, b));
+}
+#if VIEW
+#define NUMBERS float n[52]; for (int i = 0; i < 39; i++) n[i] = g[i]; for (int i = 0; i < 13; i++) n[39 + i] = g[59 + i];
 #else
-  write_imagef(dst, to, (float4)(rt_unorm8(v) / 255.0f, 1.0f));
+#define NUMBERS float n[39]; for (int i = 0; i < 39; i++) n[i] = g[i];
+#endif
+
+/* params: the same numbers as the picture of that name. A work item makes SIDE by SIDE pixels, as one for every pixel takes a third longer: starting them is what costs.
+ * Pictures cost as much again: with PACK the first yuv picture comes at once, without one in RGB, and with SMALL that of defringe.cl's kernel `small`, besides */
+kernel void stitch_near(
+#if PACK
+                        write_only image2d_t luma, write_only image2d_t chroma,
+#else
+                        write_only image2d_t dst,
+#endif
+#if SMALL
+                        write_only image2d_t little,
+#endif
+                        FROM) {
+  int2 c = (int2)(get_global_id(0), get_global_id(1));
+  float4 s[4];
+  float bright = 0.0f;
+  g += 8 * PARAMS;
+  NUMBERS
+  for (int i = 0; i < SIDE * SIDE; i++) {
+    int2 to = SIDE * c + (int2)(i % SIDE, i / SIDE);
+    float3 k = stitched((int2)(to.x, SIDE * get_global_size(1) - 1 - to.y), SIDE * (int2)(get_global_size(0), get_global_size(1)), n, THESE);
+#if PACK
+    s[i] = opened(k, STITCH_TEN);
+#elif STITCH_TEN
+    write_imagef(dst, to, (float4)(k * 64.0f / 65535.0f, 1.0f));
+#else
+    write_imagef(dst, to, (float4)(k / 255.0f, 1.0f));
+#endif
+#if SMALL
+#if STITCH_TEN
+    float3 q = k * 64.0f * (1.0f / 65535.0f), v = fma(fma(-q, 65535.0f, k * 64.0f), 1.0f / 65535.0f, q);      /* as the sampler gives it */
+#else
+    float3 v = unorm8(k);
+#endif
+    bright += smoothstep(0.85f, 0.95f, dot(v, (float3)(0.2126f, 0.7152f, 0.0722f))) * smoothstep(0.6f, 0.8f, fmin(v.x, fmin(v.y, v.z)));
+    if (i == SIDE + 1) s[0].xyz = v;
+#endif
+  }
+#if PACK
+  pack_four(luma, chroma, c, s);
+#endif
+#if SMALL
+  write_imagef(little, c, (float4)(s[0].xyz, bright / 16.0f));
 #endif
 }
 
-/* The first yuv picture: pack1. Two by two pixels */
-#if TEN
-#define TO1(c, q) ((float)((uint)(clamp(to_yuv10(c, q), 0.0f, 1.0f) * 1023.0f + 0.5f) << 6) / 65535.0f)
-#else
-#define TO1(c, q) (rt_unorm8((float3)(to_yuv8(c, q))).x / 255.0f)
-#endif
+/* pack1, from a picture. Two by two pixels */
 kernel void pack_near(write_only image2d_t luma, write_only image2d_t chroma, read_only image2d_t rgb) {
-  int2 c = (int2)(get_global_id(0), get_global_id(1)), p = 2 * c;
+  int2 c = (int2)(get_global_id(0), get_global_id(1));
+  int deep = get_image_channel_data_type(rgb) != CLK_UNORM_INT8;
   float4 s[4];
-  for (int i = 0; i < 4; i++) {
-    s[i] = read_imagef(rgb, PIX, p + (int2)(i & 1, i >> 1));
-#if TEN
-    if (get_image_channel_data_type(rgb) == CLK_UNORM_INT8) s[i].xyz = rt_unorm10(s[i].xyz);
-    else s[i] = rint(s[i] * 65535.0f / 64.0f);
-    s[i] = unorm10(s[i]);
-#endif
-    write_imagef(luma, p + (int2)(i & 1, i >> 1), (float4)(TO1(s[i], RGB2YUV1)));
-  }
-  write_imagef(chroma, c, (float4)(TO1(s[2], RGB2YUV1 + 4), TO1(s[2], RGB2YUV1 + 8), 0.0f, 1.0f));
+  for (int i = 0; i < 4; i++) s[i] = opened(rint(read_imagef(rgb, PIX, 2 * c + (int2)(i & 1, i >> 1)).xyz * (deep ? 65535.0f / 64.0f : 255.0f)), deep);
+  pack_four(luma, chroma, c, s);
 }
 
 /* unpack and pack2 or pack10 in one, into memory with the bytes of a file: `unit` bytes a sample. Four by two pixels */
@@ -134,8 +174,7 @@ float4 again(float y, float2 uv) {
 #if TEN_OUT
   return unorm10((float4)(rt_unorm10(r), 0.0f));
 #else
-  float3 k = rt_unorm8(clamp(r, 0.0f, 1.0f)), c = k * (1.0f / 255.0f);
-  return (float4)(fma(fma(-c, 255.0f, k), 1.0f / 255.0f, c), 0.0f);              /* k / 255, correctly rounded, as the sampler gives it */
+  return (float4)(unorm8(rt_unorm8(clamp(r, 0.0f, 1.0f))), 0.0f);
 #endif
 }
 #if TEN_OUT

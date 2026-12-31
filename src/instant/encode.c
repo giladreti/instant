@@ -5,9 +5,12 @@
 #include <libavutil/hwcontext.h>
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+
+typedef struct { void *display; unsigned int quirks; } VaapiDevice;               /* AVVAAPIDeviceContext, whose header needs libva's */
 
 typedef struct {
   AVFormatContext *file;
@@ -15,6 +18,7 @@ typedef struct {
   AVCodecContext *codec;
   AVFrame *frame, *ready;               /* ready: for the graphics chip, the same picture with its two colours side by side */
   AVBufferRef *chip;
+  pthread_mutex_t *engine;              /* held while the chip encodes: see decode.c. NULL without one */
   enum AVPixelFormat format;
   AVPacket *packet;
   int pipe;
@@ -47,9 +51,12 @@ void encoder_close(Encoder *e) {
 }
 
 /* The encoder gets its pictures in the chip's memory */
-static int on_chip(Encoder *e, const char *device) {
+static int on_chip(Encoder *e, const char *device, void *display) {
   AVBufferRef *frames;
-  int x = av_hwdevice_ctx_create(&e->chip, AV_HWDEVICE_TYPE_VAAPI, device, NULL, 0);
+  int x = 0;
+  if (!display) x = av_hwdevice_ctx_create(&e->chip, AV_HWDEVICE_TYPE_VAAPI, device, NULL, 0);
+  else if (!(e->chip = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_VAAPI))) x = AVERROR(ENOMEM);
+  else { ((VaapiDevice *)((AVHWDeviceContext *)e->chip->data)->hwctx)->display = display; x = av_hwdevice_ctx_init(e->chip); }
   if (x < 0) return x;
   if (!(frames = av_hwframe_ctx_alloc(e->chip))) return AVERROR(ENOMEM);
   AVHWFramesContext *f = (void *)frames->data;
@@ -87,14 +94,14 @@ static int to_chip(Encoder *e, const uint8_t *data, AVFrame *f) {
   return av_hwframe_transfer_data(f, e->ready, 0);
 }
 
-/* device: of the graphics chip, or NULL for an encoder on the processor. options: "name=value" one a line. space: the matrix, by ffmpeg's name; the others are BT.709. Look at encoder_said */
-Encoder *encoder_open(int pipe, const char *name, int w, int h, const char *format, int rate, int per, int full, const char *space, const char *device, const char *options) {
+/* device: of the graphics chip, display: libva's for it if there is one already; or NULL for an encoder on the processor. options: "name=value" one a line. space: the matrix, by ffmpeg's name; the others are BT.709. Look at encoder_said */
+Encoder *encoder_open(int pipe, const char *name, int w, int h, const char *format, int rate, int per, int full, const char *space, const char *device, void *display, void *engine, const char *options) {
   Encoder *e = av_mallocz(sizeof *e);
   AVDictionary *set = NULL;
   int x;
   if (!e) return e;
   av_log_set_level(AV_LOG_ERROR);
-  e->pipe = pipe;
+  e->pipe = pipe; e->engine = device ? engine : NULL;
   const AVCodec *c = avcodec_find_encoder_by_name(name);
   if (!c || !(e->codec = avcodec_alloc_context3(c))) return failed(e, "no encoder", 0), e;
   e->codec->width = w; e->codec->height = h; e->codec->pix_fmt = e->format = av_get_pix_fmt(format);
@@ -102,7 +109,8 @@ Encoder *encoder_open(int pipe, const char *name, int w, int h, const char *form
   e->codec->color_range = full ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG; e->codec->color_primaries = AVCOL_PRI_BT709; e->codec->color_trc = AVCOL_TRC_BT709;
   e->codec->colorspace = av_color_space_from_name(space);
   e->codec->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
-  if (device && (x = on_chip(e, device)) < 0) return failed(e, "the graphics chip", x), e;
+  if (device && (x = on_chip(e, device, display)) < 0) return failed(e, "the graphics chip", x), e;
+  if (device) av_dict_set(&set, "async_depth", "1", 0);                     /* a picture is done when its packet is there */
   av_dict_set(&set, "threads", "auto", 0);
   if ((x = av_dict_parse_string(&set, options, "=", "\n", 0)) < 0 || (x = avcodec_open2(e->codec, c, &set)) < 0) { av_dict_free(&set); return failed(e, "the encoder", x), e; }
   AVDictionaryEntry *left = av_dict_get(set, "", NULL, AV_DICT_IGNORE_SUFFIX);
@@ -123,6 +131,41 @@ Encoder *encoder_open(int pipe, const char *name, int w, int h, const char *form
   return e;
 }
 
+/* f, NULL at the end, and the packets that come of it */
+static int encode(Encoder *e, AVFrame *f) {
+  int x = avcodec_send_frame(e->codec, f);
+  if (x < 0) return failed(e, "encoding", x);
+  while ((x = avcodec_receive_packet(e->codec, e->packet)) >= 0) {
+    e->packet->stream_index = 0;
+    av_packet_rescale_ts(e->packet, e->codec->time_base, e->stream->time_base);
+    if ((x = av_write_frame(e->file, e->packet)) < 0) return failed(e, "writing", x);
+    av_packet_unref(e->packet);
+  }
+  return x == AVERROR(EAGAIN) || x == AVERROR_EOF ? 0 : failed(e, "encoding", x);
+}
+
+static void about(Encoder *e, AVFrame *f) {
+  f->pts = e->next++; f->duration = 1;
+  f->color_range = e->codec->color_range; f->color_primaries = e->codec->color_primaries; f->color_trc = e->codec->color_trc; f->colorspace = e->codec->colorspace;
+}
+
+static int alone(Encoder *e, AVFrame *f) {
+  if (e->engine) pthread_mutex_lock(e->engine);
+  int x = encode(e, f);
+  if (e->engine) pthread_mutex_unlock(e->engine);
+  if (f) av_frame_unref(f);
+  return x;
+}
+
+/* An empty picture in the chip's memory, for somebody else to fill: its surface, or -1. encoder_filled encodes it */
+int64_t encoder_empty(Encoder *e) {
+  int x;
+  if (e->said[0]) return -1;
+  if ((x = av_hwframe_get_buffer(e->codec->hw_frames_ctx, e->frame, 0)) < 0) return failed(e, "the graphics chip", x);
+  return (int64_t)(uintptr_t)e->frame->data[3];
+}
+int encoder_filled(Encoder *e) { about(e, e->frame); return alone(e, e->frame); }
+
 /* A picture as it lies in a file; it is copied, so its memory is free again afterwards. NULL at the end. 0, -1, or -2 if nobody reads the pipe any more */
 int encoder_give(Encoder *e, uint8_t *data) {
   AVFrame *f = NULL;
@@ -132,8 +175,7 @@ int encoder_give(Encoder *e, uint8_t *data) {
     f = e->frame;
     if (e->chip && (x = to_chip(e, data, f)) < 0) { av_frame_unref(f); return failed(e, "the graphics chip", x); }
     int unit = av_pix_fmt_desc_get(e->format)->comp[0].depth > 8 ? 2 : 1, w = e->codec->width, h = e->codec->height, size = w * h * 3 / 2 * unit;
-    f->pts = e->next++; f->duration = 1;
-    f->color_range = e->codec->color_range; f->color_primaries = e->codec->color_primaries; f->color_trc = e->codec->color_trc; f->colorspace = e->codec->colorspace;
+    about(e, f);
     if (!e->chip) {
       f->width = w; f->height = h; f->format = e->format;
       f->linesize[0] = w * unit; f->linesize[1] = f->linesize[2] = w / 2 * unit;
@@ -141,16 +183,7 @@ int encoder_give(Encoder *e, uint8_t *data) {
       f->data[0] = f->buf[0]->data; f->data[1] = f->data[0] + (size_t)w * h * unit; f->data[2] = f->data[1] + (size_t)w * h / 4 * unit;
     }
   }
-  x = avcodec_send_frame(e->codec, f);
-  if (f) av_frame_unref(f);
-  if (x < 0) return failed(e, "encoding", x);
-  while ((x = avcodec_receive_packet(e->codec, e->packet)) >= 0) {
-    e->packet->stream_index = 0;
-    av_packet_rescale_ts(e->packet, e->codec->time_base, e->stream->time_base);
-    if ((x = av_write_frame(e->file, e->packet)) < 0) return failed(e, "writing", x);
-    av_packet_unref(e->packet);
-  }
-  if (x != AVERROR(EAGAIN) && x != AVERROR_EOF) return failed(e, "encoding", x);
+  if ((x = alone(e, f)) < 0) return x;
   if (!data && (x = av_write_trailer(e->file)) < 0) return failed(e, "writing", x);
   return 0;
 }
