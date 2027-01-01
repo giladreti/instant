@@ -5,12 +5,13 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
-from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, finder, fog, guess, lampflicker, looks, meta, objects, parallax, photodenoise, player, project, redate, render, sdkdeflicker, sdkdefringe, sdknet, sheet, sphere, suggest, terminal, track, view, watch, web
+from . import accessory, adjust, blockdenoise, colorplus, deflicker, defringe, denoise, draft, enhance, export, finder, fog, guess, lampflicker, looks, meta, objects, parallax, photodenoise, player, project, redate, render, sdkdeflicker, sdkdefringe, sdknet, sheet, soundclean, sphere, suggest, terminal, track, view, watch, web
 from .names import DEFRINGE
 from .picture import write as write_picture
 from .options import clip_options, parser, size, stitch_options          # which others look for here
@@ -219,28 +220,30 @@ def video(a):
         say(a, "10 bit H.265, as the clip has 10 bits and denoise or the like is on")
     if a.ten_bit and not ten:
         say(a, "the clip has 8 bits, and so will the video")
-    voice = sound(a, c, count)
-    with watch.awake(lambda text: say(a, text)):
+    with watch.awake(lambda text: say(a, text)), tempfile.TemporaryDirectory(prefix="instant-") as d:
+        voice = sound(a, c, count, d)
         bar(0, count)
         render.video(c, a.size, a.out, a.start, count, coder(a, c, ten, a.size), sound=voice, progress=lambda n: bar(n + 1, count), **pictures(a, c, a.start, count, look, ten))
 
 
-def sound(a, c, count):
-    """What render.video is told about the sound: the words of --sound, or what mixes it"""
+def sound(a, c, count, folder):
+    """What render.video is told about the sound: the words of --sound, or what mixes it. folder: for a file that it needs until then"""
     given = {k: v for k in ("at", "from", "level", "fade", "duck") if (v := getattr(a, f"music_{k}")) is not None} | ({"repeat": True} if a.music_repeat else {})
     if given and not a.music:
         raise ValueError(f"--music-{next(iter(given))} needs --music and a song")
-    if not a.music and a.sound_level == 100:
+    apart = soundclean.levels(a)
+    if not a.music and a.sound_level == 100 and not apart:
         return a.sound
     if a.sound == "copy":
-        raise ValueError("copied sound cannot be mixed or made quieter: leave out --sound copy")
+        raise ValueError("copied sound cannot be mixed, cleaned or made quieter: leave out --sound copy")
+    heard = lambda: soundclean.heard(c, a, [(a.start, count)], folder, lambda text: say(a, text)) if apart and a.sound != "none" else None
     if not a.music:
-        return a.sound if a.sound == "none" else project.over(a, a.start, ())
+        return a.sound if a.sound == "none" else project.over(a, a.start, (), heard())
     faults = project._Faults()
     pieces = project.pieces_of_music(faults, [{"file": str(a.music), **given}], ".", float(count / Fraction(c.rate)))
     if faults:
         raise ValueError("\n".join(faults).replace("music[0].file: ", "--music: ").replace("music[0].", "--music-"))
-    return project.over(a, a.start, pieces)
+    return project.over(a, a.start, pieces, heard())
 
 
 def edit(a):

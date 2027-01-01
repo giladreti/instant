@@ -60,7 +60,7 @@ Only this computer can reach the page, and it loads nothing from the internet.
 - **Objects** ([tracking](tracking.md)): "Suggest in this frame" and "Find everyone in this shot" look for people, animals, vehicles and boats; "Mark one myself" takes clicks (with Alt for what does not belong to it) or a box.
   Then *aim* points the camera at an object, *follow* keeps it in the picture from the playhead on, and *track shot* does so for the whole shot, as keyframes that can be changed and undone. Objects are kept in `NAME.objects.json` beside the project.
   Outlines or boxes with their names are only on the page, never in a render. The search needs the networks: `uv sync --extra track`, then `uv run tools/track/models.py`. It is slow on a busy computer; everything else works meanwhile.
-- **Sound:** the level of the clip's own sound, for each shot, and music under the whole film: "Add music ..." takes a song from your computer and keeps a copy in `projects/music`. A strip under the timeline shows the film with its
+- **Sound:** the level of the clip's own sound, for each shot, and music under the whole film. "Add music ..." takes a song from your computer and keeps a copy in `projects/music`. A strip under the timeline shows the film with its
   shots and the song's waveform. Drag the song to move it, its ends to trim it. It plays along when "sound" beside Play is on. "Quieter while
   people talk" turns the music down by 70 %. Under More: where in the song to start, its length, repeating it, and another song.
 - Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Sound, Corrections, Info. The buttons 16:9, 9:16 and 1:1 on the picture set its shape, so that you aim at what you will get; codec, sound and all sizes are at the bottom beside Render. Both hold for the whole project. A new project is a flat 1920x1080 view; for a 360° video choose
@@ -121,6 +121,9 @@ recognises. `50` and `60` (the mains' Hz) remove without asking, so use them onl
 The SDK's colour plus, defringe and deflicker are neural networks that we do not have, only what is around them. `--sdk-colorplus`, `--sdk-defringe` and
 `--sdk-deflicker` (videos only, and only where the camera noted flickering lamps) run the networks in your own copy of the MediaSDK 3.2.0 for Linux, in a process of its own: name its folder, the one with `lib` and `bin/models`, with
 `--sdk` (also for `instant web`) or the environment variable `INSTANT_SDK`. See [how](sdk/defringe-colour-plus.md). So does the AI stitch, `--stitch sdk-ai` ([how](sdk/ai-stitch.md)). Its other uses are `--accessory auto`, which reads one small file of it, and `--denoise` for photos taken at ISO 400 or more; below that it needs none.
+
+`--sound-voices`, `--sound-wind` and `--sound-rest` set how loud people, wind and everything else are in the clip's own sound, 0 to 200; 100 leaves it as it is. For talk in the wind try `--sound-wind 0 --sound-rest 30`.
+Our own, with a network that is fetched once: `uv sync --extra sound`, then `uv run tools/sound/model.py`. The first time takes about as long as the sound, after that it is quick ([how, and what it cannot do](own/sound.md)).
 
 `--music song.mp3` puts a song under a video, with `--music-level` and `--sound-level` (of the clip's own sound) 0 to 100, `--music-from` (second of the song), `--music-at` (second of the video), `--music-fade 1,3`, `--music-repeat`, and
 `--music-duck 70`, which turns it down by 70 % while people talk. Our own ([how](own/music.md)). Several songs: in a [project file](projects.md#music).

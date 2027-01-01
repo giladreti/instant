@@ -11,13 +11,13 @@ import os
 import re
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
-from . import adjust, export, music, render as stitcher, sdknet, system, view, watch
+from . import adjust, export, music, render as stitcher, sdknet, soundclean, system, view, watch
 
 VERSION = 1
 SPEEDS = .5, 20
@@ -94,6 +94,7 @@ class Shot:
     options: argparse.Namespace
     rate: Fraction
     before: int = 0                            # frames of the film before it
+    heard: object = None                       # the clip with the sound this shot wants, if that is not its own
 
     @property
     def frames(self):
@@ -522,6 +523,7 @@ def _film(cli, plan, shots, path, step, note, alone):
         loud = plan.music or any(s.options.sound != "none" for s in shots)
         if loud:                               # a shot by itself has the music of its place in the film
             before = shots[0].before if alone else 0
+            shots = _cleaned(clip, shots, d, note)
             export.apart(_sound, clip, shots, voice, plan.music, place(before), place(max(plan.frames * alone, before + sum(s.frames for s in shots))))
         try:
             with export.film([*stitcher.tags(clip), *cli.coder(first, clip, ten, size)], clip, size, ten, loud and voice, new) as (give, writer):
@@ -566,13 +568,19 @@ def _sound(clip, shots, out, pieces=(), first=0, film=0):
     export.encode_sound(blocks, out)
 
 
-def over(a, start, pieces):
-    """For `instant video`: what makes the sound of its frames from `start` on, with these options and this music"""
-    return functools.partial(_over, argparse.Namespace(sound=a.sound, sound_level=a.sound_level), start, pieces)
+def _cleaned(clip, shots, folder, note):
+    """The shots, each with the clip as its levels for voices, wind and the rest make it sound. Before the sound gets a process of its own, so that notes and faults are told here"""
+    spans = lambda s: [(t.first, t.many) for p in s.pieces for t in p if not _quiet(s, t)]
+    return [replace(s, heard=soundclean.heard(clip, s.options, spans(s), folder, note)) if spans(s) else s for s in shots]
 
 
-def _over(a, start, pieces, clip, _, total, out):
-    _sound(clip, [Shot("all", None, None, [[Stretch(start, total)]], (0, 0), a, Fraction(clip.rate))], out, pieces, 0, round(total * export.RATE / Fraction(clip.rate)))
+def over(a, start, pieces, heard=None):
+    """For `instant video`: what makes the sound of its frames from `start` on, with these options and this music. heard: as in Shot"""
+    return functools.partial(_over, argparse.Namespace(sound=a.sound, sound_level=a.sound_level, sound_voices=a.sound_voices), heard, start, pieces)
+
+
+def _over(a, heard, start, pieces, clip, _, total, out):
+    _sound(clip, [Shot("all", None, None, [[Stretch(start, total)]], (0, 0), a, Fraction(clip.rate), heard=heard)], out, pieces, 0, round(total * export.RATE / Fraction(clip.rate)))
 
 
 def _quiet(s, t):
@@ -585,7 +593,7 @@ def _talking(clip, shots, n):
     for s, t in ((s, t) for s in shots for p in s.pieces for t in p):
         a, b = (round(f * export.RATE / Fraction(clip.rate)) for f in (at, at + len(t.shown)))
         at += len(t.shown)
-        if not _quiet(s, t) and s.options.sound_level:
+        if not _quiet(s, t) and s.options.sound_level and s.options.sound_voices:
             i = np.arange(-(-a // export.FRAME), min(-(-b // export.FRAME), len(out)))
             k = ((i * export.FRAME - a) * float(t.speed) + t.first * export.RATE / float(Fraction(clip.rate))) / export.FRAME
             out[i] = talk[np.minimum(k.astype(int), len(talk) - 1)]
@@ -602,7 +610,7 @@ def _played(clip, shots):
         n, done = place(at) - first, 0
         silent = _quiet(s, t)
         whole = -(-n // export.FRAME) * export.FRAME
-        source = (np.zeros((export.FRAME, 2), "<f4") for _ in range(0, whole, export.FRAME)) if silent else export.raw_sound(clip, t.first, whole, float(t.speed))
+        source = (np.zeros((export.FRAME, 2), "<f4") for _ in range(0, whole, export.FRAME)) if silent else export.raw_sound(s.heard or clip, t.first, whole, float(t.speed))
         for a in source:
             a = a[:n - done]
             x = done + np.arange(len(a)) + .5

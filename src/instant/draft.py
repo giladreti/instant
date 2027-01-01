@@ -42,9 +42,9 @@ def used():
 
 
 def trim(most=1e9):
-    """Small copies made here are what takes room: the ones used longest ago go first"""
+    """Small copies and the voices found in clips are what takes room: the ones used longest ago go first"""
     over = used() - most
-    for f in sorted(home().glob("*/small.mp4"), key=lambda f: f.stat().st_atime):
+    for f in sorted([*home().glob("*/small.mp4"), *home().glob("*/voices-*.npy")], key=lambda f: f.stat().st_atime):
         if over <= 0:
             break
         over -= f.stat().st_size

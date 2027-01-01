@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import chip, finder, native, programs, sdknet, synthetic, system
+from . import chip, finder, native, programs, sdknet, soundclean, synthetic, system
 
 GOOD, SLOW, BAD, NOTE = "ok", "slower", "MISSING", "-"
 MAKERS = {"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA"}
@@ -163,6 +163,10 @@ def extras():
         yield NOTE, "finding people", "not set up; everything else works without", "double-click \"Set up finding people\"" if system.WINDOWS else "uv sync --no-dev --extra track, then uv run --no-sync tools/track/models.py" if "OpenVINO" in why else "uv run --no-sync tools/track/models.py"
     else:
         yield GOOD, "finding people", "the networks are there", None
+    if why := soundclean.missing():
+        yield NOTE, "cleaning the sound", "not set up; everything else works without", why.split("once: ")[1]
+    else:
+        yield GOOD, "cleaning the sound", "the network is there", None
     try:
         sdknet.folder()
         yield GOOD, "Insta360's SDK", "found", None

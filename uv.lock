@@ -106,6 +106,9 @@ parallax = [
 processor = [
     { name = "intel-opencl-rt", marker = "sys_platform == 'win32'" },
 ]
+sound = [
+    { name = "openvino" },
+]
 track = [
     { name = "openvino" },
 ]
@@ -128,12 +131,13 @@ requires-dist = [
     { name = "numpy", specifier = ">=2" },
     { name = "opencv-python-headless", specifier = "==4.11.0.86" },
     { name = "openvino", marker = "extra == 'parallax'", specifier = ">=2026.5.1" },
+    { name = "openvino", marker = "extra == 'sound'", specifier = ">=2026.5.1" },
     { name = "openvino", marker = "extra == 'track'", specifier = ">=2026.5.1" },
     { name = "pyopencl", specifier = ">=2026.1.5" },
     { name = "rich", specifier = ">=15" },
     { name = "rich-argparse", specifier = ">=1.8" },
 ]
-provides-extras = ["processor", "parallax", "track"]
+provides-extras = ["processor", "parallax", "track", "sound"]
 
 [package.metadata.requires-dev]
 dev = [

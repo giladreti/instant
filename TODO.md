@@ -101,6 +101,7 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 Left out on purpose: `look360`'s seam options (several-band blending, colour matching between lenses, steady seam).
 
 - [x] **Music** under a film ([how](docs/own/music.md)): in project files, `instant video --music`, and the Sound tab with its strip. The level of the clip's own sound, quieter music while people talk, a limiter.
+- [x] **Voices, wind, everything else:** a level for each in the clip's own sound ([how](docs/own/sound.md)). Chosen by numbers; nobody has listened yet.
 - [x] **HDR, and black and white, stay buttons** with one strength slider (the user, 2026-12-28). Sliders and a preset were tried and dropped.
 - [x] **A modern command line** (the user, 2026-12-28): grouped help in colour, Tab completion for fish, bash and zsh (`instant completion`; zsh untested), a progress bar, "did you mean". argparse kept, as projects and the page check their options with it.
 

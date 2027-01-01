@@ -28,6 +28,9 @@ parallax = [
 track = [
     "openvino>=2026.5.1",
 ]
+sound = [
+    "openvino>=2026.5.1",
+]
 
 [dependency-groups]
 dev = ["pytest", "pillow", "capstone", "scipy"]

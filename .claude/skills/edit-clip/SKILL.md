@@ -95,6 +95,7 @@ Save it as `exports/projects/NAME.json`, or, if the person has the editor open w
 
 **Music** is a list beside `shots`: `"music": [{"file": "music/song.mp3", "from": 12.5, "level": 60, "fade": [1, 3], "duck": 70}]`. Its `at` and `length` are seconds **of the film**, `from` is of the song; `duck` turns it down while people talk. `"sound-level": 30` in
 the options, of the project or of a shot, makes the clip's own sound quieter. Use only songs the person gives you, keep them beside the project, and say that you cannot hear the result ("Music" in `docs/projects.md`).
+`"sound-voices"`, `"sound-wind"`, `"sound-rest"` (0 to 200, 100 as recorded) do so for parts of it; for talk in the wind begin with wind 0 and rest 30. They need a network and time ([docs/own/sound.md](../../../docs/own/sound.md)).
 
 **To keep somebody in the picture, let the program follow them** instead of guessing keys:
 

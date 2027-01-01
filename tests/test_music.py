@@ -217,6 +217,6 @@ def test_command_line(made, tmp_path, capsys):
 def test_ducking_follows_the_clip(tmp_path, monkeypatch):
     """Cut, slowed down, and silent where the clip is not heard"""
     monkeypatch.setattr(music, "talk", lambda c: np.arange(600) * 1024 / RATE % 4 > 2); S = project.Stretch                                          # talk from 2 to 4, 6 to 8 ...
-    shot = lambda *s, level=100, sound="sdk": project.Shot("a", None, None, [list(s)], (0, 0), types.SimpleNamespace(sound=sound, sound_level=level), project.Fraction(30))
+    shot = lambda *s, level=100, sound="sdk": project.Shot("a", None, None, [list(s)], (0, 0), types.SimpleNamespace(sound=sound, sound_level=level, sound_voices=100), project.Fraction(30))
     n = 60 * 1024 * 15; k = project._talking(types.SimpleNamespace(rate="30/1"), [shot(S(0, 120)), shot(S(60, 60, project.Fraction(1, 2))), shot(S(60, 60), sound="none"), shot(S(60, 60), level=0), shot(S(0, 120))], n)
     got = [bool(k[round(t * RATE / 1024)] > .5) for t in (1, 3, 5, 7, 9, 11, 13, 15)]; assert got == [False, True, True, True, False, False, False, True] and len(k) == n // 1024 + 1

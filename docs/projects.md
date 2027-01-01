@@ -128,6 +128,8 @@ Those of `instant video` ([using instant](using.md), [what to use when](what-to-
 - `codec`, `bitrate`, `10bit`, `crf` and `preset` can only stand in the project's options: a film has one encoder.
 - `"sound": "none"` in a shot makes it silent. `copy` does not exist here, as copied sound cannot be cut.
 - `"sound-level": 30` makes the clip's own sound quieter, 0 to 100: for the film in the project's options, for one shot in that shot's.
+- `"sound-voices"`, `"sound-wind"`, `"sound-rest"`, 0 to 200 each, do so for parts of it: people, wind and rumble, everything else. `{"sound-wind": 0, "sound-rest": 30}` is a good start for talk in the wind.
+  They work on the sound as it was recorded, before cuts and speed, and need a network ([how](own/sound.md)).
 
 ### Music
 
