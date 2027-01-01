@@ -56,6 +56,11 @@ def begin():
         os.environ.setdefault("OCL_ICD_FILENAMES", short.value or str(f))
 
 
+def administrator():
+    """Whether this runs with an administrator's rights on Windows, where OpenCL takes drivers from the registry only"""
+    return WINDOWS and bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
 def _copy(there, to):
     """In our cache, under a name of our own"""
     from . import programs

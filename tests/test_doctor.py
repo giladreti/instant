@@ -45,3 +45,12 @@ def test_another_chip_only_if_it_is_clearly_better(monkeypatch, speeds, kept):
     monkeypatch.delenv("INSTANT_DEVICE", raising=False); monkeypatch.setattr(doctor.chip, "devices", lambda cl: two); monkeypatch.setattr(doctor.chip, "keep", seen.append)
     monkeypatch.setattr(doctor.synthetic, "make", lambda f: f); monkeypatch.setattr(doctor, "trial", lambda d, c, name, n: (speed[name], None if speed[name] else "black"))
     list(doctor.proof()); assert seen == ([kept] if kept else [])
+
+
+def test_administrators_learn_why_the_driver_is_not_seen(monkeypatch):
+    """OpenCL on Windows does not listen to OCL_ICD_FILENAMES then"""
+    monkeypatch.setattr(doctor.chip, "devices", lambda cl: []); monkeypatch.setattr(system, "WINDOWS", True); monkeypatch.setattr(doctor, "makers", lambda: {})
+    monkeypatch.setenv("OCL_ICD_FILENAMES", "x.dll")
+    for rights in (True, False):
+        monkeypatch.setattr(system, "administrator", lambda: rights)
+        said = " ".join(str(w) for line in doctor.graphics() for w in line); assert ("as administrator" in said) == rights

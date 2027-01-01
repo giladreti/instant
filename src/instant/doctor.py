@@ -98,6 +98,8 @@ def graphics():
         fix = f"get the newest driver from its maker: {fix}"
     if found:
         yield SLOW, "graphics driver", f"the graphics chip ({seen}) has no OpenCL driver", fix
+    elif system.WINDOWS and "OCL_ICD_FILENAMES" in os.environ and system.administrator():
+        yield BAD, "graphics driver", "the driver for the processor is here, but Windows keeps it from programs that run as administrator", "start instant as usual, without Run as administrator"
     else:
         yield BAD, "graphics driver", f"nothing here can draw the pictures: no OpenCL driver was found. Graphics chip: {seen}", fix or by_processor()
         if fix:
