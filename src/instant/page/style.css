@@ -44,6 +44,7 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);bo
 #hud{font:12px ui-monospace,monospace;white-space:pre}#hud:empty,#which:empty{display:none}
 #topright{position:absolute;right:10px;top:8px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;max-width:45%;pointer-events:none}
 #mode{color:var(--warn)}#which.draft{color:var(--warn)}#which.real{color:var(--ok)}#which.bad{color:var(--bad)}
+#shapes{display:flex;gap:3px;pointer-events:auto}#shapes button{background:rgba(0,0,0,.6);padding:5px 9px}#shapes button.on{background:var(--acc)}
 #msg{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(0,0,0,.8);padding:6px 12px;border-radius:6px;max-width:80%;white-space:pre-line}
 .kth:not([src]){visibility:hidden}#msg.middle{bottom:50%;font-size:15px;color:var(--bad)}
 #bar{display:flex;gap:6px;align-items:center;padding:6px 8px;background:var(--panel);border-top:1px solid var(--line);flex-wrap:wrap}#bar label{white-space:nowrap}#bar select{max-width:210px}

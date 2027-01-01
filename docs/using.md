@@ -63,7 +63,7 @@ Only this computer can reach the page, and it loads nothing from the internet.
 - **Sound:** the level of the clip's own sound, for each shot, and music under the whole film: "Add music ..." takes a song from your computer and keeps a copy in `projects/music`. A strip under the timeline shows the film with its
   shots and the song's waveform. Drag the song to move it, its ends to trim it. It plays along when "sound" beside Play is on. "Quieter while
   people talk" turns the music down by 70 %. Under More: where in the song to start, its length, repeating it, and another song.
-- Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Sound, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
+- Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Sound, Corrections, Info. The buttons 16:9, 9:16 and 1:1 on the picture set its shape, so that you aim at what you will get; codec, sound and all sizes are at the bottom beside Render. Both hold for the whole project. A new project is a flat 1920x1080 view; for a 360° video choose
   "Whole sphere" under View. Help lists the keys.
 - The page says left / right and up / down where project files and the command line say `yaw` and `pitch`; the tooltips name both.
 - **Save** writes a [project file](projects.md) to `projects` in the `--out` folder, the same as `instant render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.

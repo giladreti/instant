@@ -571,8 +571,12 @@ function buildSizes(){
  const s=shot(),four=x=>Math.round(x/4)*4,box=$("size"),now=(s.sphere?"sphere:":"flat:")+(s.sphere?P.sphereSize:P.size);
  const groups=SHAPES.map(([t,a,b,levels])=>el("optgroup",{label:t},...levels.map(l=>{const w=a>=b?four(l*a/b):l,h=a>=b?l:four(l*b/a);return new Option(`${w} x ${h}`+(a===16?` (${l===2160?"4K":l+"p"})`:""),`flat:${w}x${h}`)})));
  groups.push(el("optgroup",{label:"Whole sphere, 360°"},...L.sizes.map(w=>new Option(`${w} x ${w/2} (360°)`,`sphere:${w}x${w/2}`))));box.replaceChildren(...groups);
- if(![...box.options].some(o=>o.value===now))box.prepend(new Option(now.split(":")[1].replace("x"," x ")+" (as in the project)",now));box.value=now}
-$("size").onchange=()=>{const[k,v]=$("size").value.split(":");change(()=>{shot().sphere=k==="sphere";P[k==="sphere"?"sphereSize":"size"]=v});fitCanvas();thumbList()};
+ if(![...box.options].some(o=>o.value===now))box.prepend(new Option(now.split(":")[1].replace("x"," x ")+" (as in the project)",now));box.value=now;
+ const[w,h]=P.size.split("x");for(const b of $("shapes").children){const[x,y]=b.dataset.shape.split(":"),on=!s.sphere&&Math.abs(w/h*y/x-1)<.01;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)}}
+function setSize(k,v){change(()=>{shot().sphere=k==="sphere";P[k==="sphere"?"sphereSize":"size"]=v});fitCanvas();thumbList()}
+for(const b of $("shapes").children)b.onclick=()=>{          // the shorter side stays, and with it how fine the picture is
+ const[x,y]=b.dataset.shape.split(":").map(Number),n=Math.min(...P.size.split("x")),f=v=>Math.round(v/4)*4;setSize("flat",x>=y?`${f(n*x/y)}x${n}`:`${n}x${f(n*y/x)}`)};
+$("size").onchange=()=>setSize(...$("size").value.split(":"));
 let copySound=false;
 function buildFilm(){
  const f=P.film,own="crf"in f||"preset"in f;$("codec").value=f.codec||"libx264";$("encoder").value=own?"own":"sdk";$("crf").value=f.crf??18;$("preset").value=f.preset||"fast";$("bitrate").value=f.bitrate||"";$("ten").checked=!!f["10bit"];
