@@ -24,7 +24,8 @@ SPEEDS = .5, 20
 LOUD = 4                                       # faster than this the sound is silent
 SOFT = 240                                     # samples in which the sound goes down and up again where two pieces meet: no click
 FILM = "codec", "bitrate", "10bit", "crf", "preset"                                            # one choice for all shots, as they can become one film
-PLACED = "clip", "size", "start", "count", "keys", "view", *view.TURNS, "progress", "help"   # options of the command line that have a place of their own here
+MUSIC = "music", "music-at", "music-from", "music-level", "music-fade", "music-duck", "music-repeat"
+PLACED = *MUSIC, "clip", "size", "start", "count", "keys", "view", *view.TURNS, "progress", "help"   # options of the command line that have a place of their own here
 
 
 # ---- which frames are shown
@@ -186,6 +187,8 @@ def _words(q, name, value):
     """An option as the command line has it"""
     known = {k[2:]: a for k, a in q._option_string_actions.items() if k.startswith("--") and k[2:] not in PLACED}
     names = sorted({*known, *(k[3:] for k in known if k.startswith("no-"))})
+    if name in MUSIC:
+        raise ValueError("is not an option here: music stands beside clip")
     if name in PLACED:
         raise ValueError("is not an option here: size stands beside clip; start, end, view and keys stand in the shot")
     if name not in names:
@@ -563,13 +566,13 @@ def _sound(clip, shots, out, pieces=(), first=0, film=0):
     export.encode_sound(blocks, out)
 
 
-def over(a, start):
-    """For `instant video`: what makes the sound of its frames from `start` on, with these options"""
-    return functools.partial(_over, argparse.Namespace(sound=a.sound, sound_level=a.sound_level), start)
+def over(a, start, pieces):
+    """For `instant video`: what makes the sound of its frames from `start` on, with these options and this music"""
+    return functools.partial(_over, argparse.Namespace(sound=a.sound, sound_level=a.sound_level), start, pieces)
 
 
-def _over(a, start, clip, _, total, out):
-    _sound(clip, [Shot("all", None, None, [[Stretch(start, total)]], (0, 0), a, Fraction(clip.rate))], out)
+def _over(a, start, pieces, clip, _, total, out):
+    _sound(clip, [Shot("all", None, None, [[Stretch(start, total)]], (0, 0), a, Fraction(clip.rate))], out, pieces, 0, round(total * export.RATE / Fraction(clip.rate)))
 
 
 def _quiet(s, t):

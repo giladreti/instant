@@ -227,11 +227,20 @@ def video(a):
 
 def sound(a, c, count):
     """What render.video is told about the sound: the words of --sound, or what mixes it"""
-    if a.sound_level == 100:
+    given = {k: v for k in ("at", "from", "level", "fade", "duck") if (v := getattr(a, f"music_{k}")) is not None} | ({"repeat": True} if a.music_repeat else {})
+    if given and not a.music:
+        raise ValueError(f"--music-{next(iter(given))} needs --music and a song")
+    if not a.music and a.sound_level == 100:
         return a.sound
     if a.sound == "copy":
-        raise ValueError("copied sound cannot be made quieter: leave out --sound copy")
-    return a.sound if a.sound == "none" else project.over(a, a.start)
+        raise ValueError("copied sound cannot be mixed or made quieter: leave out --sound copy")
+    if not a.music:
+        return a.sound if a.sound == "none" else project.over(a, a.start, ())
+    faults = project._Faults()
+    pieces = project.pieces_of_music(faults, [{"file": str(a.music), **given}], ".", float(count / Fraction(c.rate)))
+    if faults:
+        raise ValueError("\n".join(faults).replace("music[0].file: ", "--music: ").replace("music[0].", "--music-"))
+    return project.over(a, a.start, pieces)
 
 
 def edit(a):

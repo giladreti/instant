@@ -1,8 +1,8 @@
 # Music under a film (our own)
 
-    "music": [{"file": "song.mp3", "level": 60, "duck": 70}]
+    instant video clip.insv out.mp4 --music song.mp3 --music-level 60 --sound-level 30 --music-duck 70
 
-`music`. Used only when a project asks for it; else the sound is the SDK's, sample for sample. [Projects](../projects.md#music) has all the names.
+`music`. Used only when a project or the command line asks for it; else the sound is the SDK's, sample for sample. [Projects](../projects.md#music) has all the names.
 The SDK can mix music, too, but its command line tool has no option for that, so we have nothing to compare with.
 
 ## The mix

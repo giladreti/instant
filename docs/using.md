@@ -7,6 +7,7 @@ uv run instant info clip.insv
 uv run instant video clip.insv out.mp4                          # 5760x2880, optical flow, FlowState
 uv run instant video clip.insv out.mp4 --size 3840x1920 --codec libx265 --bitrate 60M
 uv run instant video clip.insv out.mp4 --crf 20 --preset slow --sound copy      # our own encoder settings, the clip's own sound
+uv run instant video clip.insv out.mp4 --music song.mp3 --music-level 60 --sound-level 30      # a song under it, the clip's own sound quieter
 uv run instant frames clip.insv folder --start 100 --count 5     # folder/100.png ...
 uv run instant photo picture.insp out.jpg                        # quality 100, as the SDK writes it
 uv run instant video clip.insv flat.mp4 --view fisheye --yaw 90   # an ordinary 1920x1080 video
@@ -118,7 +119,8 @@ The SDK's colour plus, defringe and deflicker are neural networks that we do not
 `--sdk-deflicker` (videos only, and only where the camera noted flickering lamps) run the networks in your own copy of the MediaSDK 3.2.0 for Linux, in a process of its own: name its folder, the one with `lib` and `bin/models`, with
 `--sdk` (also for `instant web`) or the environment variable `INSTANT_SDK`. See [how](sdk/defringe-colour-plus.md). So does the AI stitch, `--stitch sdk-ai` ([how](sdk/ai-stitch.md)). Its other uses are `--accessory auto`, which reads one small file of it, and `--denoise` for photos taken at ISO 400 or more; below that it needs none.
 
-`--sound-level 30` makes the clip's own sound quieter. Music goes under a film in a [project file](projects.md#music).
+`--music song.mp3` puts a song under a video, with `--music-level` and `--sound-level` (of the clip's own sound) 0 to 100, `--music-from` (second of the song), `--music-at` (second of the video), `--music-fade 1,3`, `--music-repeat`, and
+`--music-duck 70`, which turns it down by 70 % while people talk. Our own ([how](own/music.md)). Several songs: in a [project file](projects.md#music).
 
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.

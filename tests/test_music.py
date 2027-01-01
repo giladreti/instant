@@ -158,6 +158,7 @@ def test_messages(songs, given, said):
 
 
 def test_more_messages(songs):
+    assert faults(songs, music={"file": "song.wav"}) == ['music: must be a list, [{"file": "song.mp3"}, ...]'] and faults(songs, options={"music-level": 3}) == ["options.music-level: is not an option here: music stands beside clip"]
     assert faults(songs, {"options": {"sound-level": 101}})[0].startswith("shots[0].options.sound-level:")
     songs.photo = True; assert "music: a photo makes pictures, and those have no sound" in faults(songs, music=[{"file": "song.wav"}])
 
@@ -194,9 +195,16 @@ def test_nothing_changes_without_music(made, tmp_path, monkeypatch):
 
 
 def test_command_line(made, tmp_path, capsys):
-    words = ["video", str(made), str(tmp_path / "v.mp4"), "--size", "512x256", "--plain", "--stitch", "template", "--crf", "12"]; cli.main([*words, "--start", "3", "--sound-level", "30"])
-    out, = film(made, tmp_path / "p", [{"start": at(3), "options": {"sound-level": 30}}]); assert raw(out, "-map", "0:a", "-f", "md5") == raw(tmp_path / "v.mp4", "-map", "0:a", "-f", "md5")
-    write(tmp_path / "s.wav", ticks(3)); plan = {"instant": 1, "clip": str(made), "size": "512x256", "options": {"plain": True}, "shots": [{}], "music": [{"file": "s.wav", "duck": 70}]}; (tmp_path / "plan.json").write_text(json.dumps(plan)); cli.main(["check", str(tmp_path / "plan.json")])
+    """`instant video` gives what a project with the same words gives"""
+    write(tmp_path / "s.wav", ticks(3)); words = ["video", str(made), str(tmp_path / "v.mp4"), "--size", "512x256", "--plain", "--stitch", "template", "--crf", "12"]
+    cli.main([*words, "--start", "3", "--music", str(tmp_path / "s.wav"), "--music-level", "60", "--sound-level", "30", "--music-from", ".5", "--music-fade", ".1,.2", "--music-at", ".05"])
+    out, = film(made, tmp_path / "p", [{"start": at(3), "options": {"sound-level": 30}}], music=[{"file": str(tmp_path / "s.wav"), "level": 60, "from": .5, "fade": [.1, .2], "at": .05}])
+    assert raw(out, "-map", "0:a", "-f", "md5") == raw(tmp_path / "v.mp4", "-map", "0:a", "-f", "md5") and raw(out, "-map", "0:v", "-f", "framemd5") == raw(tmp_path / "v.mp4", "-map", "0:v", "-f", "framemd5")
+    cli.main([*words, "--sound", "none", "--music", str(tmp_path / "s.wav")]); assert [k for _, k in heard(stereo(tmp_path / "v.mp4"))] == [0, 1, 2]
+    for more, said in ((["--music-level", "3"], "--music-level needs --music"), (["--music", "no.mp3"], "--music: there is no file no.mp3"), (["--music", str(tmp_path / "s.wav"), "--sound", "copy"], "copied sound cannot be mixed"), (["--music", str(tmp_path / "s.wav"), "--music-from", "9"], "--music-from: 9 is not before the end of the song")):
+        with pytest.raises(SystemExit) as e: cli.main([*words, *more])
+        assert said in str(e.value) + capsys.readouterr().err
+    plan = {"instant": 1, "clip": str(made), "size": "512x256", "options": {"plain": True}, "shots": [{}], "music": [{"file": "s.wav", "duck": 70}]}; (tmp_path / "plan.json").write_text(json.dumps(plan)); cli.main(["check", str(tmp_path / "plan.json")])
     assert "music s.wav: 0.00 to 0.67 s of the film, level 100, 70 % quieter while people talk" in capsys.readouterr().out
 
 

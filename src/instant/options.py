@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import enhance, helping, looks, terminal
 from .helping import Formatter
-from .names import ACCESSORIES, DEFRINGE, FARTHEST, FLICKER, GPU, SLIDERS, SOUND, STITCH, VIEWS
+from .names import ACCESSORIES, DEFRINGE, FARTHEST, FLICKER, GPU, SLIDERS, SONGS, SOUND, STITCH, VIEWS
 
 COMMANDS = {"Clips and photos": ("info", "frames", "photo", "video"), "Projects of several shots": ("edit", "check", "render", "suggest"),
             "Finding and following": ("find", "track"), "Small tools": ("sheet", "player", "date"), "The program": ("web", "doctor", "help", "completion")}
@@ -55,6 +55,14 @@ def span(text):
     if not (w and h and max(w, h) <= 120):
         raise argparse.ArgumentTypeError(f"WIDTHxHEIGHT in degrees, up to 120, not {text!r}")
     return w, h
+
+
+def fades(text):
+    """IN,OUT in seconds, or one number for both"""
+    v = [seconds(x) for x in text.split(",")]
+    if len(v) > 2:
+        raise argparse.ArgumentTypeError(f"seconds, or IN,OUT, not {text!r}")
+    return [v[0], v[-1]]
 
 
 def whole(low, high):
@@ -274,8 +282,15 @@ def parser():
     g.add_argument("--10bit", dest="ten_bit", action="store_true", help="10 bit H.265, for a 10 bit clip")
     g.add_argument("--sound", choices=SOUND, default="sdk", metavar="HOW", help="%(choices)s; default sdk\nsdk encodes it as the SDK does, copy keeps the clip's")
     g.add_argument("--progress", action="store_true", help="for programs: print a line for every frame")
-    g = q.add_argument_group("sound level", "our own, not the SDK's; music is for project files")
+    g = q.add_argument_group("sound and music", "our own, not the SDK's; a project file can have several pieces of music")
     add(g, "--sound-level", type=percent, default=100, metavar="N", help="of the clip's own sound, 0 to 100, the default\nA part of the amplitude: 50 is clearly quieter, 10 is faint")
+    add(g, "--music", type=Path, metavar="FILE", tab=files(*SONGS), help="a song to go with it, such as song.mp3\nAnything that ffmpeg can read: mp3, m4a, flac, wav, ogg and more. It ends with the video. A limiter keeps the two together from clipping")
+    add(g, "--music-level", type=percent, metavar="N", help="0 to 100, the default")
+    add(g, "--music-at", type=seconds, metavar="S", help="second of the video at which it begins, default 0")
+    add(g, "--music-from", type=seconds, metavar="S", help="second of the song to begin with, default 0")
+    add(g, "--music-fade", type=fades, metavar="IN,OUT", tab=words("2", "0,3", "1,3"), help="seconds to come and to go, such as 1,3\nOne number stands for both; default 0")
+    add(g, "--music-duck", type=percent, metavar="N", help="percent that it goes down while people talk; default 0\n70 is a good start. It listens for voices in the clip's own sound; other things with a pitch, such as a dog, count too")
+    g.add_argument("--music-repeat", action="store_true", help="play it again when it is over before the video")
     clip_options(q)
 
     q = command("edit", "edit", "write a project file for a clip or photo", "clip.insv -o plan.json", more="Write a project file for a clip or photo, to be changed and rendered; see docs/projects.md.")

@@ -7,5 +7,6 @@ FARTHEST = 1.8                                  # the viewer's largest distance
 SLIDERS = "exposure", "highlights", "shadows", "contrast", "brightness", "blackpoint", "saturation", "vibrance", "warmth", "tint", "definition"
 FLICKER = "auto", "50", "60"                    # auto: only what is recognised; else the mains, removed without a test
 SOUND = "sdk", "copy", "none"
+SONGS = ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma", ".aif", ".aiff"          # what is offered; ffmpeg decides what can be read
 GPU = "hevc_vaapi"                              # an encoder in the graphics chip; its H.264 stops at 4096 pixels
 DEFRINGE = 50                                   # strength of our own defringe when none is given
