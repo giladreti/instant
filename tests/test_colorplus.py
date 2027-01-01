@@ -1,5 +1,5 @@
 """Colour plus around its network, against what the SDK drew (.oracle/filters_cp_*, made with
-CAP=1 tools/oracle/sdk.sh ... -enable_colorplus, and in 10 bits CAP=1 tools/oracle/video.sh ... -enable_colorplus -enable_10bit)"""
+CAP=1 tools/sdk/sdk.sh ... -enable_colorplus, and in 10 bits CAP=1 tools/sdk/video.sh ... -enable_colorplus -enable_10bit)"""
 import cv2, pytest
 from clstep import *
 from instant import colorplus

@@ -1,4 +1,4 @@
-"""The colour sliders against what the SDK worked on (.oracle/filters_gdb, made with tools/oracle/color.gdb)"""
+"""The colour sliders against what the SDK worked on (.oracle/filters_gdb, made with tools/sdk/gdb/color.gdb)"""
 import cv2, pytest
 from clstep import *
 from instant import adjust

@@ -42,4 +42,4 @@ packages = ["src/instant"]
 [tool.hatch.build.targets.wheel.hooks.custom]
 
 [tool.uv]
-cache-keys = [{ file = "pyproject.toml" }, { file = "hatch_build.py" }, { file = "tools/ready.py" }, { file = "src/instant/*.c" }]
+cache-keys = [{ file = "pyproject.toml" }, { file = "hatch_build.py" }, { file = "tools/windows/ready.py" }, { file = "src/instant/*.c" }]

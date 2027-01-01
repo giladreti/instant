@@ -11,7 +11,7 @@ import pytest
 import browser
 import synthetic
 
-sys.path.append(str(Path(__file__).parents[1] / "tools"))
+sys.path.append(str(Path(__file__).parents[1] / "tools/colours"))
 import colour_report as report           # noqa: E402
 
 plain = lambda *rgb: np.full((320, 480, 3), rgb, np.uint8)

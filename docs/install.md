@@ -49,7 +49,7 @@ uv run instant web $HOME\Videos --out $HOME\Videos\instant
 ```
 
 No compiler is needed: `uv sync` fetches one (zig), makes the C calculations for your processor and does so again when a newer version brings other ones. If that fails, instant says so and works without them, slower.
-Without a driver for a graphics chip, `uv sync --extra processor` fetches the one for the processor. `uv run --no-project --with ziglang tools/package.py` makes the small zip for others, with the calculations for all kinds of processors in it.
+Without a driver for a graphics chip, `uv sync --extra processor` fetches the one for the processor. `uv run --no-project --with ziglang tools/windows/package.py` makes the small zip for others, with the calculations for all kinds of processors in it.
 
 ## Linux
 

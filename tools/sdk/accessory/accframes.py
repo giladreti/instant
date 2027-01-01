@@ -3,7 +3,7 @@
   accframes.py FILE count=N | version=N     changes that number of the header only"""
 import os, struct, sys
 import numpy as np
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../src"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../src"))
 from instant import meta
 
 

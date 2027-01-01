@@ -1,6 +1,6 @@
 """What was in front of the lenses, found as the SDK does: every step and the choice itself against the running SDK.
-Captures: .oracle/accauto_NAME (tools/oracle/accauto.gdb with -camera_accessory_type -1). NAME is a clip; _sN: a copy with N as its offset_state
-(tools/oracle/renote.py), _s: without one, _hN: with N as the sensor's value, _bareN: without the camera's pictures; _yes and _water: the SDK's checks made to
+Captures: .oracle/accauto_NAME (tools/sdk/accessory/accauto.gdb with -camera_accessory_type -1). NAME is a clip; _sN: a copy with N as its offset_state
+(tools/sdk/accessory/renote.py), _s: without one, _hN: with N as the sensor's value, _bareN: without the camera's pictures; _yes and _water: the SDK's checks made to
 say yes, to get at what follows them, _torch: the SDK told that the lamp was on"""
 import hashlib
 import json
@@ -15,7 +15,7 @@ import pytest
 from instant import accessory, coolingshell, guess, lens, meta, render
 
 O = Path(__file__).parent.parent / ".oracle"
-sys.path.insert(0, str(O.parent / "tools/oracle"))
+sys.path.insert(0, str(O.parent / "tools/sdk/accessory"))
 import accframes
 CLIPS = dict(l.split("\t") for l in (O / "clips.txt").read_text().splitlines()) if (O / "clips.txt").exists() else {}
 CAPTURES = {p.parent.name[8:]: p.parent for p in sorted(O.glob("accauto_*/steps.json"))}
@@ -175,7 +175,7 @@ def test_whole(d, tmp_path):
     for p in f: assert (cv2.imread(str(p)) != cv2.imread(str(tmp_path / p.name))).any(-1).sum() == 0, p
 
 
-CHOICES = O.parent / "tools/oracle/accchoices.txt"           # clip | notes | pictures | the SDK's choice, for copies made with accmeta.py and accframes.py
+CHOICES = O.parent / "tools/sdk/accessory/accchoices.txt"           # clip | notes | pictures | the SDK's choice, for copies made with accmeta.py and accframes.py
 OLD = "lens=1041", "lens=1048", "lens=1051", "lens=1053"       # lens types of older cameras, which ours leaves out
 
 

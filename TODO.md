@@ -65,7 +65,7 @@ Exact comparisons protect the SDK's look. These protect everything else, so that
 - [x] **Made-up clip with a known answer** (`tests/synthetic.py`, `tests/test_known_answer.py`): marks land in place and stay there while the camera shakes, lines cross the seam, a flat view looks where it is told, flash and beep coincide, the video is whole. A frame too late, a lens slightly out of place and late sound were tried on purpose, and each made tests fail.
 - [x] **Rules for each step** (`tests/test_rules.py`): sliders, `enhance`, seam weights, denoise, fusion.
 - [x] **Runs that must agree** (`tests/test_agree.py`): twice the same command, one worker or five, GPU or CPU decoding, one frame alone or within a longer run.
-- [x] **Colour report**, no pass or fail ([how](docs/colour-report.md)): `tools/colour_report.py` renders chosen moments with two sets of options or two versions of the code, and writes a page with flat views side by side, a line to drag, and numbers.
+- [x] **Colour report**, no pass or fail ([how](docs/colour-report.md)): `tools/colours/colour_report.py` renders chosen moments with two sets of options or two versions of the code, and writes a page with flat views side by side, a line to drag, and numbers.
 - [x] **Faster tests** (the user, 2026-12-28: each new feature takes too long). Done: `tools/run_tests.py` runs only what a change can touch (the user's choice); `--all` once before a batch goes into `main`. The comparisons share their decoded pictures (`tests/conftest.py`, up to 5 GB in `.oracle/decoded`). Since 1 January 2027 the SDK's networks stay open from one comparison to the next (`networks` in `tests/conftest.py`: stitches, photos, deflicker, filters), and what the SDK and its networks answered is kept under the hash of the input and of the SDK's files (`tests/kept_networks.py`, `.oracle/sdk_answers`, `.oracle/network_answers`, 250 MB). On a busy computer, before and after: filters 358 to 88 s, deflicker 303 to 48, photos 253 to 110, other stitches 326 to 212. All 58 groups, 1,615 tests, take 17 minutes when nothing else of ours runs (34 minutes of test time; 52 before). What is left longest drives a browser, makes whole exports or compares 59 stitches, which is their purpose.
 - [x] **Click through the web page in a real browser.** Done with the new editor page; `tests/test_web.py` drives Chrome with a made-up clip. Not tried there: the options that need the MediaSDK, and `parallax`.
 
@@ -128,7 +128,7 @@ Cannot be finished or checked without it; no hurry.
 
 ## 8b. For a friend's computer
 
-- [ ] **Easy to install and working on a computer we do not know** (the user, 2026-12-31: a friend with a normal Windows PC, processor and graphics chip unknown). `tools/package.py` makes a zip with three files to
+- [ ] **Easy to install and working on a computer we do not know** (the user, 2026-12-31: a friend with a normal Windows PC, processor and graphics chip unknown). `tools/windows/package.py` makes a zip with three files to
   double-click ([guide](docs/install.md)); proved on a fresh Windows 10 in a virtual machine without a graphics chip. Open until the friend has run *Check this computer*: any graphics chip under Windows.
 - [ ] Windows: decode and encode in the graphics chip (D3D11VA, NVENC, AMF, Quick Sync are in the ffmpeg that comes along). First correct, then quick.
 

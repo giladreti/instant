@@ -1,5 +1,5 @@
 """Exports at 5760x2880 against what the SDK gave its encoder. A frame has 25 MB, so .oracle/stitches_full_CLIP_WHAT keeps only the SHA-256 of
-its planes; made with ENC=6 SZ=5760x2880 tools/oracle/video.sh, denoise on one core."""
+its planes; made with ENC=6 SZ=5760x2880 tools/sdk/video.sh, denoise on one core."""
 import argparse, hashlib, json
 from pathlib import Path
 import numpy as np, pytest

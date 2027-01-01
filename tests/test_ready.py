@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tools/windows"))
 import package  # noqa: E402
 import ready  # noqa: E402
 
@@ -29,7 +29,7 @@ def test_a_build_that_breaks_off_is_not_fresh(tmp_path, monkeypatch):
 
 def test_package_and_source_hold_what_the_install_needs():
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
-    assert {"hatch_build.py", "tools/ready.py", "pyproject.toml", "uv.lock", "tools/windows/prepare.cmd"} <= set(package.wanted(files))
+    assert {"hatch_build.py", "tools/windows/ready.py", "pyproject.toml", "uv.lock", "tools/windows/prepare.cmd"} <= set(package.wanted(files))
 
 
 def test_the_files_to_double_click_work_from_both_places():

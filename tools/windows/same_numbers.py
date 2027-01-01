@@ -1,6 +1,6 @@
 """What each C calculation gives for the same made-up inputs, as a digest and the processor time: run it with different builds, or on different computers, and compare the lines.
-    python tools/same_numbers.py [FOLDER of the ready-made ones, or "own" for what native.py compiles here] [--save FILE.npz]
-Lines that differ: with --save on both sides, tools/same_numbers.py --compare A.npz B.npz says by how much."""
+    python tools/windows/same_numbers.py [FOLDER of the ready-made ones, or "own" for what native.py compiles here] [--save FILE.npz]
+Lines that differ: with --save on both sides, tools/windows/same_numbers.py --compare A.npz B.npz says by how much."""
 import hashlib, os, sys, time
 from pathlib import Path
 import numpy as np

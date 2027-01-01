@@ -62,7 +62,7 @@ FlowState, the draw call and the colour matrix know nothing of accessories.
 ## `-1`: found by the SDK itself
 
 With type -1 `RenderModelCreator::DetectedAccessoryType` (0x4fdcfb0) chooses. Ours: `guess`. *Run* means seen in the running SDK, on our clips and on copies whose notes were
-changed (`tools/oracle/renote.py`, captures with `tools/oracle/accauto.gdb`); *read* means only read in its code.
+changed (`tools/sdk/accessory/renote.py`, captures with `tools/sdk/accessory/accauto.gdb`); *read* means only read in its code.
 
 ### Who decides
 
@@ -163,7 +163,7 @@ kept for as long as the program runs.
 **Compared with the running SDK** (`tests/test_guess.py`): the same choice in all 77 captures: our clips and a photo, copies of them with other notes and sensor values, and runs whose checks were made to say yes; also for five more X4 clips and three photos,
 each noting guard A. End to end six frames in a row at 1024x512 with `-1`, 0 differing pixels: X5 (gets 9), X4 (11), X4 as state 6 (13), X4 Air (nothing). In detail: the pictures, belts, strips and colour ratios are equal;
 moves and texture equal for every pair of belts; likeness to 6e-8 and the descriptors to 9e-8, by which the SDK's own runs differ from each other too. An [independent check](accessory-detection-check.md) read the SDK without these notes, came to the same rules and compared more than 150 further runs; the SDK's answers on 108 of its changed copies are a test too
-(`tools/oracle/accchoices.txt`, `test_copies`). Its only copies with another answer have a lens type of an older camera, rule 1, which ours leaves out, or belong to runs that the SDK refuses or that end in its error. Not checked, for want of a clip: a real dive case on X4, X4 Air and X6, any clip in water, and a clip
+(`tools/sdk/accessory/accchoices.txt`, `test_copies`). Its only copies with another answer have a lens type of an older camera, rule 1, which ours leaves out, or belong to runs that the SDK refuses or that end in its error. Not checked, for want of a clip: a real dive case on X4, X4 Air and X6, any clip in water, and a clip
 that notes guard AS.
 
 ## Compared

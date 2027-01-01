@@ -1,4 +1,4 @@
-"""Run by `uv sync`, on Windows only: makes the C calculations there, as a PC has no compiler. zig, which is one, is fetched for it and not installed. Packages from tools/package.py
+"""Run by `uv sync`, on Windows only: makes the C calculations there, as a PC has no compiler. zig, which is one, is fetched for it and not installed. Packages from tools/windows/package.py
 bring them, and Linux compiles them when they are first used (src/instant/native.py). If it fails, instant works without them, slower."""
 import os
 import sys
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "tools/windows"))
 import ready  # noqa: E402
 
 OUT = ready.HERE / "ready"

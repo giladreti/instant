@@ -1,5 +1,5 @@
 """Colour plus and defringe with the networks of the SDK: parts of the SDK on pictures of ours, at many sizes, and our whole chain
-against the SDK's pictures and what it gave its encoder (.oracle/filters_net, made with tools/oracle/{sdk,video}.sh)"""
+against the SDK's pictures and what it gave its encoder (.oracle/filters_net, made with tools/sdk/{sdk,video}.sh)"""
 import argparse, hashlib, os, re, subprocess, sys
 import cv2, pytest
 from clstep import *
@@ -19,7 +19,7 @@ def scene(w, h, seed, spots):
 
 def asked(tool, a, args):
     """Where the SDK's answer to this picture is kept: its start takes most of the time of these tests. Another picture, tool, SDK file or argument is another name"""
-    files = [SDK / "lib/libMediaSDK.so", *sorted((SDK / "bin/models").glob("defringe*"))]; h = hashlib.sha256((ROOT / "tools/oracle" / tool).read_bytes())
+    files = [SDK / "lib/libMediaSDK.so", *sorted((SDK / "bin/models").glob("defringe*"))]; h = hashlib.sha256((ROOT / "tools/sdk" / tool).read_bytes())
     h.update(repr([args, a.shape, a.dtype.str, *((f.name, (s := f.stat()).st_size, s.st_mtime_ns) for f in files)]).encode()); h.update(np.ascontiguousarray(a)); return ROOT / ".oracle/sdk_answers" / f"{h.hexdigest()}.npz"
 
 def sdk(tool, tmp, a, *args):
@@ -27,7 +27,7 @@ def sdk(tool, tmp, a, *args):
     if kept.exists():
         with np.load(kept) as z: return z["out"], str(z["log"])
     a.tofile(tmp / "in"); env = dict(os.environ, LD_LIBRARY_PATH=f"{ROOT}/.sdk/lib:{SDK}/lib")
-    r = subprocess.run([sys.executable, str(ROOT / "tools/oracle" / tool), str(SDK), *map(str, args[:-1 if "air" in args else None]), str(tmp / "in"), str(tmp / "out"), *(["air"] if "air" in args else [])], env=env, capture_output=True, text=True, check=True)
+    r = subprocess.run([sys.executable, str(ROOT / "tools/sdk" / tool), str(SDK), *map(str, args[:-1 if "air" in args else None]), str(tmp / "in"), str(tmp / "out"), *(["air"] if "air" in args else [])], env=env, capture_output=True, text=True, check=True)
     out = np.fromfile(tmp / "out", np.uint8); assert not r.returncode and len(out), r.stderr
     kept.parent.mkdir(exist_ok=True); new = kept.with_name(f"new-{os.getpid()}.npz"); np.savez_compressed(new, out=out, log=r.stdout); new.replace(kept)
     return out, r.stdout

@@ -1,7 +1,7 @@
 """What a change does to the colours, as a page to look at; nothing passes or fails. See docs/colour-report.md.
 
-    tools/colour_report.py SCENES -o FOLDER --after="--enhance vivid"
-    tools/colour_report.py SCENES -o FOLDER --before-code HEAD~3 [--after-code REVISION]"""
+    tools/colours/colour_report.py SCENES -o FOLDER --after="--enhance vivid"
+    tools/colours/colour_report.py SCENES -o FOLDER --before-code HEAD~3 [--after-code REVISION]"""
 import argparse
 import base64
 import contextlib
@@ -21,7 +21,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 KEEP = 200                                     # pictures kept from earlier runs
 GREY = np.array([.2126, .7152, .0722], np.float32)
 VIEW = "--view", "--yaw", "--pitch", "--roll", "--fov", "--distance", "--keys"
@@ -152,7 +152,7 @@ def key(code, clip, second, options):
 
 def work():
     """Runs with one version's code: jobs come as JSON, a line goes back for each"""
-    sys.path.pop(0)                            # tools/
+    sys.path.pop(0)                            # tools/colours/
     tree, name, folder, jobs = json.load(sys.stdin)
     out = os.fdopen(os.dup(1), "w")
     os.dup2(2, 1)                              # what the program says must not get among the answers
@@ -292,7 +292,7 @@ def page(results, before, after):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog="docs/colour-report.md has more")
-    p.add_argument("scenes", type=Path, help="a text file, see tools/colour_scenes.example.txt")
+    p.add_argument("scenes", type=Path, help="a text file, see tools/colours/colour_scenes.example.txt")
     p.add_argument("-o", "--out", type=Path, required=True, metavar="FOLDER", help="for report.html and the pictures; keep it out of git")
     for when in "before", "after":
         p.add_argument(f"--{when}", default="", metavar="OPTIONS", help=f'of instant frames, with an equals sign: --{when}="--enhance vivid"')

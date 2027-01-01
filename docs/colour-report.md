@@ -1,12 +1,12 @@
 # Colour report
 
-What does a change do to the colours? `tools/colour_report.py` renders chosen moments twice and puts them on one page, side by side, with numbers. It is for looking: nothing passes or fails, and no number is good or bad by itself.
+What does a change do to the colours? `tools/colours/colour_report.py` renders chosen moments twice and puts them on one page, side by side, with numbers. It is for looking: nothing passes or fails, and no number is good or bad by itself.
 
 ```bash
-cp tools/colour_scenes.example.txt .work/scenes.txt              # then put your own clips in
-uv run tools/colour_report.py .work/scenes.txt -o .work/colours --after="--enhance vivid"
-uv run tools/colour_report.py .work/scenes.txt -o .work/colours --before="--enhance natural" --after="--enhance vivid"
-uv run tools/colour_report.py .work/scenes.txt -o .work/colours --before-code HEAD~3 --before="--enhance vivid" --after="--enhance vivid"
+cp tools/colours/colour_scenes.example.txt .work/scenes.txt              # then put your own clips in
+uv run tools/colours/colour_report.py .work/scenes.txt -o .work/colours --after="--enhance vivid"
+uv run tools/colours/colour_report.py .work/scenes.txt -o .work/colours --before="--enhance natural" --after="--enhance vivid"
+uv run tools/colours/colour_report.py .work/scenes.txt -o .work/colours --before-code HEAD~3 --before="--enhance vivid" --after="--enhance vivid"
 ```
 
 Then open `report.html` in that folder. Options need the equals sign. Without `--before-code` and `--after-code` the code is that of the working tree, with whatever is not committed yet. **The page and the folder show your footage:** keep them out of git.

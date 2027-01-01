@@ -1,7 +1,7 @@
 # What goes into and comes out of the SDK's two filter networks, for NF calls of each (never the model itself):
 #   lutN_in/_out  colour plus: 256x256 BGR and the 1089x33 table      infN_in/_out  defringe: the network's input and result
 #   fringeN_in/_out  the picture around defringe; man.json has types and sizes, and per picture the detector's flags
-# GDB=$PWD/tools/oracle/nets.gdb NF=6 tools/oracle/sdk.sh ... -enable_defringe -enable_colorplus
+# GDB=$PWD/tools/sdk/gdb/nets.gdb NF=6 tools/sdk/sdk.sh ... -enable_defringe -enable_colorplus
 set pagination off
 set breakpoint pending on
 set print thread-events off

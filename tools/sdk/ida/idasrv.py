@@ -1,5 +1,5 @@
 """Decompiler service: keeps the SDK library open in headless IDA and answers on a unix socket.
-Start:  .sdk/idavenv/bin/python tools/re/idasrv.py &      Ask: tools/re/ida.sh [-l] [-a] REGEX|0xADDR ...
+Start:  .sdk/idavenv/bin/python tools/sdk/ida/idasrv.py &      Ask: tools/sdk/ida/ask.py [-l] [-a] REGEX|0xADDR ...
 -e CODE runs python in the server, with `db` the ida_domain Database. Auto-analysis stays off; function bounds come from .eh_frame."""
 import sys, re, os, socket, struct, json, traceback
 from ida_domain import Database

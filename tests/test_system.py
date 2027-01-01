@@ -81,7 +81,7 @@ def test_the_zip_for_others_has_no_pictures_and_notes(monkeypatch):
     """docs/media, docs/own and docs/sdk hold pictures and numbers of the clips of whoever packs it"""
     import subprocess
     from pathlib import Path
-    root = Path(__file__).resolve().parent.parent; monkeypatch.syspath_prepend(str(root / "tools")); import package
+    root = Path(__file__).resolve().parent.parent; monkeypatch.syspath_prepend(str(root / "tools/windows")); import package
     has = package.wanted(subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.splitlines())
     assert {"docs/install.md", "docs/using.md", "src/instant/chip.py", "tools/windows/prepare.cmd", "uv.lock"} <= set(has)
     assert {Path(f).suffix for f in has} <= {".py", ".c", ".h", ".cl", ".md", ".cmd", ".toml", ".lock", ".js", ".css", ".html", ".json", ".svg"}, sorted({Path(f).suffix for f in has})

@@ -23,7 +23,7 @@ and the project with its extra `track`. Put your own places into `film/settings.
 FILM_CLIPS=~/Pictures/clips          # the clips
 FILM_DATA=/big/disk/film-data        # 4 GB for the rough cut, 9 for the final film. film/data without it
 PY=$here/../.venv/bin/python
-SLOT=$here/../tools/oracle/slot.sh   # optional: heavy work waits its turn
+SLOT=$here/../tools/slot.sh   # optional: heavy work waits its turn
 INSTANT_SDK=/path/to/the/sdk         # optional: for the still with the AI stitch
 ```
 

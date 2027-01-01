@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Pack instant for another Windows computer: uv run --no-project --with ziglang tools/package.py [OUT.zip]
-What git knows of the program and its guides, the C calculations ready-made (tools/ready.py) and three files to double-click. No clips, no films, no networks, nothing of the SDK, no history."""
+"""Pack instant for another Windows computer: uv run --no-project --with ziglang tools/windows/package.py [OUT.zip]
+What git knows of the program and its guides, the C calculations ready-made (tools/windows/ready.py) and three files to double-click. No clips, no films, no networks, nothing of the SDK, no history."""
 import subprocess, sys, tempfile, zipfile
 from pathlib import Path
 
 import ready
 
-ROOT = Path(__file__).resolve().parent.parent
-WANTED = "src/", "docs/", "tools/track/models.py", "tools/windows/", "tools/ready.py", "hatch_build.py", "pyproject.toml", "uv.lock", "README.md"
-NOT = "docs/media/", "docs/own/", "docs/sdk/", "docs/walkthrough-plan.md"               # pictures and notes from the clips of whoever packs it
+ROOT = Path(__file__).resolve().parents[2]
+WANTED = "src/", "docs/", "tools/track/models.py", "tools/windows/", "hatch_build.py", "pyproject.toml", "uv.lock", "README.md"
+NOT = "docs/media/", "docs/own/", "docs/sdk/", "docs/walkthrough-plan.md", "tools/windows/package.py", "tools/windows/same_numbers.py"               # pictures and notes from the clips of whoever packs it
 
 
 def wanted(files):

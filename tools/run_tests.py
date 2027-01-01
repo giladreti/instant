@@ -3,7 +3,7 @@
     tools/run_tests.py            what differs from main, committed or not
     tools/run_tests.py --all      everything: once before a batch goes into main
     tools/run_tests.py --list     only say which
-A file that no rule names counts as touching everything. Two groups run at a time (tools/oracle/slot.sh)."""
+A file that no rule names counts as touching everything. Two groups run at a time (tools/slot.sh)."""
 import argparse, fnmatch, os, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -13,7 +13,7 @@ FRAMES, FLOW, OTHER = (f"end_to_end -k test_{k}" for k in ("frames", "flow", "ot
 SEAM = [FLOW, OTHER, "accessory", "photo", "agree", "autostitch", "known_answer", "full_size", "whole_export"]
 NONE = []
 # the first rule that fits counts; names without src/instant/
-RULES = [("tests/test_*.py", None), *((f, ["ready"]) for f in (".gitattributes", "hatch_build.py", "tools/ready.py", "tools/package.py", "tools/windows/*")), ("native.py", ["native", "doctor", "ready"]), *((f, ["shared_pictures", FRAMES, FLOW, OTHER, "deflicker", "photo", "sdk_filters"]) for f in ("tests/conftest.py", "tests/kept_networks.py")), ("*.md", NONE), ("docs/*", NONE), (".gitignore", NONE), ("film/*", NONE), ("tools/oracle/*", NONE), ("tools/colour_*", ["colour_report"]), ("tools/run_tests.py", ["run_tests"]), ("tools/*", ["small_tools"]),
+RULES = [("tests/test_*.py", None), *((f, ["ready"]) for f in (".gitattributes", "hatch_build.py", "tools/windows/ready.py", "tools/windows/package.py", "tools/windows/*")), ("native.py", ["native", "doctor", "ready"]), *((f, ["shared_pictures", FRAMES, FLOW, OTHER, "deflicker", "photo", "sdk_filters"]) for f in ("tests/conftest.py", "tests/kept_networks.py")), ("*.md", NONE), ("docs/*", NONE), (".gitignore", NONE), ("film/*", NONE), ("tools/sdk/accessory/*", ["guess"]), *((f"tools/sdk/{f}.py", ["sdk_filters"]) for f in ("fringe", "contrast")), ("tools/sdk/*", NONE), ("tools/colours/*", ["colour_report"]), ("tools/run_tests.py", ["run_tests"]), ("tools/*", ["small_tools"]),
          ("page/*", ["web"]), ("web.py", ["web", "project"]), ("draft.py", ["web"]), *((f, ["command_line", "defaults", "small_tools", "project", "web", "export", "agree"]) for f in ("cli.py", "options.py", "names.py", "start.py")),
          *((f, ["command_line"]) for f in ("helping.py", "terminal.py")),
          ("project.py", ["project", "web", "chip"]), ("looks.py", ["looks", "web", "chip"]), ("kernels/looks.cl", ["looks"]), ("*enhance*", ["enhance", "looks", "rules", "chip"]), ("kernels/mean.cl", ["chip"]), ("picture.py", ["picture", "chip", "web", "photo", "small_tools"]), ("gyro.c", ["native", "gyro", "lock"]),
@@ -69,7 +69,7 @@ def main():
     def run(g):
         n, *more = g.split()
         t = time.time()
-        r = subprocess.run([ROOT / "tools/oracle/slot.sh", a.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=short", f"tests/test_{n}.py", *more], cwd=ROOT,
+        r = subprocess.run([ROOT / "tools/slot.sh", a.python, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=short", f"tests/test_{n}.py", *more], cwd=ROOT,
                            env={**os.environ, "PYTHONPATH": str(ROOT / "src")}, capture_output=True, text=True)
         print(f"{'ok    ' if not r.returncode else 'FAILED'} {time.time() - t:5.0f} s  {g}: {(r.stdout.strip().splitlines() or ['no output'])[-1]}", flush=True)
         return (g, r.stdout[-6000:] + r.stderr[-1000:]) if r.returncode else None

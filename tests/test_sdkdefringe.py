@@ -1,4 +1,4 @@
-"""The SDK's defringe around its network, against what its pipeline had (.oracle/filters_net/*_df, made with tools/oracle/nets.gdb)"""
+"""The SDK's defringe around its network, against what its pipeline had (.oracle/filters_net/*_df, made with tools/sdk/gdb/nets.gdb)"""
 import json, os, cv2, pytest
 from clstep import *
 from instant import sdkdefringe, sdknet

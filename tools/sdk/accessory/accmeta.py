@@ -3,7 +3,7 @@
 Names: state (68 offset_states), hall (104 guard_detected_type), torch (96), battery (45), camera=X5 (same length), lens=N (last number of "offset", 1024 + type).
 The record keeps its length: the difference is made up in field 2000, which nothing reads, and if there is no room the serial number goes."""
 import os, re, sys
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../src"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../src"))
 from instant import meta
 F = dict(state=68, hall=104, torch=96, battery=45)
 OFF = {5: "offset", 17: "original", 53: "v2", 54: "v3", 55: "orig_v2", 56: "orig_v3", 111: "v6", 112: "orig_v6", 187: "accessory_offset", 197: "v8"}

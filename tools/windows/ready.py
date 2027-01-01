@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Make the C calculations for other people's computers: uv run --no-project --with ziglang tools/ready.py [windows linux]
+"""Make the C calculations for other people's computers: uv run --no-project --with ziglang tools/windows/ready.py [windows linux]
 Into src/instant/ready, which git leaves out: for each of the four a build for any 64-bit processor (1), for AVX2 (3) and for AVX-512 (4). While the folder is there, instant here uses it, too, in place of
-what it compiles itself; so make packages with tools/package.py, which works in a copy. Needs nothing but Python and zig, which brings a compiler and the libraries of both systems."""
+what it compiles itself; so make packages with tools/windows/package.py, which works in a copy. Needs nothing but Python and zig, which brings a compiler and the libraries of both systems."""
 import argparse, ctypes, hashlib, subprocess, sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent.parent / "src/instant"
+HERE = Path(__file__).resolve().parents[2] / "src/instant"
 NAMES, LEVELS = ("search", "seam", "maps", "gyro"), {1: "x86_64", 3: "x86_64_v3", 4: "x86_64_v4"}
 TARGETS = {"windows": ("x86_64-windows-gnu", ".dll"), "linux": ("x86_64-linux-gnu.2.17", ".so")}          # manylinux2014
 FLAGS = "-O3", "-ffp-contract=off", "-fno-trapping-math", "-fno-math-errno", "-shared", "-fPIC", "-s", "-Wno-gcc-install-dir-libstdcxx"          # as native.py, but for the processor

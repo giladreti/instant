@@ -2,7 +2,7 @@
 
 MediaSDK 3.2.0, `libMediaSDK.so`. Written from the library and from runs of `MediaSDKTest` only, **before** reading `docs/sdk/accessories.md`, `src/instant/accessory.py` or the branch `accessory-auto`. (Limit of that blindness: in process lists and in `.oracle/` I saw the names and arguments of the other agent's capture jobs, such as `x5_h1=x5|68=0 104=1|`; not its code, text or results.)
 
-Tools: `tools/oracle/accwhy.gdb` prints every source and step with the SDK's own return values; `tools/oracle/accmeta.py` shows and changes the metadata of copies; `tools/oracle/accframes.py` changes the stored classifier pictures of copies.
+Tools: `tools/sdk/accessory/accwhy.gdb` prints every source and step with the SDK's own return values; `tools/sdk/accessory/accmeta.py` shows and changes the metadata of copies; `tools/sdk/accessory/accframes.py` changes the stored classifier pictures of copies.
 **R** = seen in a run, **L** = only read in the library.
 
 ## Where the choice is made
@@ -142,7 +142,7 @@ One change at a time in a scratch copy, then `tests/test_guess.py` and `tests/te
 Noticed (23): votes, tie, water limit 0.6, water by one picture, water reversed, order of note and sensor, open sensor, a noted dive case taken as it is, sensor 1 and 2 exchanged, 3 and 5 changed,
 notes 1 and 5, ND on X4, X4 reading the sensor, X5's notes 10/11 to the classifier, X4 Air's numbers, the moments of the decoded pictures, their order, no decoded pictures, X4's guard as 11, the torch model, `--plain` looking.
 
-Not noticed (14), and whether the copies in `tools/oracle/accchoices.txt` would:
+Not noticed (14), and whether the copies in `tools/sdk/accessory/accchoices.txt` would:
 
 | change | the copies notice |
 |---|---|

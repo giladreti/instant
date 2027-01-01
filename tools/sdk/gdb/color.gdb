@@ -1,5 +1,5 @@
 # What the colour sliders work on, inside the SDK (see mats.gdb): their object, the table before and after, the picture before
-# and after, for NF calls. GDB=tools/oracle/color.gdb tools/oracle/sdk.sh ... or video.sh ...
+# and after, for NF calls. GDB=tools/sdk/gdb/color.gdb tools/sdk/sdk.sh ... or video.sh ...
 set pagination off
 set breakpoint pending on
 set print thread-events off
