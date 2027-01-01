@@ -47,7 +47,7 @@ or as something was taken for a voice. So with the other two levels at 0 some sp
 
 ## What it cannot do
 
-- **Nobody has listened yet.** All of this was chosen by numbers.
+- The method was chosen by numbers. One person has listened to nine short scenes since, and liked them.
 - In loud wind a voice comes back dull, as the camera has cut its high tones, and some syllables go. Everything else at 20 to 30 instead of 0 hides most of that.
 - Motors count as wind, and the hiss and flutter of wind above 800 Hz as everything else. Deep notes of music can count as wind as well.
 - There is no level for music in the recording. The network has one, but it also finds "music" in humming motors, ziplines and water, and hardly any clip here has any.
