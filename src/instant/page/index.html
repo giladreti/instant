@@ -148,7 +148,9 @@
     <h3>The clip's own sound <span>(in this shot)</span></h3>
     <div id="ownlevel"></div>
     <label class="ck" title="In project files: sound none"><input type="checkbox" id="mute"> Mute</label>
-    <div id="cleanup"></div><!-- what cleans up the clip's own sound: voices, music, wind, the rest -->
+    <p class="para">What is in it:</p>
+    <div id="cleanup"></div>
+    <p id="cleannote" class="dim para" role="status"></p>
     <div class="row"><button id="soundall">Use for all shots</button></div>
     <h3>Music <span>(under the whole film)</span></h3>
     <div id="songstart"><div class="row" id="addrow"><button id="addsong" title="mp3, m4a, flac, wav, ogg and others. A copy is kept beside the projects, in the folder projects/music">Add music ...</button><select id="oldsong" class="fill" aria-label="Music used before"></select><input type="file" id="songfile" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.wma,.aif,.aiff" hidden></div></div>

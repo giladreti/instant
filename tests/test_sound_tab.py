@@ -54,14 +54,14 @@ def test_render_with_music(site, port, tmp_path, monkeypatch):
     send(port, "s.wav", write(tmp_path / "s.wav", ticks(1)).read_bytes()); two = {"shots": [{"name": "a", "end": 1}, {"name": "b", "view": "perspective", "start": 2, "end": 3}], "music": [{"file": "music/s.wav", "repeat": True}]}
     code, said = site("POST", "/api/jobs", {"clip": 0, "project": two, "make": "shots", "shots": ["b"], "size": "640x360"}, **X); assert code == 200, said
     wait(site, "done"); assert plans[0]["words"] == ["shots", "b", "--size=640x360"] and plans[0]["plan"]["music"] == [{"file": str(site.out / "projects/music/s.wav"), "repeat": True}]
-    for o in (two, {"shots": [{"options": {"sound-level": 50}}]}): code, said = site("POST", "/api/jobs", {"clip": 0, "project": o, "copy": True}, **X); assert code == 400 and b"copied sound" in said
+    for o in (two, {"shots": [{"options": {"sound-level": 50}}]}, {"shots": [{"options": {"sound-wind": 0}}]}): code, said = site("POST", "/api/jobs", {"clip": 0, "project": o, "copy": True}, **X); assert code == 400 and b"copied sound" in said
     assert site("POST", "/api/jobs", {"clip": 0, "project": two, "size": "wide"}, **X)[0] == 400
     p = project.check({"instant": 1, "clip": str(tmp_path / "a.insv"), **two}, site.out / "projects", (640, 360), only=["b"]); assert p.shots[0].size == (640, 360) and p.shots[0].before == 30 and p.frames == 60
 
 
 def test_in_the_browser(film, monkeypatch, tmp_path):
     """Choose a song, drag and trim it, undo, hear it in time with the picture, save, come back, render"""
-    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSTANT_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); folder = tmp_path / "clips"; folder.mkdir(); shutil.copy(film, folder / "a.insv")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSTANT_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); monkeypatch.setenv("INSTANT_MODELS", str(tmp_path)); folder = tmp_path / "clips"; folder.mkdir(); shutil.copy(film, folder / "a.insv")
     song, _ = tune(120, 8); write(tmp_path / "tune.wav", song); write(tmp_path / "ticks.wav", ticks(4))
     s, app = web.server(folder, tmp_path / "out", 0); threading.Thread(target=s.serve_forever, daemon=True).start()
     def choose(b, file):
@@ -85,6 +85,11 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             b.click("#songmore summary"); b.choose("#songfrom", "0.5"); b.choose("#songlength", "3"); b.choose("#songat", "0.25"); b.choose("#songlevel input[type=number]", "60"); b.choose("#songin", "0.2"); b.click("#songrepeat"); b.click("#songduck")
             want = {"file": "music/tune.wav", "at": .25, "from": .5, "length": 3, "level": 60, "fade": [.2, 1], "repeat": True, "duck": 70}; assert b.js("toProject().music") == [want]
             b.choose("#ownlevel input[type=number]", "30"); b.click("#soundall"); assert b.js("toProject().options['sound-level']") == 30; b.js("showTab('timeline')"); assert not b.js("$('mt').hidden")
+            # the parts of the clip's own sound: how to get the network, and then the levels
+            b.click("[data-tab=sound]"); b.wait("$('cleannote').textContent.includes('tools/sound/model.py')"); assert b.js("[...$('cleanup').querySelectorAll('input')].map(i=>i.disabled)") == [True] * 6
+            monkeypatch.setattr(web.soundclean, "missing", lambda: ""); b.js("Sound.load()"); b.wait("$('cleannote').textContent.includes('renders only')"); b.choose("#cleanup div:nth-child(2) input[type=number]", "0"); b.choose("#cleanup div:nth-child(1) input[type=number]", "150")
+            assert b.js("(o=>[o['sound-wind'],o['sound-voices'],o['sound-rest']])(shot().options)") == [0, 150, None]; b.click("#soundall"); assert b.js("toProject().options['sound-wind']") == 0 and app.check(0, b.js("toProject()")).shots[1].options.sound_voices == 150
+            b.js("change(()=>{for(const s of shots)for(const k of ['sound-wind','sound-voices'])delete s.options[k]})")
             # playing through the whole film: the song is where the picture is
             b.js("change(()=>{P.music[0]={...P.music[0],at:0,from:0,length:null,repeat:false,duck:0,fade:[0,0]};shots.splice(1);shots[0].cuts=[];shots[0].end=C.length;shots[0].keys=[{...shots[0].keys[0],time:0,speed:.5}];sel=0})"); b.choose("#rate", "0.25"); b.js("seek(0)"); b.wait("!video.seeking&&seen===0"); b.click("#play"); b.wait("Sound.players[0]&&!Sound.players[0].paused&&video.volume<.31"); off = []
             while b.js("playing()"): off.append(b.js("(t=>t===null?null:Sound.players[0].currentTime-t)(Sound.filmAt(0,video.currentTime-.01))")); time.sleep(.03)

@@ -3,7 +3,7 @@
     instant video clip.insv out.mp4 --sound-wind 0 --sound-rest 30
 
 `soundclean`. Three levels, 0 to 200, for what is in the clip's own sound: `--sound-voices`, `--sound-wind` and `--sound-rest`. 100 is as recorded and the default. With all three at 100 the sound is the SDK's, sample for sample, and nothing of this runs.
-In a [project](../projects.md#options) each shot can have its own.
+In a [project](../projects.md#options) each shot can have its own. In the editor they are in the Sound tab, and **heard in renders only**.
 
 It needs a network that is fetched once: `uv sync --extra sound`, then `uv run tools/sound/model.py` (on Windows double-click **Set up cleaning the sound**). That is a download of 45 MB for the network and some 300 MB for the tools that convert it. 27 MB stay, and nothing of a clip ever leaves the computer.
 

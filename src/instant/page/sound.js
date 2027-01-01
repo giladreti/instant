@@ -31,7 +31,7 @@ const loopOf=m=>{const d=of(m);return d.seconds?d.seconds-m.from:Infinity};
 
 // ---- what the server knows
 async function load(){
- const id=C.id,mine=()=>C&&C.id===id;try{songs=await api("/api/songs")}catch(e){if(mine())say(e.message);return}
+ const id=C.id,mine=()=>C&&C.id===id;api("/api/clean").then(j=>{lacking=j.missing;if(mine())build()}).catch(()=>{});try{songs=await api("/api/songs")}catch(e){if(mine())say(e.message);return}
  for(const[k,d]of data)if(d.error)data.delete(k);listed=true;if(mine())build()}
 function fetchSongs(){
  if(listed)for(const m of P.music)if(!data.has(m.file)){
@@ -51,12 +51,14 @@ async function send(f){
  $("addsong").disabled=false;$("songfile").value=""}
 
 // ---- the tab
-let setOwn,setLevel;
+let setOwn,setLevel,setParts={},lacking="";
+const PARTS=[["sound-voices","Voices","People talking"],["sound-wind","Wind","Wind and other rumble, such as motors"],["sound-rest","Everything else","Water, steps, music and so on"]];
 function start(){
  setOwn=slider($("ownlevel"),"Level",[0,100,1],v=>setOpt(shot(),"sound-level",v),"Of the sound the camera recorded. In project files: sound-level",()=>setOpt(shot(),"sound-level",100));
+ for(const[k,name,tip]of PARTS)setParts[k]=slider($("cleanup"),name,[0,200,1],v=>setOpt(shot(),k,v),`${tip}. 100 is as recorded, 0 takes it out. In project files: ${k}`,()=>setOpt(shot(),k,100));
  setLevel=slider($("songlevel"),"Level",[0,100,1],v=>P.music[chosen].level=v,"In project files: level",()=>P.music[chosen].level=100);
  $("songduck").onchange=()=>change(()=>P.music[chosen].duck=$("songduck").checked?70:0);
- $("mute").onchange=()=>change(()=>setOpt(shot(),"sound",$("mute").checked?"none":"sdk"));$("soundall").onclick=forAll(["sound","sound-level"],"sound settings");
+ $("mute").onchange=()=>change(()=>setOpt(shot(),"sound",$("mute").checked?"none":"sdk"));$("soundall").onclick=forAll(["sound","sound-level",...PARTS.map(p=>p[0])],"sound settings");
  $("addsong").onclick=()=>$("songfile").click();$("songfile").onchange=()=>{const f=$("songfile").files[0];if(f)send(f)};
  $("oldsong").onchange=()=>{const v=$("oldsong").value;$("oldsong").value="";if(v)put(v)};
  const field=(id,fn)=>$(id).onchange=()=>{const v=parseFloat($(id).value),m=P.music[chosen];if(Number.isFinite(v)||id==="songlength"&&!$(id).value)change(()=>fn(m,Math.max(0,v)));else build()};
@@ -70,6 +72,8 @@ function build(){
  if(C.photo)return;fetchSongs();chosen=clamp(chosen,0,Math.max(0,P.music.length-1));const s=shot(),none=opt(s,"sound")==="none",m=P.music[chosen],f=film();
  setOwn(opt(s,"sound-level"));$("mute").checked=none;for(const i of $("ownlevel").querySelectorAll("input"))i.disabled=none||!C.sound;$("mute").disabled=!C.sound;
  $("songs").replaceChildren(...(P.music.length>1?P.music:[]).map((m,i)=>el("button",{className:"shot"+(i===chosen?" sel":""),title:m.file,onclick:()=>{chosen=i;build()}},el("span",{textContent:nameOf(m)}),el("small",{textContent:clock(m.at)}))));
+ PARTS.forEach(([k],n)=>{const v=opt(s,k);setParts[k](v);for(const i of $("cleanup").children[n].querySelectorAll("input"))i.disabled=none||!C.sound||!!lacking&&v===100});
+ $("cleannote").textContent=!C.sound?"":lacking?lacking[0].toUpperCase()+lacking.slice(1)+".":"Heard in renders only, not while playing here. The first render then takes longer: the sound has to be taken apart once.";
  const old=songs.filter(s=>s.file);$("oldsong").hidden=!old.length;$("oldsong").replaceChildren(new Option("or one used before",""),...old.map(s=>new Option(s.name,s.file)));
  (m?$("songmore"):$("songstart")).append($("addrow"));$("addsong").textContent=m?"Add another ...":"Add music ...";$("addsong").className=m?"":"pri";   // a second song is rare
  $("onesong").hidden=!m;show();if(!m)return;

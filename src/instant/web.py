@@ -32,7 +32,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, adjust, chip, color, draft, finder, finding, fog, guess, keeper, music, objects, parallax, photodenoise, picture as pictures, player, project, redate, render, sdknet, system, view
+from . import accessory, adjust, chip, color, draft, finder, finding, fog, guess, keeper, music, objects, parallax, photodenoise, picture as pictures, player, project, redate, render, sdknet, soundclean, system, view
+from .names import PARTS
 from .options import size as output_size
 
 PAGE = Path(__file__).with_name("page")
@@ -42,7 +43,7 @@ SIZES = 1024, 1920, 2880, 3840, 5760, 7680
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
 COLOURS = *adjust.SLIDERS, "enhance", "enhance-strength", "look", "look-strength"          # what comes after everything else, but for a photo's denoiser
 STEADY = "flowstate", "lock", "unstabilised"
-FILM = *project.FILM, "sound", "sound-level", "deflicker"           # options without a meaning for one picture; our deflicker first has to read seconds of the clip
+FILM = *project.FILM, "sound", "sound-level", *(f"sound-{k}" for k in PARTS), "deflicker"           # options without a meaning for one picture; our deflicker first has to read seconds of the clip
 OBJECTS = objects.SUFFIX                           # what was found in a clip, beside its project
 LONGEST = 1 << 30                                # bytes of a song
 KEPT = 600e6                                     # bytes of preview pictures on disk
@@ -888,8 +889,8 @@ class App:
         if plan.music:                                     # the file for the render lies elsewhere
             data["music"] = [{**m, "file": str(p.path.resolve())} for m, p in zip(data["music"], plan.music)]
         plain = make in ("picture", "frames") or o.get("copy") is True and not c.photo
-        if make not in ("picture", "frames") and plain and (plan.music or any(s.options.sound_level != 100 for s in plan.shots)):
-            raise ValueError("copied sound cannot be mixed or made quieter: choose another sound under Codec, bit depth, sound")
+        if make not in ("picture", "frames") and plain and (plan.music or any(s.options.sound_level != 100 or soundclean.levels(s.options) for s in plan.shots)):
+            raise ValueError("copied sound cannot be mixed, cleaned or made quieter: choose another sound under Codec, bit depth, sound")
         jobs = [{"shot": s} for s in plan.shots] if plain or make == "shots" else [{}]
         if make == "picture":
             jobs = jobs[:1]
@@ -1181,6 +1182,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.song(n)) if parts[1] == "song" else self.file(app.samples(n), "audio/wav")
         if len(parts) == 3 and parts[:2] == ["api", "talk"]:
             return self.reply(app.talk(self.index(parts[2])), "application/octet-stream")
+        if parts == ["api", "clean"]:
+            return self.reply({"missing": soundclean.missing()})
         if parts == ["api", "find"]:
             return self.reply({"finding": app.found, "missing": finder.missing()})
         if len(parts) == 3 and parts[:2] == ["api", "frame"]:

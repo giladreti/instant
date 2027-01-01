@@ -5,8 +5,8 @@ let C=null,shots=[],P=null,sel=0,selK=-1,T=0;
 let undoStack=[],redoStack=[],dirty=false,projectName="",free=false,looking={},zoomShot=true,mark=[null,null],rec=null;
 const sessions=new Map();                                // clips that were opened: how they were left
 const MOVES={ease:"ease out and in",linear:"linear, constant speed",smooth:"smooth through the keyframes",hold:"hold, then jump"};
-const DEFAULTS={stitch:"optflow",accessory:"auto",fusion:true,denoise:true,defringe:50,deflicker:"","sdk-deflicker":false,enhance:"","enhance-strength":100,look:"","look-strength":100,"cooling-shell":false,flowstate:true,"direction-lock":false,"sdk-colorplus":false,"sdk-defringe":false,sound:"sdk","sound-level":100};
-const FILM=["codec","bitrate","10bit","crf","preset"],UNSEEN=[...FILM,"sound","sound-level","deflicker"];           // UNSEEN: without effect on a paused picture
+const DEFAULTS={stitch:"optflow",accessory:"auto",fusion:true,denoise:true,defringe:50,deflicker:"","sdk-deflicker":false,enhance:"","enhance-strength":100,look:"","look-strength":100,"cooling-shell":false,flowstate:true,"direction-lock":false,"sdk-colorplus":false,"sdk-defringe":false,sound:"sdk","sound-level":100,"sound-voices":100,"sound-wind":100,"sound-rest":100};
+const FILM=["codec","bitrate","10bit","crf","preset"],UNSEEN=[...FILM,"sound","sound-level","sound-voices","sound-wind","sound-rest","deflicker"];           // UNSEEN: without effect on a paused picture
 const shot=()=>shots[sel],opt=(sh,k)=>sh.options[k]??DEFAULTS[k]??0;
 function setOpt(sh,k,v){if(v===(DEFAULTS[k]??0))delete sh.options[k];else sh.options[k]=v}
 const frameOf=t=>clamp(Math.round(t*C.fps),0,C.frames-1),timeOf=f=>f/C.fps,round3=x=>+x.toFixed(3);
