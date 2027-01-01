@@ -1,0 +1,2 @@
+# cmd.exe loses its place in files without
+*.cmd text eol=crlf

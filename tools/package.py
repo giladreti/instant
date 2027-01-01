@@ -7,7 +7,7 @@ from pathlib import Path
 import ready
 
 ROOT = Path(__file__).resolve().parent.parent
-WANTED = "src/", "docs/", "tools/track/models.py", "tools/windows/", "pyproject.toml", "uv.lock", "README.md"
+WANTED = "src/", "docs/", "tools/track/models.py", "tools/windows/", "tools/ready.py", "hatch_build.py", "pyproject.toml", "uv.lock", "README.md"
 NOT = "docs/media/", "docs/own/", "docs/sdk/", "docs/walkthrough-plan.md"               # pictures and notes from the clips of whoever packs it
 
 
@@ -27,7 +27,7 @@ def pack(to, calculations=None):
                 data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
             top = f.startswith("tools/windows/") and " " in f
             z.writestr(f"instant/{Path(f).name if top else f}", data)
-        for f in sorted(Path(calculations).glob("*.dll")):
+        for f in sorted([*Path(calculations).glob("*.dll"), Path(calculations) / "made-from.txt"]):
             z.write(f, f"instant/src/instant/ready/{f.name}")
     print(to, round(Path(to).stat().st_size / 1e6), "MB")
 

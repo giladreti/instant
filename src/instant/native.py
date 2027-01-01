@@ -1,4 +1,4 @@
-"""Small libraries in C. A package for others brings those that need nothing else ready-made (tools/ready.py), in three builds, of which the processor gets the quickest it can run. The rest, and all of them
+"""Small libraries in C. On Windows those that need nothing else are made while instant is installed (hatch_build.py) for this processor, or come with the package (tools/ready.py) in three builds, of which it gets the quickest it can run. The rest, and all of them
 in the project's own folder on Linux, are compiled when they are first used, and kept. Without a compiler or the headers there are none, and the ways without them do the same, slower."""
 import contextlib
 import ctypes
@@ -23,7 +23,7 @@ def library(name, *needs):
         return None
     if not needs and (made := ready(name)):
         return made
-    if system.WINDOWS:                         # there is hardly ever a compiler
+    if system.WINDOWS:                         # there is hardly ever a compiler: hatch_build.py has tried
         return None
     source = HERE / f"{name}.c"
     run = lambda *a: subprocess.run(a, capture_output=True, text=True, check=True).stdout

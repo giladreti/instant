@@ -1,6 +1,7 @@
 @echo off
 title instant - check this computer
 cd /d "%~dp0"
+if not exist pyproject.toml cd ..\..
 call tools\windows\prepare.cmd || (pause & exit /b 1)
 echo.
 .venv\Scripts\python.exe -X utf8 -m instant doctor --save "what instant found.txt"

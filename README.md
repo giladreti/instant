@@ -8,7 +8,9 @@ Turns Insta360 clips (`.insv`) and photos (`.insp`) into finished films: 360 vid
 
 ## Start
 
-**Windows:** unpack the zip you were given, double-click *Check this computer*, then *Start instant*. **Linux,** with [uv](https://docs.astral.sh/uv/):
+**Windows:** on this page choose *Code*, *Download ZIP*, and unpack it. In its folder `tools\windows`, double-click *Check this computer*, then *Start instant*. They fetch everything else.
+
+**Linux,** or Windows in a terminal, with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv sync
@@ -17,7 +19,7 @@ uv run instant web ~/Videos --out ~/Videos/exports     # the editor: http://127.
 uv run instant video clip.insv out.mp4                 # or straight to a 5760x2880 video
 ```
 
-[Installing, step by step](docs/install.md), for Windows and Linux, with what it was tested on. `tools/package.py` makes the zip.
+[Installing, step by step](docs/install.md), for Windows and Linux, with what it was tested on.
 
 ## The web editor
 

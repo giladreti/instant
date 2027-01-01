@@ -2,7 +2,7 @@
 """Make the C calculations for other people's computers: uv run --no-project --with ziglang tools/ready.py [windows linux]
 Into src/instant/ready, which git leaves out: for each of the four a build for any 64-bit processor (1), for AVX2 (3) and for AVX-512 (4). While the folder is there, instant here uses it, too, in place of
 what it compiles itself; so make packages with tools/package.py, which works in a copy. Needs nothing but Python and zig, which brings a compiler and the libraries of both systems."""
-import argparse, subprocess, sys
+import argparse, ctypes, hashlib, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent / "src/instant"
@@ -11,16 +11,34 @@ TARGETS = {"windows": ("x86_64-windows-gnu", ".dll"), "linux": ("x86_64-linux-gn
 FLAGS = "-O3", "-ffp-contract=off", "-fno-trapping-math", "-fno-math-errno", "-shared", "-fPIC", "-s", "-Wno-gcc-install-dir-libstdcxx"          # as native.py, but for the processor
 
 
-def make(system, out, zig=(sys.executable, "-m", "ziglang")):
+def digest():
+    """What the libraries are made from"""
+    return hashlib.sha256(b"".join((HERE / f"{n}.c").read_bytes().replace(b"\r\n", b"\n") for n in ("level", *NAMES)) + repr((LEVELS, FLAGS)).encode()).hexdigest()
+
+
+def fresh(out):
+    """Whether those in the folder are made from the sources as they are now"""
+    f = out / "made-from.txt"
+    return f.is_file() and f.read_text().strip() == digest()
+
+
+def make(system, out, zig=(sys.executable, "-m", "ziglang"), here=False):
+    """here: only the build that suits this processor, as each kind takes zig a while"""
     target, ending = TARGETS[system]
     out.mkdir(parents=True, exist_ok=True)
-    for name, level in [("level", 1), *((n, l) for n in NAMES for l in LEVELS)]:
+    (out / "made-from.txt").unlink(missing_ok=True)
+    wanted = [("level", 1)]
+    for name, level in wanted:
         to = out / (f"{name}{ending}" if name == "level" else f"{name}-{level}{ending}")
         subprocess.run([*zig, "cc", "-target", target, f"-mcpu={LEVELS[level]}", *FLAGS, "-o", str(to), str(HERE / f"{name}.c"), "-lm"], check=True)
         print(to.name, to.stat().st_size, flush=True)
+        if name == "level":
+            best = ctypes.CDLL(str(to)).level() if here else None
+            wanted += [(n, l) for n in NAMES for l in LEVELS if best in (None, l)]
     for f in out.iterdir():                    # what the linker leaves beside a .dll
         if f.suffix in (".lib", ".pdb"):
             f.unlink()
+    (out / "made-from.txt").write_text(digest() + "\n")
 
 
 if __name__ == "__main__":

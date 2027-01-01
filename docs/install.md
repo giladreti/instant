@@ -6,9 +6,10 @@ For Windows first, and for people who do not write programs. [Linux](#linux) is 
 
 You need an ordinary PC with an Intel or AMD processor and 10 GB or more of free disk: the program takes about 1 GB, twice that with everything below, and films and previews want room. You do not need an administrator's password.
 
-1. **Unpack.** You were given `instant-windows.zip`. Right-click it, choose *Extract All*, and pick a place where it can stay, such as your Documents folder.
-   Do not start anything from inside the zip: it would not find its other files.
-2. **Check your computer.** In the new folder `instant`, double-click **Check this computer**. The first time it fetches what it needs from the internet, about 190 MB.
+1. **Get it.** On [the project's page](https://github.com/giladreti/instant) choose *Code*, then *Download ZIP* (about 80 MB, most of it the film). Right-click the file, choose *Extract All*, and pick a place where it can stay, such as your Documents folder.
+   Do not start anything from inside the zip: it would not find its other files. The files to double-click are in the folder `tools\windows`.
+   If somebody gave you `instant-windows.zip` instead, unpack that; there they are right in the folder `instant`.
+2. **Check your computer.** Double-click **Check this computer**. The first time it fetches what it needs from the internet, about 290 MB, and makes its quick calculations for Windows, which takes some minutes.
    Then it says line by line what works. At the end it stitches a small made-up clip, as proof.
    - The last line should be `instant works on this computer.`
    - If the graphics chip has no driver, it names the maker's page. Get the newest driver there, start the computer again, and repeat this step.
@@ -25,15 +26,30 @@ Should a blue window say *Windows protected your PC* instead, click *More info*,
 
 If the sharp picture in the editor does not come and it says *Failed to fetch*, look at the free disk: the browser keeps such pictures there.
 
-**To remove it,** delete the folder `instant` and the folder `.cache\instant` in your user folder. Python and uv, which it fetched, are in `.local` and `AppData\Local\uv` in your user folder, if no other program uses them.
+**To remove it,** delete its folder and the folder `.cache\instant` in your user folder. Python and uv, which it fetched, are in `.local` and `AppData\Local\uv` in your user folder, if no other program uses them.
 **A newer version:** unpack the new zip to a new folder. Your projects are in the folder `instant\projects` in your Videos and stay.
 
 ### What is different on Windows
 
 - The processor decodes the clips and writes the films. The graphics chip does the stitching, the views and the colours. So it is slower than on Linux with Intel graphics.
-- Finding and following people is not set up at first. In the folder `instant`, double-click **Set up finding people**. It fetches about 1 GB and works for some ten minutes, once. It needs 5 GB of free disk. What stays in use is about 700 MB; the rest is uv's store of downloads, which the command `uv cache clean` empties if you want the room back. Without all this, everything else works.
+- Finding and following people is not set up at first. Double-click **Set up finding people**, beside the other two. It fetches about 1 GB and works for some ten minutes, once. It needs 5 GB of free disk. What stays in use is about 700 MB; the rest is uv's store of downloads, which the command `uv cache clean` empties if you want the room back. Without all this, everything else works.
   It leaves out the network that tells shadows from people in low sun, which is another 1.5 GB to fetch: `uv run --no-project --script tools\track\models.py words`.
 - Nothing from Insta360's MediaSDK works there, see below.
+
+### In a terminal, from the source
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), and git if you like:
+
+```powershell
+git clone https://github.com/giladreti/instant
+cd instant
+uv sync
+uv run instant doctor
+uv run instant web $HOME\Videos --out $HOME\Videos\instant
+```
+
+No compiler is needed: `uv sync` fetches one (zig), makes the C calculations for your processor and does so again when a newer version brings other ones. If that fails, instant says so and works without them, slower.
+Without a driver for a graphics chip, `uv sync --extra processor` fetches the one for the processor. `uv run --no-project --with ziglang tools/package.py` makes the small zip for others, with the calculations for all kinds of processors in it.
 
 ## Linux
 
