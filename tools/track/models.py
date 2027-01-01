@@ -13,10 +13,11 @@
 # torch = { index = "cpu" }
 # torchvision = { index = "cpu" }
 # ///
-"""Fetch the networks of instant find and instant track once and convert them for OpenVINO: uv run tools/track/models.py
+"""Fetch the networks of instant find and instant track once and convert them for OpenVINO: uv run tools/track/models.py [people] [words]
 
-Downloads 442 MB from the makers' own pages, checked by SHA-256, and keeps about 110 MB in ~/.cache/instant/models (or INSTANT_MODELS).
-uv makes a throwaway environment for this script; torch and the rest do not get into instant's own. Weights that are pickles are loaded with
+Downloads 2 GB from the makers' own pages, checked by SHA-256, and keeps about 300 MB in ~/.cache/instant/models (or INSTANT_MODELS).
+With "words" only the network that tells shadows from people: 1.5 GB, of which 190 MB stay. With "people" all but that one. uv makes a
+throwaway environment for this script; torch and the rest do not get into instant's own. Weights that are pickles are loaded with
 weights_only=True, so that they can bring numbers and known layers but no program."""
 import hashlib
 import importlib
@@ -41,15 +42,21 @@ FILES = {"model.safetensors": (SAM, "48c14467e5cf9e51870511feb72c89688e82dd74523
          "config.json": (SAM, "860aff9751b139d83a4ad7df1e5535416fded533e0ead02625edbefcb9953cce"),
          "yoloe-26s-seg.pt": (ULTRA, "48f24206bc8680d60cbbfa296b0140da849669b9515058b72f5a945142df0654"),                   # YOLOE-26s, Ultralytics, AGPL-3.0
          "mobileclip2_b.ts": (ULTRA, "35d7f213e4d75f38514e4656ad3cb91158bd33e3805d8ac349f23b186f66982f")}                   # its text encoder, Apple's MobileCLIP2
+SIGLIP = "https://huggingface.co/google/siglip2-base-patch16-224/resolve/main/"                                              # SigLIP 2, Google, Apache-2.0
+WORDS = {"model.safetensors": (SIGLIP, "612923381c76ec5a9bed335d1c48827e3f2e506ac31b044b63b2031fadee6a0b"),
+         "tokenizer.json": (SIGLIP, "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322")}
+PERSON = ["a photo of a person", "a photo of a hiker", "a photo of a person in dark clothes", "a photo of a person seen from behind", "a photo of people outdoors"]
+SHADOW = ["a photo of a shadow", "a photo of the shadow of a person on the ground", "a shadow cast on the ground", "a photo of a person's shadow on rocks and dirt",
+          "a dark shadow on a path"]
 SIDE, GRID, SLOTS, POINTERS = 512, 32, 7, 16                       # finder.py has the same
 
 
-def fetch(folder):
+def fetch(folder, files):
     """The files, from an earlier run or from look360's cache where they are"""
-    for name, (home, digest) in FILES.items():
+    for name, (home, digest) in files.items():
         to = folder / name
         for old in (KEPT / name, Path.home() / ".cache/look360/models" / name):
-            if not to.exists() and old.is_file():
+            if not to.exists() and old.is_file() and hashlib.sha256(old.read_bytes()).hexdigest() == digest:
                 shutil.copy(old, to)
         if not to.exists():
             print("fetching", home + name, flush=True)
@@ -87,6 +94,37 @@ def finder(work, out):
     net.reshape([1, 3, 640, 640])
     openvino.save_model(net, out / "finder.xml")
     (out / "finder.json").write_text(json.dumps(NAMES))
+
+
+# --- the one that knows pictures and words: SigLIP 2, of which only the half for pictures is kept, and what the other half makes of the sentences above
+
+def words(work, out):
+    import openvino
+    import torch
+    from safetensors.torch import load_file
+    from tokenizers import Tokenizer
+    from transformers import SiglipConfig, SiglipModel
+    m = SiglipModel(SiglipConfig(text_config={"vocab_size": 256000})).eval().requires_grad_(False)
+    m.load_state_dict(load_file(work / "model.safetensors"))
+    read = Tokenizer.from_file(str(work / "tokenizer.json"))                   # brings its own filling up to 64
+    said = m.text_model(input_ids=torch.tensor([read.encode(t).ids for t in PERSON + SHADOW])).pooler_output
+
+    class Shadow(torch.nn.Module):
+        """How much more a picture is like the likeliest sentence about a shadow than like the likeliest one about a person"""
+
+        def __init__(self):
+            super().__init__()
+            self.see = m.vision_model
+            self.register_buffer("said", (said / said.norm(dim=-1, keepdim=True)).T * m.logit_scale.exp())
+
+        def forward(self, picture):
+            seen = self.see(pixel_values=picture).pooler_output
+            like = seen / seen.norm(dim=-1, keepdim=True) @ self.said
+            return like[:, len(PERSON):].amax(-1) - like[:, :len(PERSON)].amax(-1)
+
+    net = openvino.convert_model(Shadow().eval(), example_input=torch.rand(1, 3, 224, 224))
+    net.reshape([1, 3, 224, 224])
+    openvino.save_model(net, out / "words.xml")
 
 
 # --- the follower: SAM 2.1 in four parts, for views of 512 pixels and with room for a fixed number of memories
@@ -185,16 +223,24 @@ def follower(work, out):
 
 KEPT = Path(os.environ.get("INSTANT_MODELS") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "instant" / "models").absolute()
 
-if __name__ == "__main__":
-    KEPT.mkdir(parents=True, exist_ok=True)
+def make(name):
     with tempfile.TemporaryDirectory(dir=KEPT, ignore_cleanup_errors=True) as d:
         work, out = Path(d) / "work", Path(d) / "out"
         work.mkdir(), out.mkdir()
-        fetch(work)
+        fetch(work, FILES if name == "people" else WORDS)
         print("turning them into networks for this computer: some minutes, without a word", flush=True)
-        follower(work, out)
-        finder(work, out)
+        for step in (follower, finder) if name == "people" else (words,):
+            step(work, out)
         os.chdir(KEPT)                                            # Windows deletes no folder that somebody stands in
         for f in out.iterdir():
             os.replace(f, KEPT / f.name)
+
+
+if __name__ == "__main__":
+    KEPT.mkdir(parents=True, exist_ok=True)
+    wanted = sys.argv[1:] or ["people", "words"]
+    if set(wanted) - {"people", "words"}:
+        sys.exit(__doc__)
+    for n in wanted:                                              # one after the other, so that the first are there should the second fail
+        make(n)
     print(f"the networks are in {KEPT}")

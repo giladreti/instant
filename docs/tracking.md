@@ -5,7 +5,8 @@ Our own, not the SDK's. Nothing here changes what `instant frames`, `video` and 
 ## Use
 
     uv sync --extra track                         OpenVINO, which runs the networks
-    uv run tools/track/models.py                  fetches the networks once: 442 MB of downloads, 110 MB stay in ~/.cache/instant/models
+    uv run tools/track/models.py                  fetches the networks once: 2 GB of downloads, 300 MB stay in ~/.cache/instant/models
+    uv run tools/track/models.py words            only the one that tells shadows from people, where the others are there already: 1.5 GB, 190 MB stay
     instant find clip.insv --at 12.5                 what there is in that frame, with direction and size
     instant find clip.insv --from 5 --to 40 -o clip.objects.json --picture all.jpg
                                                   everybody in that stretch, each with a whole path; a picture with boxes, outlines and names
@@ -40,9 +41,12 @@ views are one thing when their outlines cover each other. Some rules come from w
 - **The camera holder** is the person at the bottom of the camera's body, where the stick is; that direction is known from the stabilisation (look360's rule). Seen from
   above a helmet is a "kite" to the network, so there an animal's name counts as a person.
 - What is more than 100 degrees large is the holder as well, and what lies in it is their clothes and hands, not somebody else.
-- **A shadow is not a person** (`track.shadow`). A "person" is left out when the ground beside it is sunlit and warm in colour (earth, sand, dry grass), and the inside is
-  less than a sixth as bright, even, of one colour, and that colour is the ground's own or, with a low sun, a little blue, as only the sky lights it. Black clothes have no colour
-  of their own; faces, hands and packs make the inside mixed. On grey ground, in the shade and under 5 degrees nobody can tell, so there it stays a person.
+- **A shadow is not a person** (`track.shadow`). Only a "person" whose inside is less than a sixth as bright as the lighter half of what is beside it can be one. Then
+  - **colours** tell where the ground is sunlit and warm (earth, sand, dry grass): it is left out if the inside is even, of one colour, and that colour is the ground's own or, with
+    a low sun, a little blue, as only the sky lights it. Black clothes have no colour of their own; faces, hands and packs make the inside mixed.
+  - Where they do not, **a network that knows pictures and words** is asked (SigLIP 2, `Networks.like_shadow`): it is left out if its cut-out is more like "a shadow on the ground", in the best of five
+    sentences, than like "a person", in the best of five, by more than 3.5 (`track.LIKE`). Without that network the colours decide alone.
+  - Under 5 degrees nobody can tell, so there it stays a person.
 
 **Following (`track.Follower`).** A video segmentation network gets a view that always points at where the thing should be and always shows it at the
 same size, so to the network it hardly moves. It remembers how the thing looked when it was marked, twice since when it was certain, and in the last four good pictures, and draws its
@@ -232,6 +236,33 @@ measured: the rule calls 46 of them shadows, and by eye all 46 are. 45 are from 
 version had already caught one of the three of 030 before that clip was looked at. **At least 16 more shadows still pass**, nearly all in the low sun of 031, where they are
 black without colour, just as clothes are.
 
+**A second look by a network** (`track.shadow` since January 2027). 18 more moments of 031, 075 and 079, marked by eye before any network saw them, and the older ones again. "Colours" is the rule above
+alone, "network" SigLIP 2 alone, both of them only where it is dark enough:
+
+| shadows taken for people, from 0.4 on | people found | neither | colours | network | both |
+| --- | --- | --- | --- | --- | --- |
+| the 18 new moments | 133 of 133 each time | 19 | 10 | 2 | 2 |
+| the 16 sunny ones | 97 of 123 each time | 13 | 1 | 2 | 0 |
+| the 10 held back, and the 17 of the networks | 79 of 99, 95 of 120 each time | 0 | 0 | 0 | 0 |
+
+(The new ones have as truth what the finder found there, so they cannot show whom it misses.) In all scans together, 2019 people of 5 degrees and more and 47 shadows, each in a cut-out of its own:
+332 of the people are dark enough to be asked about, and so are all the shadows. Shadows caught before the first, second and third of these people is lost:
+
+| | 0 lost | 1 | 2 | a look |
+| --- | --- | --- | --- | --- |
+| **SigLIP 2 base, 224 pixels** | 38 | 39 | 40 | 50 ms |
+| SDDNet, which outlines shadows | 8 | 18 | 23 | 0.9 s, processor |
+| RF-DETR medium, asked for a person | 6 | 19 | 28 | 0.5 s |
+| D-FINE X, the same | 2 | 17 | 19 | 0.5 s |
+| YOLO26l pose, the same | 0 | 0 | 24 | 0.14 s |
+| YOLOE-26s again, 26l, 26x | 0 | 0 | 0 | 0.09, 0.2, 0.55 s |
+| the colours | 26 | | | |
+
+SSISv2, which pairs shadows with what casts them, outlined 21 of the 47 as shadows, and 2 of 80 people as well; 2.4 s a look on the processor.
+With the limit from the older moments alone (1.4), 28 of the 34 new shadows went and 2 of 1799 people. 3.5 was set afterwards, with all of them in view: 27 go and nobody. Without the
+question whether it is dark, the network also takes people for shadows who stand pale in haze against the light. The camera's holders, 75 of them dark enough, all stay. It needs 0.4 GB while it is loaded.
+**All shadows known so far are from three hikes on one island**; on asphalt, snow or a lawn nothing has been measured.
+
 Asking YOLOE for "shadow" and "shadow of a person" as well does not help: shadows get 0 to 0.49 for it, real people up to 0.67.
 
 **Whole shots**, both looking at the camera's full pictures:
@@ -297,7 +328,7 @@ so what is left is the work itself. To make it faster still, `find(fine=False)` 
 
 ## What it cannot do
 
-- A **shadow** on grey ground, in very low sun or with stones and grass showing in it can still be taken for a person (clip 031).
+- A **shadow** can still be taken for a person: 5 of 47 on the marked cut-outs, mostly thin ones close beside somebody. Without the network that knows words it is 21, on grey ground and in very low sun (clip 031).
 - **People who look alike** can be mixed up when one passes in front of the other, and are split into several objects when they were hidden for long.
 - It looks every 0.67 s on an X4. What crosses the picture faster may be missed. In between the outline follows the picture, but cannot show what was in neither look: a leg that comes out from behind the other.
 - What is under 4 degrees tall is often missed, or lost early.
@@ -311,4 +342,5 @@ so what is left is the work itself. To make it faster still, `find(fine=False)` 
 | --- | --- | --- |
 | YOLOE-26s-seg, Ultralytics | AGPL-3.0 | for one's own use no matter; it would bind whoever passes instant on together with it |
 | SAM 2.1 Hiera tiny, Meta | Apache-2.0 | |
+| SigLIP 2 base, Google | Apache-2.0 | only its half for pictures is kept |
 | OpenVINO, Intel | Apache-2.0 | runs them, on the Iris Xe or the processor |

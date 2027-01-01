@@ -32,6 +32,7 @@ If the sharp picture in the editor does not come and it says *Failed to fetch*, 
 
 - The processor decodes the clips and writes the films. The graphics chip does the stitching, the views and the colours. So it is slower than on Linux with Intel graphics.
 - Finding and following people is not set up at first. In the folder `instant`, double-click **Set up finding people**. It fetches about 1 GB and works for some ten minutes, once. It needs 5 GB of free disk. What stays in use is about 700 MB; the rest is uv's store of downloads, which the command `uv cache clean` empties if you want the room back. Without all this, everything else works.
+  It leaves out the network that tells shadows from people in low sun, which is another 1.5 GB to fetch: `uv run --no-project --script tools\track\models.py words`.
 - Nothing from Insta360's MediaSDK works there, see below.
 
 ## Linux

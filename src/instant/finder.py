@@ -1,5 +1,6 @@
-"""The two networks of track.py, through OpenVINO: one that finds people, animals, vehicles and boats in a flat view, with outlines, and one that
-follows whatever it was shown. tools/track/models.py fetches and converts them once. See docs/tracking.md."""
+"""The networks of track.py, through OpenVINO: one that finds people, animals, vehicles and boats in a flat view, with outlines, one that
+follows whatever it was shown, and one that tells shadows from people and may be missing. tools/track/models.py fetches and converts them
+once. See docs/tracking.md."""
 import json
 import os
 from pathlib import Path
@@ -56,6 +57,15 @@ class Networks:
         """[(name, score, (x0, y0, x1, y1), outline), ...], surest first, in pixels of an RGB picture of SIDE x SIDE. outline: (n, 2), or None"""
         raw, proto = self("finder", np.ascontiguousarray(picture.transpose(2, 0, 1)[None], F) / 255)
         return boxes(raw[0], proto[0], self.names, floor)
+
+    # --- the one that knows pictures and words
+
+    def like_shadow(self, picture):
+        """How much more a square RGB picture is like "a shadow on the ground" than like "a person"; above 0 more. None without that network"""
+        if not (folder() / "words.xml").is_file():
+            return None
+        small = cv2.resize(picture, (224, 224), interpolation=cv2.INTER_AREA).astype(F) / 127.5 - 1
+        return float(self("words", small.transpose(2, 0, 1)[None])[0][0])
 
     # --- the follower
 

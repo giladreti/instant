@@ -410,12 +410,15 @@ def test_boundaries_in_the_browser(film, monkeypatch, tmp_path):
             def fits(name, **v):
                 b.js(f"(k=>{{Object.assign(shot(),{{panini:!!k.panini,sphere:!!k.sphere}});shot().keys=[{{time:0,yaw:0,pitch:0,roll:0,fov:60,distance:0,move:'ease',speed:1,...k}}];refresh();fitCanvas()}})({json.dumps(v)})"); time.sleep(.35)
                 dx, dy, w, h, n = b.js(f"new Promise(done=>requestAnimationFrame(()=>{{done({where}('{name}'))}}))"); assert max(abs(dx), abs(dy)) < 2 + .1 * max(w, h) and .5 < n / (w * h * .785) < 1.25, (name, v, dx, dy, w, h, n)
+            def steadied(how):                                                    # the page names the new one first and then loads its turns
+                new = not b.js("geometry").startswith(how); b.js("window.before=turns"); b.js(f"change(()=>setOpt(shot(),'flowstate',{json.dumps(how == 'flowstate')}))")
+                b.wait(f"geometry.startsWith('{how}')&&turns&&({json.dumps(not new)}||turns!==before)"); time.sleep(.5)
             b.js("seek(.5)"); b.wait("!video.seeking&&seen===15")
             for steady in ("flowstate", "unstabilised"):
-                b.js(f"change(()=>setOpt(shot(),'flowstate',{json.dumps(steady == 'flowstate')}))"); b.wait(f"geometry.startsWith('{steady}')"); time.sleep(.6)
+                steadied(steady)
                 fits("red", yaw=10, pitch=8, roll=20); fits("magenta", yaw=175, pitch=10)
                 if steady == "flowstate": fits("yellow", yaw=70, fov=100); fits("cyan", yaw=-80, fov=75, distance=.8); fits("yellow", yaw=60, fov=80, distance=.6, panini=True); fits("cyan", sphere=True)
-            b.js("change(()=>setOpt(shot(),'flowstate',true))"); b.wait("geometry.startsWith('flowstate')"); time.sleep(.5); fits("red", yaw=0)
+            steadied("flowstate"); fits("red", yaw=0)
             there = lambda t: b.js(f"(m=>m&&m.middle.map(x=>+x.toFixed(3)))(Objects.boundary({json.dumps(moving)},{t}))"); assert there(.05) is None and there(.5) is None and there(.9) is None and there(.7) == there(.65) == [-.087, .087, -.992]
             half = np.array(there(.2)); assert 25 < np.degrees(np.arctan2(half[0], -half[2])) < 33 and 9 < np.degrees(np.arcsin(half[1])) < 12                                         # half the way, on the sphere
             box = lambda t, whole="false": b.js(f"(m=>m&&[m.box[2]-m.box[0],m.box[3]-m.box[1]])(Objects.marked({t},{{...viewAt(T),pitch:-40,whole:{whole}}},ratio(),15,1600,900).find(m=>m.o.name==='changing'))")      # its sides, at any time

@@ -105,7 +105,7 @@ in `--from` and `--to`. `--fill 40` also zooms so that the thing fills 40 % of t
 and look at the end of the shot too.
 
 `find` and `track` need
-`uv sync --extra track` and, once, `uv run tools/track/models.py` (442 MB of downloads: ask before you start that).
+`uv sync --extra track` and, once, `uv run tools/track/models.py` (2 GB of downloads: ask before you start that).
 
 **A tiny planet** is `"view": "small-world"`. Leave `fov` and `pitch` out: the view has its own, straight down and very wide. `yaw` turns the planet: that direction stands upright at the top, the opposite one hangs at the
 bottom. The carrier is always in it and large; in 16:9 they fit best at the side, so choose a `yaw` about 90 degrees from theirs.

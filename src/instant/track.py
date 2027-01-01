@@ -21,6 +21,7 @@ SURE = .4                                # a person found with this score counts
 DOUBTFUL = "elephant", "bear", "zebra", "giraffe", "dolphin", "whale"          # what rocks, waves and jackets are taken for
 ANIMALS = "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "dolphin", "whale", "kite"
 HUGE = 100                               # degrees. Only whoever holds the camera is so near
+LIKE = 3.5                                # how much more like a shadow than like a person. The marked people who are dark enough to be asked about have 2.6 at most
 ALONE = 2.8                              # how much a shape stands apart from what is around it to be offered: look360's measure and number
 
 
@@ -100,7 +101,7 @@ def find(nets, frame, floor=SURE, fine=True, shapes=False, stop=None, known=()):
             t = again if again and (again.name == t.name or again.name == "person") else None
         if t and named(t, floor) and not any(same(t, w) for w in known + whole):
             whole.append(t)
-    dark = [t for t in whole if t.name == "person" and shadow(frame, t)]
+    dark = [t for t in whole if t.name == "person" and shadow(frame, t, nets)]
     whole = [t for t in whole if not any(t is d for d in dark)]
     if shapes:
         whole += _shapes(nets, frame, [t for t in seen if t.alone >= ALONE], known + dark + whole)
@@ -117,10 +118,10 @@ def find(nets, frame, floor=SURE, fine=True, shapes=False, stop=None, known=()):
     return sorted(whole, key=lambda t: (t.name not in KNOWN, -t.score))
 
 
-def shadow(frame, t):
-    """Whether what looks like a person is a shadow on the ground: much darker than sunlit ground beside it, even inside, and of the ground's own colour or, with
-    a low sun, bluish, as only the sky lights it. Black clothes are without colour, and faces, hands and packs have others. That takes ground with a warm colour, such as
-    earth, sand or dry grass; on any other nobody can tell, and it stays a person"""
+def shadow(frame, t, nets=None):
+    """Whether what looks like a person is a shadow on the ground. It is much darker than the lighter half of what is beside it. Then colours tell: even inside, and of
+    the ground's own colour or, with a low sun, bluish, as only the sky lights it. Black clothes are without colour, and faces, hands and packs have others. That takes
+    ground with a warm colour, such as earth, sand or dry grass. Where they do not tell, the network that knows pictures and words is asked, if there is one"""
     if t.size < 5:                                       # too few pixels, and their edges take colour from the ground
         return False
     look = Look(axes(t.aim), float(np.clip(2.2 * t.size, 8, 130)), 320)
@@ -135,13 +136,28 @@ def shadow(frame, t):
     level, colour = light.mean(-1), light[..., ::2] - light[..., 1:2]                                                          # red and blue against green
     beside &= level >= np.median(level[beside])                      # its lighter half: other shadows and people are there as well
     sunlit, ground = np.median(level[beside]), np.median(colour[beside], 0)
-    if sunlit < -1.75 or ground[0] < .45 or ground[1] > -.5:
-        return False
     low, middle, high = np.percentile(level[core], (10, 50, 90))
+    if middle - sunlit >= -1.8:
+        return False
     tint = np.median(colour[core], 0)
     mixed = np.percentile(np.linalg.norm(colour[core] - tint, axis=1), 85)
     same_colour, sky = np.linalg.norm(tint - ground) < .5 * np.linalg.norm(tint), tint[0] > -.02 and tint[1] > .1
-    return bool(middle - sunlit < -1.8 and high - low < 2.5 and mixed < .5 and (same_colour or sky))
+    if sunlit >= -1.75 and ground[0] >= .45 and ground[1] <= -.5 and high - low < 2.5 and mixed < .5 and (same_colour or sky):
+        return True
+    like = getattr(nets, "like_shadow", lambda _: None)(_near(frame, t))
+    return like is not None and like > LIKE
+
+
+def _near(frame, t, size=640):
+    """A square picture of t and a little round it, grey where the view ends"""
+    look = Look(axes(t.aim), float(np.clip(2.2 * t.size, 8, 130)), size)
+    u, v, ahead = look.places(t.outline)
+    line = np.clip(np.stack([u, v], -1)[ahead], 0, size)               # what fills a view goes past its border
+    low, high = line.min(0), line.max(0)
+    half = (high - low).max() * 1.25 / 2
+    (x0, y0), (x1, y1) = np.floor((low + high) / 2 - half).astype(int), np.ceil((low + high) / 2 + half).astype(int)
+    out = max(0, -x0, -y0, x1 - size, y1 - size)
+    return cv2.copyMakeBorder(frame.see(look), *[out] * 4, cv2.BORDER_CONSTANT, value=(127,) * 3)[y0 + out:y1 + out, x0 + out:x1 + out]
 
 
 def _shapes(nets, frame, seen, others):

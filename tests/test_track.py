@@ -173,6 +173,39 @@ EARTH = (200, 140, 90)
     ((150, 150, 150), (52, 52, 52), None, False)],                   # on grey nobody can tell
     ids=["shadow", "blue shadow", "black", "face", "pale", "shade", "grey"])
 def test_shadow_or_person(ground, inside, head, answer):
+    assert track.shadow(*on(ground, inside, head)) is answer
+
+
+@pytest.mark.parametrize("ground, inside, like, answer, asked", [
+    ((150, 150, 150), (52, 52, 52), 9., True, 1),
+    ((150, 150, 150), (52, 52, 52), -9., False, 1),
+    ((150, 150, 150), (52, 52, 52), None, False, 1),                 # the network is not there
+    (EARTH, (70, 49, 32), -9., True, 0),                             # the colours have told already
+    (EARTH, (150, 105, 68), 9., False, 0)],                          # hardly darker: no shadow, whatever it looks like
+    ids=["like one", "unlike", "no network", "by colour", "pale"])
+def test_where_colours_do_not_tell_the_network_is_asked(ground, inside, like, answer, asked):
+    seen = []
+    nets = SimpleNamespace(like_shadow=lambda picture: seen.append(picture) or like)
+    assert track.shadow(*on(ground, inside), nets) is answer
+    assert len(seen) == asked
+    for picture in seen:
+        h, w, _ = picture.shape
+        assert h == w and (picture[h // 2, w // 2] == inside).all() and (picture[2, 2] == ground).all()
+        assert .75 < (picture[h // 2] == inside).all(-1).mean() < .85              # it fills four fifths
+
+
+@pytest.mark.parametrize("size", [5, 40, 110, 200])
+def test_the_picture_for_that_network_stays_small(size):
+    """also of what fills a view and goes round behind it"""
+    a, r = np.linspace(0, 2 * math.pi, 40, endpoint=False), math.radians(size / 2)
+    line = np.stack([math.sin(r) * np.cos(a), math.sin(r) * np.sin(a), np.full(40, -math.cos(r))], -1) @ sphere.axes(sphere.direction(20, -30)).T
+    thing = objects.Thing("person", .8, line)
+    h, w, _ = track._near(Frame(0, []), thing).shape
+    assert h == w and 100 < h <= 802
+
+
+def on(ground, inside, head=None):
+    """A frame with a round thing of 10 degrees on ground of one colour, and that thing"""
     aim, above = sphere.direction(20, -30), sphere.direction(20, -26.5)
 
     class Ground(Frame):
@@ -187,7 +220,7 @@ def test_shadow_or_person(ground, inside, head, answer):
     a = np.linspace(0, 2 * math.pi, 40, endpoint=False)
     r = math.tan(math.radians(5))
     line = sphere.unit(np.stack([r * np.cos(a), r * np.sin(a), -np.ones(40)], -1) @ sphere.axes(aim).T)
-    assert track.shadow(Ground(0, []), objects.Thing("person", .8, line)) is answer
+    return Ground(0, []), objects.Thing("person", .8, line)
 
 
 def test_shadows_are_not_found(monkeypatch):
@@ -196,7 +229,7 @@ def test_shadows_are_not_found(monkeypatch):
     find = Nets().find
     nets = SimpleNamespace(find=lambda *a: [("person", *f[1:]) for f in find(*a)])
     assert len(track.find(nets, frame)) == 2
-    monkeypatch.setattr(track, "shadow", lambda frame, t: sphere.apart(t.aim, sphere.direction(*where[1])) < 5)
+    monkeypatch.setattr(track, "shadow", lambda frame, t, nets: sphere.apart(t.aim, sphere.direction(*where[1])) < 5)
     left, = track.find(nets, frame)
     assert sphere.apart(left.aim, sphere.direction(*where[0])) < 1
 
