@@ -9,13 +9,13 @@ You need an ordinary PC with an Intel or AMD processor and 10 GB or more of free
 1. **Get it.** On [the project's page](https://github.com/giladreti/instant) choose *Code*, then *Download ZIP* (about 80 MB, most of it the film). Right-click the file, choose *Extract All*, and pick a place where it can stay, such as your Documents folder.
    Do not start anything from inside the zip: it would not find its other files. The files to double-click are in the folder `tools\windows`.
    If somebody gave you `instant-windows.zip` instead, unpack that; there they are right in the folder `instant`.
-2. **Check your computer.** Double-click **Check this computer**. The first time it fetches what it needs from the internet, about 290 MB, and makes its quick calculations for Windows, which takes some minutes.
+2. **Check your computer.** Double-click **Check this computer**, not with *Run as administrator*: Windows then hides the driver for the processor from instant. The first time it fetches what it needs from the internet, about 290 MB, and makes its quick calculations for Windows, which takes some minutes.
    Then it says line by line what works. At the end it stitches a small made-up clip, as proof.
    - The last line should be `instant works on this computer.`
    - If the graphics chip has no driver, it names the maker's page. Get the newest driver there, start the computer again, and repeat this step.
    - If it offers to fetch a driver for the processor (120 MB) and you have no graphics chip that works, answer `Y`. The films are the same to the eye, but slow: about four seconds for each picture of a 360 video on the computer it was tested on, so two minutes for a second of film.
      In the editor, then choose a smaller size at *paused: full size*.
-   - The whole text is also in the file `what instant found.txt`, in the same folder. If something fails, send that file to whoever gave you instant.
+   - The whole text is also in the file `what instant found.txt`, in the main folder (`instant-main`, or `instant` from the small zip). If something fails, send that file to whoever gave you instant.
 3. **Copy your clips** from the camera to a folder on the computer, `.insv` and `.lrv` files together. instant only reads them; it never changes them.
 4. **Start.** Double-click **Start instant** and choose the folder with your clips. That window shows only folders, so your folder may look empty. Your browser opens with a picture of each clip. Click one to edit it.
    Finished films go to the folder `instant` in your Videos.
