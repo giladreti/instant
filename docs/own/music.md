@@ -24,4 +24,4 @@ a changing pitch. Whether all of that is speech nobody has listened for yet. Ste
 ## On the web page
 
 The browser sends the song that you choose, and the server keeps a copy in `projects/music`. The page names songs by number, and the server gives out only their samples, only of songs that were sent or that a project in that folder names already.
-While a clip plays, the song runs beside it and is put right when it gets away from the picture: mostly within 20 ms, for a moment after a cut up to half a second. The render has no such gaps. The limiter is missing there.
+While a clip plays, the song runs beside it and is put right when it gets away from the picture: mostly within 20 ms, for a moment after a cut up to half a second. The render has no such gaps. The limiter is missing there. How the [parts of the clip's own sound](sound.md#while-the-editor-plays) are played is another matter.

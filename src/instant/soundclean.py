@@ -3,6 +3,7 @@ A network finds the voices, arithmetic the wind in what is left. All parts toget
 What the network found is kept beside the clip's other things in the cache, so another level takes no time. Nothing here prints."""
 import contextlib
 import copy
+import itertools
 import os
 import struct
 import tempfile
@@ -115,7 +116,7 @@ def _pieces(clip, first, last):
     """(channels, WHOLE) for the pieces first to last, one channel where both are the same. Piece k begins at k * STEP"""
     at, rest = first * STEP, np.zeros((0, 2), F)
     n = (last - first) * STEP + WHOLE
-    blocks = export.raw_sound(clip, Fraction(at, RATE) * Fraction(clip.rate), -(-n // export.FRAME) * export.FRAME)
+    blocks = export.raw_sound(clip, Fraction(at, RATE) * Fraction(clip.rate), -(-n // export.FRAME) * export.FRAME, near=True)
     for _ in range(first, last + 1):
         parts, have = [rest], len(rest)
         while have < WHOLE:
@@ -129,9 +130,13 @@ def _pieces(clip, first, last):
         pass
 
 
+def _file(folder, k):
+    return folder / f"voices-{VERSION}-{k}.npy"
+
+
 def _found(net, folder, k, x):
     """(channels, WHOLE), the voices in piece k, from the cache if they were looked for before"""
-    f = folder / f"voices-{VERSION}-{k}.npy"
+    f = _file(folder, k)
     with contextlib.suppress(OSError, ValueError):
         a = np.load(f)
         if a.shape == (len(x), WHOLE):
@@ -162,20 +167,25 @@ def _parts(net, clip, folder, first, last):
         before = a
 
 
-def _mixed(parts, voices, windy, others):
-    """(STEP, 2) for each of the parts"""
+def _apart(parts, windy=True):
+    """(voices, wind, rest), each (channels, STEP), for each of the parts. windy: False leaves the wind in the rest"""
     before = None
     for (x, v), after in _ahead(parts):
-        rest = x - v
-        out = voices * v + others * rest
-        if windy != others:
+        rest, blows = x - v, np.zeros_like(v)
+        if windy:
             none = np.zeros((len(x), AROUND), F)
             left = none if before is None else before
             right = none if after is None else (after[0] - after[1])[:, :AROUND]
             left, right = (a if len(a) == len(x) else np.repeat(a[:1], len(x), 0) for a in (left, right))
-            out = out + (windy - others) * np.stack([wind(a) for a in np.concatenate([left, rest, right], 1)])
+            blows = np.stack([wind(a) for a in np.concatenate([left, rest, right], 1)])
         before = rest[:, -AROUND:]
-        yield np.broadcast_to(out, (2, STEP)).T.astype(F)
+        yield v, blows, rest - blows
+
+
+def _mixed(parts, voices, windy, others):
+    """(STEP, 2) for each of the parts"""
+    for v, w, r in _apart(parts, windy != others):
+        yield np.broadcast_to(voices * v + windy * w + others * r, (2, STEP)).T.astype(F)
 
 
 def _ahead(parts):
@@ -202,6 +212,31 @@ def _limit(sound, peaks):
         part *= np.interp(np.arange(len(part)) / hop, np.arange(501), np.pad(gain[i:i + 501], (0, 501 - len(gain[i:i + 501])), mode="edge"))[:, None].astype(F)
 
 
+def last(clip):
+    """The number of the piece with the end of the clip"""
+    return max(0, -(-export.samples(clip, clip.frames) // STEP) - 1)
+
+
+def lacks(clip, k):
+    """The pieces whose voices have to be found before `parts` can give piece k: its own, and those that reach into it and into the one after it"""
+    kept = draft.folder(clip.path)
+    return [j for j in range(max(0, k - 2), k + 2) if not _file(kept, j).is_file()]
+
+
+def find(clip, k, net):
+    """Looks for the voices in piece k and keeps them, where `heard` and `parts` find them"""
+    for x in _pieces(clip, k, k):
+        _found(lambda: net, draft.folder(clip.path), k, x)
+
+
+def parts(clip, k):
+    """(voices, wind, rest) of the 5 seconds from k * 5 on, (3, channels, STEP), one channel where both are the same. Added up at their levels they are what `heard` gives"""
+    def net():
+        raise ValueError("these seconds are not taken apart yet")
+    first = max(0, k - 1)
+    return np.stack(next(itertools.islice(_apart(_parts(net, clip, draft.folder(clip.path), first, k + 1)), k - first, None))).astype(F)
+
+
 def heard(clip, options, spans, folder, note=None):
     """The clip, or if these options change its sound a copy of it that sounds as they say, for export.raw_sound and export.sound. spans: [(first frame,
     how many), ...], where it has to. folder: for a file that is needed as long as the copy. note(text): told when there is something to wait for"""
@@ -222,7 +257,7 @@ def heard(clip, options, spans, folder, note=None):
             runs[-1][1] = max(last, runs[-1][1])
         else:
             runs.append([first, last])
-    lacks = sum(not (kept / f"voices-{VERSION}-{k}.npy").is_file() for a, b in runs for k in range(max(0, a - 1), b + 1))
+    lacks = sum(not _file(kept, k).is_file() for a, b in runs for k in range(max(0, a - 1), b + 1))
     if note and lacks:
         note(f"looking for voices in {5 * lacks} seconds of sound, once; that takes about as long as they do")
     length = (runs[-1][1] + 1) * STEP

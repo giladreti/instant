@@ -9,5 +9,5 @@ def test_rules_name_tests_that_exist():
 def test_choice():
     pick = lambda *f: r.tests(f)[0]
     assert pick("README.md", "docs/own/fog.md") == [] and pick("src/instant/fog.py", "TODO.md") == ["fog"] and pick("tests/test_lens.py") == ["lens"] and pick("tests/test_end_to_end.py") == [r.FRAMES, r.FLOW, r.OTHER]
-    assert r.tests(["src/instant/page/editor.js"]) == (["sound_tab", "web"], []) and "photo" in pick("src/instant/optflow.py")
+    assert r.tests(["src/instant/page/editor.js"]) == (["live_sound", "sound_tab", "web"], []) and "photo" in pick("src/instant/optflow.py")
     assert r.tests(["src/instant/render.py"]) == (r.every(), ["src/instant/render.py"]) and pick("uv.lock") == pick("tests/clpasses.py") == r.every()

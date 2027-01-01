@@ -87,7 +87,7 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             b.choose("#ownlevel input[type=number]", "30"); b.click("#soundall"); assert b.js("toProject().options['sound-level']") == 30; b.js("showTab('timeline')"); assert not b.js("$('mt').hidden")
             # the parts of the clip's own sound: how to get the network, and then the levels
             b.click("[data-tab=sound]"); b.wait("$('cleannote').textContent.includes('tools/sound/model.py')"); assert b.js("[...$('cleanup').querySelectorAll('input')].map(i=>i.disabled)") == [True] * 6
-            monkeypatch.setattr(web.soundclean, "missing", lambda: ""); b.js("Sound.load()"); b.wait("$('cleannote').textContent.includes('renders only')"); b.choose("#cleanup div:nth-child(2) input[type=number]", "0"); b.choose("#cleanup div:nth-child(1) input[type=number]", "150")
+            monkeypatch.setattr(web.soundclean, "missing", lambda: ""); b.js("Sound.load()"); b.wait("$('cleannote').textContent.includes('taken apart, once')"); b.choose("#cleanup div:nth-child(2) input[type=number]", "0"); b.choose("#cleanup div:nth-child(1) input[type=number]", "150")
             assert b.js("(o=>[o['sound-wind'],o['sound-voices'],o['sound-rest']])(shot().options)") == [0, 150, None]; b.click("#soundall"); assert b.js("toProject().options['sound-wind']") == 0 and app.check(0, b.js("toProject()")).shots[1].options.sound_voices == 150
             b.js("change(()=>{for(const s of shots)for(const k of ['sound-wind','sound-voices'])delete s.options[k]})")
             # playing through the whole film: the song is where the picture is

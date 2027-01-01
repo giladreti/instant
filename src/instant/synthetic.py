@@ -123,12 +123,12 @@ def _trailer(moving, iso):
     return body + index + struct.pack("<HI32sII32s", 0, len(index), b"", size, 3, b"8db42d694ccc418790edff439fe026bf")
 
 
-def make(path, moving=True, iso=400):
-    """moving: the camera shakes. iso: the camera's notes about it, None for a clip without them"""
+def make(path, moving=True, iso=400, sound=None):
+    """moving: the camera shakes. iso: the camera's notes about it, None for a clip without them. sound: a file, in place of the beep"""
     path = Path(path)
     mp4 = path.with_suffix(".mp4")
     beep = f"aevalsrc='0.5*sin(2*PI*1000*t)*between(t,{FLASH / RATE},{(FLASH + 1) / RATE})':s=48000:d={FRAMES / RATE}"
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIDE}x{SIDE}", "-r", str(2 * RATE), "-i", "-", "-f", "lavfi", "-i", beep,
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIDE}x{SIDE}", "-r", str(2 * RATE), "-i", "-", *(["-i", str(sound)] if sound else ["-f", "lavfi", "-i", beep]),
                           "-filter_complex", "[0:v]scale=out_color_matrix=bt709:out_range=full,format=yuvj420p,split[a][b];[a]select='not(mod(n,2))',setpts=N/30/TB[f];[b]select='mod(n,2)',setpts=N/30/TB[r]",
                           "-map", "[f]", "-map", "[r]", "-map", "1:a", "-r", str(RATE), "-c:v", "libx264", "-preset", "veryfast", "-qp", "8", "-color_range", "pc", "-colorspace", "bt709", "-color_primaries", "bt709",
                           "-color_trc", "bt709", "-c:a", "aac", str(mp4)], stdin=subprocess.PIPE)

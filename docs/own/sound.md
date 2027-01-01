@@ -3,7 +3,7 @@
     instant video clip.insv out.mp4 --sound-wind 0 --sound-rest 30
 
 `soundclean`. Three levels, 0 to 200, for what is in the clip's own sound: `--sound-voices`, `--sound-wind` and `--sound-rest`. 100 is as recorded and the default. With all three at 100 the sound is the SDK's, sample for sample, and nothing of this runs.
-In a [project](../projects.md#options) each shot can have its own. In the editor they are in the Sound tab, and **heard in renders only**.
+In a [project](../projects.md#options) each shot can have its own. In the editor they are in the Sound tab, and heard while the clip plays.
 
 It needs a network that is fetched once: `uv sync --extra sound`, then `uv run tools/sound/model.py` (on Windows double-click **Set up cleaning the sound**). That is a download of 45 MB for the network and some 300 MB for the tools that convert it. 27 MB stay, and nothing of a clip ever leaves the computer.
 
@@ -16,6 +16,14 @@ It needs a network that is fetched once: `uv sync --extra sound`, then `uv run t
 4. The three are added up with their levels. Together they are exactly the recording, so nothing is lost that was not turned down. Where louder parts would clip, the sum is turned down softly.
 
 All this comes before cuts, speed, fades, the shot's level and [music](music.md). Where a camera writes the same sound on both channels it is worked out once; real stereo takes twice as long.
+
+## While the editor plays
+
+When one of the three leaves 100, the server looks for the voices of that shot in the background, round the playhead first, and keeps them where a render finds them. It stops when the page no longer asks. Until the seconds round the playhead are there, the video is heard as recorded.
+Then the page fetches voices, wind and the rest in pieces of 5 seconds, by the numbers of clip and piece, and holds about six of them. A small player of our own (`page/parts.js`) adds them up at their levels, so a slider is heard at once, and the video is silent meanwhile.
+
+At normal speed the samples are those of a render, but for the limiters and the coding; `tests/test_live_sound.py` compares them, also where pieces meet. At other speeds, and when the clocks of sound and picture drift apart, the player jumps now and then to the place nearby that fits best
+and fades over within 10 ms, which keeps the pitch. ffmpeg does much the same in a render, but not with the same samples. It keeps within 20 ms of the picture, more at speeds above 1. After a cut or a click on the timeline there can be a short gap, as with the video's own sound.
 
 ## What the recordings are like
 

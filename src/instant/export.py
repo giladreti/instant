@@ -267,15 +267,16 @@ def _sound(clip, start, frames, out):
     encode_sound(raw_sound(clip, start, samples(clip, frames)), out)
 
 
-def raw_sound(clip, start, n, speed=1):
+def raw_sound(clip, start, n, speed=1, near=False):
     """n samples of the clip's sound from video frame `start`: float32 arrays of FRAME x 2, 48 kHz stereo, filled up with silence.
-    speed: how fast it plays, with its pitch kept"""
+    speed: how fast it plays, with its pitch kept. near: begins to decode a second before, which is quicker late in a long clip and gives the same samples"""
     first = round(start / Fraction(clip.rate) * RATE)
+    skip = max(0, first // RATE - 1) * near
     # atempo gives everything a little too early, 27 ms at half speed and nothing at 4x; measured with beeps
     tempo = f",atempo={speed},adelay={max(0, round(.015 * (1 / speed - .25) * RATE))}S:all=1" if speed != 1 else ""
-    source = ["-i", str(clip.path), "-map", "0:a:0"] if clip.channels else ["-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo"]
+    source = [*(["-ss", str(skip)] if skip else []), "-i", str(clip.path), "-map", "0:a:0"] if clip.channels else ["-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo"]
     with subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", *source, "-af",
-                           f"aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=start_sample={first},asetpts=N{tempo},apad=whole_len={n},atrim=end_sample={n}",
+                           f"aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=start_sample={first - skip * RATE},asetpts=N{tempo},apad=whole_len={n},atrim=end_sample={n}",
                            "-f", "f32le", "-"], stdout=subprocess.PIPE) as p:
         for _ in range(0, n, FRAME):
             a = np.frombuffer(p.stdout.read(8 * FRAME), "<f4")

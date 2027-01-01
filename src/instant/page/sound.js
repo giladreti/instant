@@ -2,7 +2,7 @@
 // The Sound tab, the strip with the music under the timeline, and the music while the clip plays. Music is in seconds of the film, P.music:
 // [{file, at, from, length (null: to the end), level, fade, repeat, duck}]; docs/projects.md explains them. The server makes the real mix, music.py
 const Sound=(()=>{
-const RATE=48000,BLOCK=1024,LEAST=.5,LANE=36,TOPS=18;
+const RATE=48000,BLOCK=1024,PIECE=5,LEAST=.5,LANE=36,TOPS=18;
 let songs=[],listed=false,data=new Map(),chosen=0,drag=null,drawn="",talk=null,talkOf=-1,players=[];     // songs: what the server has, by number. data: what it knows of each, by file
 const idOf=file=>songs.find(s=>s.file===file)?.id,nameOf=m=>m.file.split(/[\\/]/).pop(),of=m=>data.get(m.file)||{};
 
@@ -55,7 +55,7 @@ let setOwn,setLevel,setParts={},lacking="";
 const PARTS=[["sound-voices","Voices","People talking"],["sound-wind","Wind","Wind and other rumble, such as motors"],["sound-rest","Everything else","Water, steps, music and so on"]];
 function start(){
  setOwn=slider($("ownlevel"),"Level",[0,100,1],v=>setOpt(shot(),"sound-level",v),"Of the sound the camera recorded. In project files: sound-level",()=>setOpt(shot(),"sound-level",100));
- for(const[k,name,tip]of PARTS)setParts[k]=slider($("cleanup"),name,[0,200,1],v=>setOpt(shot(),k,v),`${tip}. 100 is as recorded, 0 takes it out. In project files: ${k}`,()=>setOpt(shot(),k,100));
+ for(const[k,name,tip]of PARTS)setParts[k]=slider($("cleanup"),name,[0,200,1],v=>{setOpt(shot(),k,v);note();ask()},`${tip}. 100 is as recorded, 0 takes it out. In project files: ${k}`,()=>setOpt(shot(),k,100));
  setLevel=slider($("songlevel"),"Level",[0,100,1],v=>P.music[chosen].level=v,"In project files: level",()=>P.music[chosen].level=100);
  $("songduck").onchange=()=>change(()=>P.music[chosen].duck=$("songduck").checked?70:0);
  $("mute").onchange=()=>change(()=>setOpt(shot(),"sound",$("mute").checked?"none":"sdk"));$("soundall").onclick=forAll(["sound","sound-level",...PARTS.map(p=>p[0])],"sound settings");
@@ -73,7 +73,7 @@ function build(){
  setOwn(opt(s,"sound-level"));$("mute").checked=none;for(const i of $("ownlevel").querySelectorAll("input"))i.disabled=none||!C.sound;$("mute").disabled=!C.sound;
  $("songs").replaceChildren(...(P.music.length>1?P.music:[]).map((m,i)=>el("button",{className:"shot"+(i===chosen?" sel":""),title:m.file,onclick:()=>{chosen=i;build()}},el("span",{textContent:nameOf(m)}),el("small",{textContent:clock(m.at)}))));
  PARTS.forEach(([k],n)=>{const v=opt(s,k);setParts[k](v);for(const i of $("cleanup").children[n].querySelectorAll("input"))i.disabled=none||!C.sound||!!lacking&&v===100});
- $("cleannote").textContent=!C.sound?"":lacking?lacking[0].toUpperCase()+lacking.slice(1)+".":"Heard in renders only, not while playing here. The first render then takes longer: the sound has to be taken apart once.";
+ note();ask();
  const old=songs.filter(s=>s.file);$("oldsong").hidden=!old.length;$("oldsong").replaceChildren(new Option("or one used before",""),...old.map(s=>new Option(s.name,s.file)));
  (m?$("songmore"):$("songstart")).append($("addrow"));$("addsong").textContent=m?"Add another ...":"Add music ...";$("addsong").className=m?"":"pri";   // a second song is rare
  $("onesong").hidden=!m;show();if(!m)return;
@@ -121,12 +121,53 @@ function move(e){
  const long=endOf(m,all)-m.at;m.fade=[Math.min(o.fade[0],round3(long/2)),Math.min(o.fade[1],round3(long/2))];build()}
 function up(){const d=drag;drag=null;if(d&&d.before&&d.moved){undoTo(d.before);refresh()}}
 
+// ---- the parts of the clip's own sound, for playing: the server takes the shot apart once, in pieces of 5 s, and parts.js plays those round the playhead. Until they are there the video is heard
+let ready=new Set(),held=new Set(),fetching=false,asking=null,told="",mixer=null,mixing=false,beat=null;       // ready: pieces the server has. held: those the player has
+const changed=s=>PARTS.some(([k])=>opt(s,k)!==100),parted=s=>changed(s)&&opt(s,"sound")!=="none"&&C.sound&&!lacking;
+function shotPieces(s){                                  // those round the playhead first
+ const out=new Set();for(const q of parts(s).list)if(q.speed<=4)for(let k=Math.floor(q.first/C.fps/PIECE);k<=Math.floor((q.first+q.many-1)/C.fps/PIECE);k++)out.add(k);
+ const all=[...out].sort((a,b)=>a-b),now=Math.floor(T/PIECE);return[...all.filter(k=>k>=now),...all.filter(k=>k<now).reverse()]}
+async function ask(){
+ if(asking||!C||C.photo||!parted(shot()))return;const id=C.id,want=shotPieces(shot());if(want.every(k=>ready.has(k))){tell("You hear these levels while playing.");return}
+ const mine=asking={};let j,wait=true;
+ try{j=await api("/api/parts/"+id,{pieces:want});if(asking!==mine)return;for(const k of j.ready)ready.add(k);if(j.error)throw new Error(j.error);
+  tell(j.left?`Taking this shot's sound apart: ${(j.of-j.left)*PIECE} of ${j.of*PIECE} s. What is not done yet plays as recorded.`:"You hear these levels while playing.");wait=j.left>0}
+ catch(e){if(asking!==mine)return;tell("The sound could not be taken apart: "+e.message);wait=false}
+ if(wait)await new Promise(r=>setTimeout(r,700));if(asking===mine){asking=null;if(wait)ask()}}
+function tell(text){told=text;note()}
+function note(){
+ $("cleannote").textContent=!C||!C.sound?"":lacking?lacking[0].toUpperCase()+lacking.slice(1)+".":!changed(shot())?"Change one, and the sound of this shot is taken apart, once. That takes about as long as the shot.":opt(shot(),"sound")==="none"?"":told}
+async function player(){                                  // the player, when it is first needed
+ mixer={};try{const ctx=new AudioContext({sampleRate:RATE,latencyHint:"interactive"});await ctx.audioWorklet.addModule("parts.js");const node=new AudioWorkletNode(ctx,"parts",{numberOfInputs:0,outputChannelCount:[2]});node.connect(ctx.destination);mixer={ctx,node}}
+ catch(e){mixer={failed:true};say("This browser cannot play the levels of the parts; a render has them. "+e.message,8000)}}
+async function feed(t,v){                                // the next 10 s of playing, over cuts
+ const s=shot(),last=Math.floor((C.frames-1)/C.fps/PIECE),want=[];let at=t;
+ for(let i=0;i<=10;i++){const c=s.cuts.find(c=>at>=c[0]-1e-6&&at<c[1]-1e-6);if(c)at=c[1];const k=Math.floor(at/PIECE);if(k<=last&&!want.includes(k))want.push(k);at+=Math.max(1,v)}
+ const gone=[...held].filter(k=>!want.includes(k)&&k!==want[0]-1);if(held.size>6&&gone.length){for(const k of gone)held.delete(k);mixer.node.port.postMessage({drop:gone})}
+ const k=want.find(k=>ready.has(k)&&!held.has(k));if(fetching||k===undefined)return;const id=C.id;fetching=true;
+ try{const r=await fetch(`/api/parts/${id}/${k}`);if(r.ok){const data=new Float32Array(await r.arrayBuffer());if(C&&C.id===id){held.add(k);mixer.node.port.postMessage({piece:k,data},[data.buffer])}}
+  else if(C&&C.id===id){ready.delete(k);if(r.status===404)ask()}}                      // the cache was emptied
+ catch{}finally{fetching=false}}
+function mix(on,t,v,level){                              // whether the parts are heard instead of the video
+ const s=shot();if(!mixing&&!parted(s)){if(beat)hush();return false}
+ if(!$("loud").checked){hush();return false}if(!mixer)player();if(!mixer.node)return false;
+ feed(t,v);const k=x=>Math.min(Math.floor(x/PIECE),Math.floor((C.frames-1)/C.fps/PIECE)),ok=held.has(k(t))&&held.has(k(t+.3*v));
+ if(!on||!ok){hush();mixing=ok&&parted(s);return false}
+ const ctx=mixer.ctx;clearTimeout(mixer.rest);if(ctx.state!=="running"){ctx.resume();return false}
+ const now=ctx.currentTime,rate=video.playbackRate,far=beat?t-(beat.pos+(now-beat.at)*beat.speed):1;                        // the video's clock comes in steps: followed softly, but for jumps
+ beat={pos:!beat||beat.speed!==rate||Math.abs(far)>.08?t:t-far*.95,at:now,speed:rate};
+ mixer.node.port.postMessage({clock:{...beat,pos:beat.pos+((ctx.outputLatency||0)+(ctx.baseLatency||0))*rate},levels:PARTS.map(([k])=>opt(s,k)/100*level)});return mixing=true}
+function hush(){if(!beat)return;beat=null;mixer.node.port.postMessage({clock:null});mixer.rest=setTimeout(()=>mixer.ctx.suspend(),1000)}
+function forget(){ready.clear();asking=null;told="";mixing=false;if(mixer?.node){hush();mixer.node.port.postMessage({drop:[...held]})}held.clear()}
+
 // ---- while it plays. The clip's frames lead; the music runs by itself and is put right when it gets away from them
 function spoken(t){if(!talk)return 0;const c=Math.round(t*RATE/BLOCK);let n=0;for(let i=c-12;i<=c+12;i++)n+=talk[i]||0;return n/25}
 let lastAt=null;
+function faded(s,now,f){if(now===null||!f||!(s.fade[0]||s.fade[1]))return 1;const q=f.all[sel],x=now-q.at/C.fps,all=q.frames/C.fps;return clamp(Math.min(s.fade[0]?x/s.fade[0]:1,s.fade[1]?(all-x)/s.fade[1]:1),0,1)}      // as project.loudness
 function tick(){
- if(C.photo)return;const on=playing(),loud=$("loud").checked,s=shot(),f=P.music.length||open()?film():null,t=on?video.currentTime-.3/C.fps:T;let now=f?filmAt(sel,t,f):null;
- const v=speedAt(s,t),silent=!loud||opt(s,"sound")==="none"||v>4,level=opt(s,"sound-level")/100;if(video.muted!==silent)video.muted=silent;if(Math.abs(video.volume-level)>.001)video.volume=level;
+ if(C.photo)return;const on=playing(),loud=$("loud").checked,s=shot(),f=on||P.music.length||open()?film():null,t=on?video.currentTime-.3/C.fps:T;let now=f?filmAt(sel,t,f):null;
+ const v=speedAt(s,t),silent=!loud||opt(s,"sound")==="none"||v>4,level=opt(s,"sound-level")/100*faded(s,now,f),apart=mix(on&&!silent&&!video.seeking,on?video.currentTime:T,v,level);
+ if(video.muted!==(silent||apart))video.muted=silent||apart;if(Math.abs(video.volume-level)>.001)video.volume=level;
  if(on&&f&&(video.seeking||now===null)&&lastAt)now=Math.min(f.seconds,lastAt.now+(performance.now()-lastAt.when)/1000*lastAt.rate);else if(on&&now!==null)lastAt={now,when:performance.now(),rate:+$("rate").value};else if(!on)lastAt=null;
  draw(now);play(on&&loud&&now!==null?now:null,f,t,s,v)}
 function play(now,f,t,s,v){
@@ -135,7 +176,7 @@ function play(now,f,t,s,v){
   let p=players[i];const n=idOf(m.file),end=f?endOf(m,f.seconds):0,on=now!==null&&now>=m.at&&now<end&&n!==undefined&&!of(m).error;
   if(!on){if(p&&!p.paused)p.pause();return}
   if(!p||p.song!==n){if(p)quiet(p);p=players[i]=new Audio("/api/samples/"+n);p.song=n;p.preload="auto"}
-  const into=now-m.at,talks=m.duck&&opt(s,"sound")!=="none"&&opt(s,"sound-level")&&v<=4?spoken(t):0;let want=m.from+(m.repeat?into%loopOf(m):into);
+  const into=now-m.at,talks=m.duck&&opt(s,"sound")!=="none"&&opt(s,"sound-level")&&opt(s,"sound-voices")&&v<=4?spoken(t):0;let want=m.from+(m.repeat?into%loopOf(m):into);
   p.volume=clamp(m.level/100*(m.fade[0]?Math.min(1,into/m.fade[0]):1)*(m.fade[1]?Math.min(1,(end-now)/m.fade[1]):1)*(1-m.duck/100*talks),0,1);
   if(p.readyState<1)return;
   const jump=()=>{p.put=performance.now();p.currentTime=want+p.late*rate};                    // late: how long a browser takes to go there, learnt below
@@ -144,5 +185,5 @@ function play(now,f,t,s,v){
   const r=rate*(Math.abs(off)<.012?1:1-clamp(off,-.08,.08)*.75);if(Math.abs(p.playbackRate-r)>.002)p.playbackRate=r});
  for(const p of players.splice(P.music.length))quiet(p)}
 function quiet(p){p.pause();p.removeAttribute("src");p.load()}
-function leave(){for(const p of players)quiet(p);players=[];talk=null;talkOf=-1;lastAt=null;drawn="";$("mt").hidden=true}
-return{read,written,load,start,build,show,control,tick,leave,film,filmAt,clipAt,get players(){return players},get data(){return data},choose:i=>{chosen=i;build()}}})();
+function leave(){forget();for(const p of players)quiet(p);players=[];talk=null;talkOf=-1;lastAt=null;drawn="";$("mt").hidden=true}
+return{read,written,load,start,build,show,control,tick,leave,film,filmAt,clipAt,get players(){return players},get data(){return data},get mixer(){return mixer},get mixing(){return !!beat},get held(){return held},choose:i=>{chosen=i;build()}}})();

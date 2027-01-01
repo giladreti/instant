@@ -11,6 +11,7 @@ import collections
 import contextlib
 import dataclasses
 import filecmp
+import functools
 import hashlib
 import http.server
 import itertools
@@ -37,7 +38,7 @@ from .names import PARTS
 from .options import size as output_size
 
 PAGE = Path(__file__).with_name("page")
-FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("sound.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
+FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("sound.js", "text/javascript"), ("parts.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
 LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
@@ -206,6 +207,7 @@ class App:
         self.sheeting, self.proposing, self.proposer = threading.Lock(), threading.Lock(), None
         self.writing, self.dating = threading.Lock(), None              # the camera file whose date is being changed
         self.songs, self.listening = [], threading.Lock()               # the files that the page may name
+        self.parting = None                                # whose sound is being taken apart: {"clip", "want": [pieces], "asked"}, and {"error"} when that failed
         self.showing, self.spare, self.measuring = None, None, threading.Lock()
         threading.Thread(target=self._work, daemon=True).start()
 
@@ -511,6 +513,60 @@ class App:
             new.unlink(missing_ok=True)
         self._allow_songs()
         return next(s for s in self.list_songs() if self.songs[s["id"]] == to.resolve())
+
+    def take_apart(self, n, pieces):
+        """Has the sound in these pieces of 5 s taken apart, the first ones first, for as long as the page goes on asking. {"ready": [pieces], "left", "of": pieces whose voices are looked for, "error"}"""
+        c = self.clip(n)
+        end = soundclean.last(c)
+        if not isinstance(pieces, list) or not all(type(k) is int and 0 <= k <= end for k in pieces):
+            raise ValueError("pieces must be a list of numbers of the clip")
+        if why := "this clip has no sound" if not c.channels else soundclean.missing():
+            raise ValueError(why)
+        lacks = {k: soundclean.lacks(c, k) for k in dict.fromkeys(pieces)}
+        want, every = list(dict.fromkeys(j for v in lacks.values() for j in v)), {j for k in lacks for j in range(max(0, k - 2), k + 2)}
+        with self.lock:
+            p, error = self.parting, None
+            if p and "error" in p:
+                error, self.parting = p["error"], None
+            elif p:
+                p.update(clip=c, want=want, asked=time.time())
+            elif want:
+                self.parting = {"clip": c, "want": want, "asked": time.time()}
+                threading.Thread(target=self._take_apart, daemon=True).start()
+        return {"ready": [k for k, v in lacks.items() if not v], "left": len(want), "of": len(every), **({"error": error} if error else {})}
+
+    def _take_apart(self):
+        helper, error = self._help(["voices"], subprocess.PIPE, "instant.web"), None
+        while helper:
+            with self.lock:
+                p = self.parting
+                if self.closing or not p["want"] or time.time() - p["asked"] > 20:             # done, or the page has gone
+                    self.parting = None
+                    break
+                clip, k = p["clip"], p["want"][0]
+            with contextlib.suppress(OSError):
+                helper.stdin.write(json.dumps([str(clip.path), k]) + "\n")
+                helper.stdin.flush()
+            if not helper.stdout.readline():
+                error = self._done(helper) or "it ended"
+                break
+            with self.lock:
+                if p["clip"] is clip and k in p["want"]:
+                    p["want"].remove(k)
+        else:
+            error = "the server ends"
+        if error:
+            with self.lock:
+                self.parting = {"error": error}
+        else:
+            self._done(helper)
+
+    def parts(self, n, k):
+        """Piece k of the clip's sound, taken apart: soundclean.parts as 32 bit numbers"""
+        c = self.clip(n)
+        if not 0 <= k <= soundclean.last(c) or soundclean.lacks(c, k):
+            raise KeyError
+        return soundclean.parts(c, k).astype("<f4").tobytes()
 
     def talk(self, n):
         """A byte for every music.FRAME samples of the clip: whether somebody talks there"""
@@ -1180,6 +1236,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if len(parts) == 3 and parts[:2] in (["api", "song"], ["api", "samples"]):
             n = self.index(parts[2], app.songs)
             return self.reply(app.song(n)) if parts[1] == "song" else self.file(app.samples(n), "audio/wav")
+        if len(parts) == 4 and parts[:2] == ["api", "parts"]:
+            return self.reply(app.parts(self.index(parts[2]), int(parts[3])), "application/octet-stream")
         if len(parts) == 3 and parts[:2] == ["api", "talk"]:
             return self.reply(app.talk(self.index(parts[2])), "application/octet-stream")
         if parts == ["api", "clean"]:
@@ -1269,6 +1327,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(self.app.propose(self.index(m[1])))
             except Stopped:
                 return self.reply({"stopped": True})
+        if m := re.fullmatch(r"/api/parts/(\d+)", self.path):
+            return self.reply(self.app.take_apart(self.index(m[1]), o.get("pieces")))
         if m := re.fullmatch(r"/api/copy/(\d+)", self.path):
             return self.reply(self.app.copy(self.index(m[1]), True))
         if m := re.fullmatch(r"/api/jobs/(\d+)/cancel", self.path):
@@ -1352,6 +1412,16 @@ def measure(words):
     fog.measure(render.Clip.open(words[1]), [int(k) for k in words[2:]], lambda *done: print(json.dumps(done), flush=True))
 
 
+def voices(words):
+    """`voices`: looks for the voices in the pieces that stdin names, [clip, number] on each line, and says when one is done"""
+    net, opened = soundclean.Network(), functools.lru_cache(4)(render.Clip.open)
+    for line in sys.stdin:
+        path, k = json.loads(line)
+        soundclean.find(opened(path), k, net)
+        print(k, flush=True)
+    draft.trim()
+
+
 def talk(words):
     """`talk CLIP FILE`"""
     file, found = Path(words[2]), music.talk(render.Clip.open(words[1]))
@@ -1375,7 +1445,7 @@ def main(words):
     if words[0] in ("frames", "video"):
         from . import cli
         sys.exit(cli.main(words))
-    {"colour": colour, "still": still, "wait": wait, "fog": measure, "talk": talk, "render": draw}[words[0]](words)
+    {"colour": colour, "still": still, "wait": wait, "fog": measure, "talk": talk, "voices": voices, "render": draw}[words[0]](words)
 
 
 if __name__ == "__main__":
