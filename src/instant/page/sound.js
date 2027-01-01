@@ -1,0 +1,144 @@
+"use strict";
+// The Sound tab, the strip with the music under the timeline, and the music while the clip plays. Music is in seconds of the film, P.music:
+// [{file, at, from, length (null: to the end), level, fade, repeat, duck}]; docs/projects.md explains them. The server makes the real mix, music.py
+const Sound=(()=>{
+const RATE=48000,BLOCK=1024,LEAST=.5,LANE=36,TOPS=18;
+let songs=[],listed=false,data=new Map(),chosen=0,drag=null,drawn="",talk=null,talkOf=-1,players=[];     // songs: what the server has, by number. data: what it knows of each, by file
+const idOf=file=>songs.find(s=>s.file===file)?.id,nameOf=m=>m.file.split(/[\\/]/).pop(),of=m=>data.get(m.file)||{};
+
+// ---- the project file
+const read=list=>(Array.isArray(list)?list:[]).map(m=>({file:String(m.file),at:m.at||0,from:m.from||0,length:m.length??null,level:m.level??100,fade:[...(m.fade||[0,0])],repeat:!!m.repeat,duck:m.duck||0}));
+function written(){
+ const end=film().seconds;
+ return P.music.map(m=>({file:m.file,...(m.at?{at:round3(m.at)}:{}),...(m.from?{from:round3(m.from)}:{}),...(m.length!==null&&m.at+m.length<end-.03?{length:round3(m.length)}:{}),...(m.level!==100?{level:m.level}:{}),
+  ...(m.fade[0]||m.fade[1]?{fade:m.fade}:{}),...(m.repeat?{repeat:true}:{}),...(m.duck?{duck:m.duck}:{})}))}
+
+// ---- from seconds of the clip to seconds of the film: the frames that project.pieces finds
+function parts(sh){
+ const F=t=>Math.min(C.frames,Math.round(t*C.fps)),a=F(sh.start),b=F(sh.end),spans=[],out=[];let p=a;
+ for(const c of sh.cuts){if(F(c[0])>p)spans.push([p,Math.min(F(c[0]),b)]);p=Math.max(p,F(c[1]));if(p>=b)break}if(p<b)spans.push([p,b]);
+ const ways=[[a,1],...sh.keys.map(k=>[F(k.time),k.speed])];let at=0;
+ for(const[s,e]of spans){let last=null;ways.forEach(([from,speed],i)=>{const x=Math.max(s,from),y=Math.min(e,i+1<ways.length?ways[i+1][0]:b);if(y<=x)return;if(last&&last.speed===speed)last.many+=y-x;else out.push(last={first:x,many:y-x,speed})})}
+ for(const q of out){q.frames=Math.ceil(q.many/q.speed-1e-9);q.at=at;at+=q.frames}
+ return{list:out,frames:at}}
+function film(){let at=0;const all=shots.map(s=>{const p=parts(s),q={at,...p};at+=p.frames;return q});return{all,frames:at,seconds:at/C.fps}}
+function filmAt(i,t,f=film()){                            // null where the clip's second t is not in the film
+ const n=t*C.fps+1e-6,s=f.all[i],q=s&&s.list.find(q=>n>=q.first&&n<q.first+q.many);return q?(s.at+q.at+(n-q.first)/q.speed)/C.fps:null}
+function clipAt(t,f=film()){
+ const n=clamp(Math.floor(t*C.fps+1e-6),0,f.frames-1),i=f.all.findIndex(s=>n<s.at+s.frames),s=f.all[i],q=s.list.find(q=>n<s.at+q.at+q.frames);return{shot:i,t:(q.first+Math.min(q.many-1,Math.floor((n-s.at-q.at)*q.speed)))/C.fps}}
+function endOf(m,end){const d=of(m),all=m.repeat||!d.seconds?end:Math.min(end,m.at+d.seconds-m.from);return m.length===null?all:Math.min(all,m.at+m.length)}
+const loopOf=m=>{const d=of(m);return d.seconds?d.seconds-m.from:Infinity};
+
+// ---- what the server knows
+async function load(){
+ const id=C.id,mine=()=>C&&C.id===id;try{songs=await api("/api/songs")}catch(e){if(mine())say(e.message);return}
+ for(const[k,d]of data)if(d.error)data.delete(k);listed=true;if(mine())build()}
+function fetchSongs(){
+ if(listed)for(const m of P.music)if(!data.has(m.file)){
+  const n=idOf(m.file),d={};data.set(m.file,d);if(n===undefined){d.error="this song is not there";continue}
+  api("/api/song/"+n).then(j=>Object.assign(d,j)).catch(e=>{d.error=e.message;setTimeout(()=>data.delete(m.file),5000)}).finally(()=>{drawn="";if(C)build()})}
+ if(C&&talkOf!==C.id&&P.music.some(m=>m.duck)){
+  const id=talkOf=C.id;talk=null;fetch("/api/talk/"+id).then(ok).then(r=>r.arrayBuffer()).then(b=>{if(talkOf===id)talk=new Uint8Array(b)}).catch(e=>say("Whether people talk is not known: "+e.message,6000))}}
+const ok=async r=>{if(!r.ok)throw new Error((await r.json()).error);return r};
+function put(file){
+ const f=film(),here=filmAt(sel,T,f);if(P.music.length&&here!==null){const lasts=P.music.some(m=>endOf(m,f.seconds)>f.seconds-.1);if(lasts&&here<.05){say("There is music from the start to the end already. Move the playhead to where this one should begin, or shorten the other.",6000)}}
+ change(()=>{P.music.push({file,at:P.music.length&&here!==null?round3(here):0,from:0,length:null,level:100,fade:[0,Math.min(2,Math.floor(f.seconds/4))],repeat:false,duck:0});chosen=P.music.length-1});
+ if(!$("loud").checked){$("loud").checked=true;say("Sound while playing is on now.")}}
+async function send(f){
+ $("addsong").disabled=true;$("songnote").textContent=`Reading ${f.name} …`;const id=C.id;
+ try{const s=await(await ok(await fetch("/api/song?name="+encodeURIComponent(f.name),{method:"POST",headers:{"X-Insv":"1"},body:f}))).json();songs=await api("/api/songs");$("songnote").textContent="";if(C&&C.id===id)put(s.file)}
+ catch(e){$("songnote").textContent=e.message==="Failed to fetch"?"The song could not be sent. Is instant web still running?":e.message}
+ $("addsong").disabled=false;$("songfile").value=""}
+
+// ---- the tab
+let setOwn,setLevel;
+function start(){
+ setOwn=slider($("ownlevel"),"Level",[0,100,1],v=>setOpt(shot(),"sound-level",v),"Of the sound the camera recorded. In project files: sound-level",()=>setOpt(shot(),"sound-level",100));
+ setLevel=slider($("songlevel"),"Level",[0,100,1],v=>P.music[chosen].level=v,"In project files: level",()=>P.music[chosen].level=100);
+ $("songduck").onchange=()=>change(()=>P.music[chosen].duck=$("songduck").checked?70:0);
+ $("mute").onchange=()=>change(()=>setOpt(shot(),"sound",$("mute").checked?"none":"sdk"));$("soundall").onclick=forAll(["sound","sound-level"],"sound settings");
+ $("addsong").onclick=()=>$("songfile").click();$("songfile").onchange=()=>{const f=$("songfile").files[0];if(f)send(f)};
+ $("oldsong").onchange=()=>{const v=$("oldsong").value;$("oldsong").value="";if(v)put(v)};
+ const field=(id,fn)=>$(id).onchange=()=>{const v=parseFloat($(id).value),m=P.music[chosen];if(Number.isFinite(v)||id==="songlength"&&!$(id).value)change(()=>fn(m,Math.max(0,v)));else build()};
+ field("songat",(m,v)=>m.at=round3(Math.min(v,film().seconds-LEAST)));field("songfrom",(m,v)=>{m.from=round3(Math.min(v,(of(m).seconds||1e9)-LEAST));if(m.length!==null&&!m.repeat&&m.length>=loopOf(m))m.length=null});
+ field("songlength",(m,v)=>m.length=Number.isFinite(v)&&(m.repeat||v<loopOf(m)-.01)?round3(Math.max(LEAST,v)):null);
+ for(const[id,j]of[["songin",0],["songout",1]])field(id,(m,v)=>{const long=endOf(m,film().seconds)-m.at;m.fade[j]=round3(Math.min(v,Math.max(0,long-m.fade[1-j])))});
+ $("songhere").onclick=()=>{const t=filmAt(sel,T);if(t===null)say("The playhead is not in the film here.");else change(()=>P.music[chosen].at=round3(t))};
+ $("songrepeat").onchange=()=>change(()=>{const m=P.music[chosen];m.repeat=$("songrepeat").checked;if(!m.repeat&&m.length!==null&&m.length>=loopOf(m))m.length=null});$("songdel").onclick=()=>change(()=>P.music.splice(chosen,1));
+ const c=$("mt");c.onpointerdown=down;c.onpointermove=move;c.onpointerup=c.onpointercancel=up}
+function build(){
+ if(C.photo)return;fetchSongs();chosen=clamp(chosen,0,Math.max(0,P.music.length-1));const s=shot(),none=opt(s,"sound")==="none",m=P.music[chosen],f=film();
+ setOwn(opt(s,"sound-level"));$("mute").checked=none;for(const i of $("ownlevel").querySelectorAll("input"))i.disabled=none||!C.sound;$("mute").disabled=!C.sound;
+ $("songs").replaceChildren(...(P.music.length>1?P.music:[]).map((m,i)=>el("button",{className:"shot"+(i===chosen?" sel":""),title:m.file,onclick:()=>{chosen=i;build()}},el("span",{textContent:nameOf(m)}),el("small",{textContent:clock(m.at)}))));
+ const old=songs.filter(s=>s.file);$("oldsong").hidden=!old.length;$("oldsong").replaceChildren(new Option("or one used before",""),...old.map(s=>new Option(s.name,s.file)));
+ (m?$("songmore"):$("songstart")).append($("addrow"));$("addsong").textContent=m?"Add another ...":"Add music ...";$("addsong").className=m?"":"pri";   // a second song is rare
+ $("onesong").hidden=!m;show();if(!m)return;
+ const d=of(m),set=(id,v)=>{if(document.activeElement!==$(id)||drag)$(id).value=v};$("songname").textContent=nameOf(m);$("songname").title=d.error||(d.seconds?`The song has ${clock(d.seconds)}`:"");set("songat",+m.at.toFixed(2));set("songfrom",+m.from.toFixed(2));set("songlength",m.length===null?"":+m.length.toFixed(2));
+ set("songin",m.fade[0]);set("songout",m.fade[1]);setLevel(m.level);$("songduck").checked=m.duck>0;$("songrepeat").checked=m.repeat;}
+function control(i,name){if(i<P.music.length){chosen=i;showTab("sound");build();if(["from","length","repeat"].includes(name))$("songmore").open=true}return $({at:"songat",from:"songfrom",length:"songlength",fade:"songin",repeat:"songrepeat",level:"songlevel",duck:"songduck"}[name]||"songname")}
+
+// ---- the strip: the whole film, its shots, and the music under them
+const open=()=>!!C&&!C.photo&&!!P&&(P.music.length>0||$("tab-sound").classList.contains("on"));
+function show(){const c=$("mt"),hidden=!open();if(c.hidden!==hidden){c.hidden=hidden;drawn=""}}
+function lanes(f){                                       // music that overlaps lies one below the other
+ const ends=[];return P.music.map(m=>{let i=ends.findIndex(e=>e<=m.at+.001);if(i<0)i=ends.length;ends[i]=endOf(m,f.seconds);return i})}
+function draw(now){
+ const c=$("mt");if(c.hidden)return;const f=film(),lane=lanes(f),d=Math.min(2,devicePixelRatio||1),high=TOPS+LANE*Math.max(1,...lane.map(n=>n+1))+3,w=Math.round(c.clientWidth*d),at=now===null?-1:Math.round(now/f.seconds*w);
+ const sig=JSON.stringify([C.id,w,high,at,chosen,sel,P.music,f.all,shots.map(s=>s.name),P.music.map(m=>of(m).seconds)]);if(sig===drawn)return;drawn=sig;
+ c.style.height=high+"px";c.width=w;c.height=Math.round(high*d);const g=c.getContext("2d"),X=t=>t/f.seconds*w;g.font=`${10*d}px ui-monospace,monospace`;
+ f.all.forEach((s,i)=>{const x=X(s.at/C.fps),l=X(s.frames/C.fps);g.save();g.beginPath();g.rect(x,0,l,c.height);g.clip();g.fillStyle=i===sel?"#2f6fb5":"#3a404b";g.fillRect(x,2*d,l-d,(TOPS-5)*d);g.fillStyle="#e6e8ec";g.fillText(shots[i].name,x+5*d,11.5*d);
+  g.fillStyle="#14161a";s.list.forEach((q,j)=>{const p=j&&s.list[j-1];if(j&&q.first!==p.first+p.many)g.fillRect(X((s.at+q.at)/C.fps)-d,2*d,2*d,(TOPS-5)*d)});g.restore();if(i){g.fillStyle="#30343d";g.fillRect(x-d/2,TOPS*d,d,c.height)}});
+ if(!P.music.length){g.fillStyle="#8a92a0";g.fillText("The film. Music that you add lies here.",8*d,(TOPS+21)*d)}
+ P.music.forEach((m,i)=>{
+  const a=X(m.at),b=X(endOf(m,f.seconds)),y=(TOPS+lane[i]*LANE)*d,h=(LANE-3)*d,o=of(m),loop=loopOf(m);if(b<=a)return;
+  g.save();g.beginPath();g.rect(a,y,b-a,h);g.clip();g.fillStyle=i===chosen?"#2b4a3a":"#26352e";g.fillRect(a,y,b-a,h);
+  if(o.peaks){g.fillStyle=i===chosen?"#6fdc8c":"#5a9a70";const per=f.seconds/w*100;for(let x=Math.max(0,Math.floor(a));x<b;x+=d){let t=(x/w*f.seconds-m.at);if(t<0)continue;if(m.repeat)t%=loop;const j=Math.floor((t+m.from)*100);let top=0;for(let k=j;k<j+Math.max(1,per*d)&&k<o.peaks.length;k++)if(o.peaks[k]>top)top=o.peaks[k];const l=top/255*m.level/100*(h-4*d);g.fillRect(x,y+h-l,d,l)}}
+  g.fillStyle="rgba(0,0,0,.5)";const k=X(1);for(const[x,v]of[[a,m.fade[0]],[b,-m.fade[1]]])if(v){g.beginPath();g.moveTo(x,y);g.lineTo(x+v*k,y);g.lineTo(x,y+h);g.fill()}
+  g.fillStyle="#e6e8ec";g.shadowColor="#000";g.shadowBlur=3*d;g.fillText(nameOf(m)+(o.error?": "+o.error:o.seconds?"":" …"),a+7*d,y+11*d);g.shadowBlur=0;if(i===chosen){g.strokeStyle="#6fdc8c";g.lineWidth=2*d;g.strokeRect(a+d/2,y+d/2,b-a-d,h-d)}g.restore()});
+ if(at>=0){g.fillStyle="#ff5d5d";g.fillRect(at-d,0,2*d,c.height)}}
+function place(e){
+ const r=$("mt").getBoundingClientRect(),f=film(),px=r.width/f.seconds,t=(e.clientX-r.left)/px,row=Math.floor((e.clientY-r.top-TOPS)/LANE),lane=lanes(f);let hit=null;
+ if(e.clientY-r.top>=TOPS)P.music.forEach((m,i)=>{if(lane[i]!==row)return;const a=m.at,b=endOf(m,f.seconds),near=Math.min(7/px,(b-a)/4);if(t<a-4/px||t>b+4/px)return;hit={i,edge:t<a+near?0:t>b-near?1:null}});
+ return{t,px,f,hit}}
+function down(e){
+ if(!C||e.button)return;const p=place(e);$("mt").setPointerCapture(e.pointerId);video.pause();
+ if(!p.hit){drag={seek:true};go(p);return}
+ if(chosen!==p.hit.i){chosen=p.hit.i;build()}const m=P.music[chosen];drag={...p.hit,x:e.clientX,t:p.t,was:{...m,fade:[...m.fade]},end:endOf(m,p.f.seconds),before:snapshot(),moved:false}}
+function go(p){const q=clipAt(clamp(p.t,0,p.f.seconds-1e-3),p.f);if(q.shot!==sel){sel=q.shot;selK=-1;mark=[null,null];refresh();fitCanvas()}seek(q.t)}
+function move(e){
+ if(!C)return;const p=place(e);if(!drag){$("mt").style.cursor=!p.hit?"":p.hit.edge===null?"grab":"ew-resize";return}
+ if(drag.seek){go(p);return}if(!drag.moved&&Math.abs(e.clientX-drag.x)<3)return;drag.moved=true;
+ const m=P.music[drag.i],o=drag.was,all=p.f.seconds,near=v=>{const t=[0,...p.f.all.map(s=>(s.at+s.frames)/C.fps)].reduce((a,b)=>Math.abs(b-v)<Math.abs(a-v)?b:a);return Math.abs(t-v)*p.px<7?t:v};
+ if(drag.edge===1){
+  const end=near(clamp(o.at+drag.end-o.at+p.t-drag.t,o.at+LEAST,all)),most=o.repeat?all:Math.min(all,o.at+loopOf(o));m.length=end>=most-.01?null:round3(end-o.at)}
+ else if(drag.edge===0){
+  const at=clamp(near(o.at+p.t-drag.t),Math.max(0,o.at-o.from),drag.end-LEAST),by=at-o.at;m.at=round3(at);m.from=round3(o.from+by);m.length=o.length===null?null:round3(o.length-by)}
+ else m.at=round3(clamp(near(o.at+p.t-drag.t),0,Math.max(0,all-LEAST)));
+ const long=endOf(m,all)-m.at;m.fade=[Math.min(o.fade[0],round3(long/2)),Math.min(o.fade[1],round3(long/2))];build()}
+function up(){const d=drag;drag=null;if(d&&d.before&&d.moved){undoTo(d.before);refresh()}}
+
+// ---- while it plays. The clip's frames lead; the music runs by itself and is put right when it gets away from them
+function spoken(t){if(!talk)return 0;const c=Math.round(t*RATE/BLOCK);let n=0;for(let i=c-12;i<=c+12;i++)n+=talk[i]||0;return n/25}
+let lastAt=null;
+function tick(){
+ if(C.photo)return;const on=playing(),loud=$("loud").checked,s=shot(),f=P.music.length||open()?film():null,t=on?video.currentTime-.3/C.fps:T;let now=f?filmAt(sel,t,f):null;
+ const v=speedAt(s,t),silent=!loud||opt(s,"sound")==="none"||v>4,level=opt(s,"sound-level")/100;if(video.muted!==silent)video.muted=silent;if(Math.abs(video.volume-level)>.001)video.volume=level;
+ if(on&&f&&(video.seeking||now===null)&&lastAt)now=Math.min(f.seconds,lastAt.now+(performance.now()-lastAt.when)/1000*lastAt.rate);else if(on&&now!==null)lastAt={now,when:performance.now(),rate:+$("rate").value};else if(!on)lastAt=null;
+ draw(now);play(on&&loud&&now!==null?now:null,f,t,s,v)}
+function play(now,f,t,s,v){
+ const rate=+$("rate").value;
+ P.music.forEach((m,i)=>{
+  let p=players[i];const n=idOf(m.file),end=f?endOf(m,f.seconds):0,on=now!==null&&now>=m.at&&now<end&&n!==undefined&&!of(m).error;
+  if(!on){if(p&&!p.paused)p.pause();return}
+  if(!p||p.song!==n){if(p)quiet(p);p=players[i]=new Audio("/api/samples/"+n);p.song=n;p.preload="auto"}
+  const into=now-m.at,talks=m.duck&&opt(s,"sound")!=="none"&&opt(s,"sound-level")&&v<=4?spoken(t):0;let want=m.from+(m.repeat?into%loopOf(m):into);
+  p.volume=clamp(m.level/100*(m.fade[0]?Math.min(1,into/m.fade[0]):1)*(m.fade[1]?Math.min(1,(end-now)/m.fade[1]):1)*(1-m.duck/100*talks),0,1);
+  if(p.readyState<1)return;
+  const jump=()=>{p.put=performance.now();p.currentTime=want+p.late*rate};                    // late: how long a browser takes to go there, learnt below
+  if(p.paused){p.late??=.05;p.fresh=true;p.playbackRate=rate;if(!p.seeking)jump();p.play().catch(()=>{});return}if(p.seeking)return;
+  const off=p.currentTime-want,since=performance.now()-p.put;if(since>350&&(Math.abs(off)>.25||p.fresh&&Math.abs(off)>.05)){p.late=clamp(p.late-off/rate,0,.5);p.fresh=false;jump();return}
+  const r=rate*(Math.abs(off)<.012?1:1-clamp(off,-.08,.08)*.75);if(Math.abs(p.playbackRate-r)>.002)p.playbackRate=r});
+ for(const p of players.splice(P.music.length))quiet(p)}
+function quiet(p){p.pause();p.removeAttribute("src");p.load()}
+function leave(){for(const p of players)quiet(p);players=[];talk=null;talkOf=-1;lastAt=null;drawn="";$("mt").hidden=true}
+return{read,written,load,start,build,show,control,tick,leave,film,filmAt,clipAt,get players(){return players},get data(){return data},choose:i=>{chosen=i;build()}}})();

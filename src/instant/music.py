@@ -1,7 +1,7 @@
 """Music under a film: pieces of songs, mixed with the clips' own sound before it is encoded, see docs/projects.md. Our own, not the SDK's.
 
-Levels are parts of the amplitude. The music can go down while people talk; that is found in the clip's sound as it was recorded, before cuts and speed.
-A limiter keeps the mix from clipping; where nothing is too loud it changes no sample."""
+Levels are parts of the amplitude. The music can go down while people talk; that is found in the clip's sound as it was recorded, before cuts and speed,
+so the web page knows the same moments. A limiter keeps the mix from clipping; where nothing is too loud it changes no sample."""
 import functools
 import os
 import subprocess

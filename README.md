@@ -28,6 +28,7 @@ uv run instant video clip.insv out.mp4                 # or straight to a 5760x2
 - **A folder of moving previews.** Run the mouse over a card to run through the clip; sort, filter, star, and render several projects in one go.
 - **Steer while it plays.** Drag the picture and the way you look is recorded as keyframes. Or set keyframes one by one.
 - **A real timeline:** shots, cuts, speed, fades, one film out of many shots, undo.
+- **Music:** a song under the film, with its waveform to drag and trim; it goes down while people talk.
 - **Live colours,** and a line across the picture for before and after.
 - **A quick draft while it plays, full quality when it stops:** the same stitch as the finished video.
 - Only this computer can reach the page, and it loads nothing from the internet. Your clips are only read.

@@ -45,6 +45,12 @@ def piece(path, **more): return music.Piece(path, music.song(path), **more)
 def under(p, n, begin=0, whole=None, talking=None): return np.concatenate(list(project._blocks(p.played(begin, n, whole or n, talking), n)))
 
 
+def tune(bpm, seconds, first=.37):
+    a, u = np.zeros(round(seconds * RATE)), np.arange(9600) / RATE; r, when = np.random.default_rng(0), np.arange(first, seconds - .3, 60 / bpm)
+    for k, t in enumerate(when):
+        i = round(t * RATE); a[i:i + 9600] += .5 * np.sin(2 * np.pi * (50 * u + 3 * (1 - np.exp(-u * 30)))) * np.exp(-u * 12) + k % 2 * .2 * r.normal(size=9600) * np.exp(-u * 25)
+    return a * .7, when
+
 
 # ---- a piece by itself, without an encoder: every sample
 

@@ -3,11 +3,14 @@
 Every stitched picture and every export is made by an `instant` process of its own, so the page can do only what the command line does.
 What the page plays, and shows until a stitched picture is there, is the draft of draft.py.
 The server listens on 127.0.0.1, checks the Host header, and wants a custom header on every POST, which other sites cannot send.
-Clips are named by their number in the list, never by a path from the page.
+Clips are named by their number in the list, never by a path from the page. So are songs: the page sends a song that the person chose in the browser, or takes one that a
+project in the folder of exports names already, and the server gives out its samples, never the file.
 """
+import argparse
 import collections
 import contextlib
 import dataclasses
+import filecmp
 import hashlib
 import http.server
 import itertools
@@ -22,23 +25,26 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import wave
 import zipfile
 from fractions import Fraction
 from pathlib import Path
 import cv2
 import numpy as np
 
-from . import accessory, adjust, chip, color, draft, finder, finding, fog, guess, keeper, objects, parallax, photodenoise, picture as pictures, player, project, redate, render, sdknet, system, view
+from . import accessory, adjust, chip, color, draft, finder, finding, fog, guess, keeper, music, objects, parallax, photodenoise, picture as pictures, player, project, redate, render, sdknet, system, view
+from .options import size as output_size
 
 PAGE = Path(__file__).with_name("page")
-FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
+FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("sound.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
 LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
 COLOURS = *adjust.SLIDERS, "enhance", "enhance-strength", "look", "look-strength"          # what comes after everything else, but for a photo's denoiser
 STEADY = "flowstate", "lock", "unstabilised"
-FILM = *project.FILM, "sound", "deflicker"           # options without a meaning for one picture; our deflicker first has to read seconds of the clip
+FILM = *project.FILM, "sound", "sound-level", "deflicker"           # options without a meaning for one picture; our deflicker first has to read seconds of the clip
 OBJECTS = objects.SUFFIX                           # what was found in a clip, beside its project
+LONGEST = 1 << 30                                # bytes of a song
 KEPT = 600e6                                     # bytes of preview pictures on disk
 
 
@@ -171,6 +177,13 @@ def _mark(path):
     return f"{path.name} {path.stat().st_size}"
 
 
+def render_size(text):
+    try:
+        return output_size(str(text))
+    except argparse.ArgumentTypeError as e:
+        raise ValueError(f"size: {e}") from None
+
+
 class Stopped(Exception):
     """The user has stopped a search"""
 
@@ -191,6 +204,7 @@ class App:
         self.filling, self.fill = threading.Lock(), None   # the outlines between two looks that are being made: {"sig", "run", "process", "of", "ready", "state", "asked"}
         self.sheeting, self.proposing, self.proposer = threading.Lock(), threading.Lock(), None
         self.writing, self.dating = threading.Lock(), None              # the camera file whose date is being changed
+        self.songs, self.listening = [], threading.Lock()               # the files that the page may name
         self.showing, self.spare, self.measuring = None, None, threading.Lock()
         threading.Thread(target=self._work, daemon=True).start()
 
@@ -423,6 +437,88 @@ class App:
             return bool(redate.plan_undo(self.clips[n]))
         return False
 
+    # --- sound and music ---------------------------------------------------------------------------------------------
+    def _song_path(self, text):
+        return (self.out / "projects" / text).resolve()
+
+    def _allow_songs(self):
+        """Learns the songs that were sent here, and those that the projects on the disk name"""
+        found = [p for p in sorted((self.out / "projects" / "music").glob("*")) if p.is_file() and not p.name.startswith(".")]
+        for _, d in self.projects():
+            found += [self._song_path(m["file"]) for m in (d.get("music") if isinstance(d.get("music"), list) else []) if isinstance(m, dict) and isinstance(m.get("file"), str)]
+        with self.lock:
+            self.songs += [p for p in dict.fromkeys(p.resolve() for p in found) if p not in self.songs]
+
+    def _song_name(self, path):
+        """What a project file calls it"""
+        home = (self.out / "projects").resolve()
+        return path.relative_to(home).as_posix() if path.is_relative_to(home) else str(path)
+
+    def list_songs(self):
+        self._allow_songs()
+        return [{"id": i, "file": self._song_name(p), "name": p.name} for i, p in enumerate(self.songs)]
+
+    def song(self, n):
+        """Length, and waveform (0 to 255 for every hundredth of a second)"""
+        with self.listening:
+            s = music.song(self.songs[n])
+            return {"seconds": s.samples / music.RATE, "peaks": (s.peaks * 255).round().astype(int).tolist()}
+
+    def samples(self, n):
+        """Its sound as a render has it, for the page to play: in such a file every browser finds every moment"""
+        file = Path(self.cache.name) / "songs" / str(n)
+        with self.listening:
+            if not file.exists():
+                file.parent.mkdir(exist_ok=True)
+                new = file.with_name("new")
+                with wave.open(str(new), "wb") as f:
+                    f.setparams((2, 2, music.RATE, 0, "NONE", ""))
+                    for a in music.decoded(self.songs[n]):
+                        f.writeframes((a.clip(-1, 1) * 32767).round().astype("<i2").tobytes())
+                new.replace(file)
+                for old in sorted(file.parent.iterdir(), key=lambda p: p.stat().st_mtime)[:-4]:
+                    with contextlib.suppress(OSError):     # Windows keeps one that is being played
+                        old.unlink()
+        return file
+
+    def add_song(self, name, source, size):
+        """Keeps a song that the page sends, beside the projects, if there is sound in it. source: a file to read `size` bytes from"""
+        name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", name).strip(" .")[-120:] or "song"
+        folder = self.out / "projects" / "music"
+        folder.mkdir(parents=True, exist_ok=True)
+        number, new = tempfile.mkstemp(prefix=".new-", suffix=Path(name).suffix, dir=folder)
+        new = Path(new)
+        try:
+            with open(number, "wb") as f:
+                while size and (data := source.read(min(1 << 20, size))):
+                    f.write(data)
+                    size -= len(data)
+            if size:
+                raise ValueError("the song did not arrive whole")
+            try:
+                music.song(new)
+            except ValueError:
+                raise ValueError(f"{name} has no sound that can be read") from None
+            for i in itertools.count(1):
+                to = folder / (name if i == 1 else f"{Path(name).stem} {i}{Path(name).suffix}")
+                if not to.exists():
+                    new.replace(to)
+                    break
+                if to.is_file() and filecmp.cmp(to, new, shallow=False):
+                    break
+        finally:
+            new.unlink(missing_ok=True)
+        self._allow_songs()
+        return next(s for s in self.list_songs() if self.songs[s["id"]] == to.resolve())
+
+    def talk(self, n):
+        """A byte for every music.FRAME samples of the clip: whether somebody talks there"""
+        c = self.clip(n)
+        file = draft.folder(c.path) / f"talk-{hashlib.sha256(Path(music.__file__).read_bytes()).hexdigest()[:8]}"
+        if not file.is_file() and (error := self._done(self._help(["talk", str(c.path), str(file)], module="instant.web"))):
+            raise ValueError(error)
+        return file.read_bytes()
+
     # --- projects ----------------------------------------------------------------------------------------------------
     def projects(self, n=None):
         """[(file, what is in it), ...], the newest first; n: of that clip"""
@@ -446,7 +542,11 @@ class App:
         return {"name": file.stem, "shots": len(shots) if isinstance(shots, list) else 0}
 
     def project(self, n, name):
-        return next(d for f, d in self.projects(n) if f.stem == name)
+        d = next(d for f, d in self.projects(n) if f.stem == name)
+        for m in d.get("music") if isinstance(d.get("music"), list) else ():
+            if isinstance(m, dict) and isinstance(m.get("file"), str):
+                m["file"] = self._song_name(self._song_path(m["file"]))              # as the list of songs has it
+        return d
 
     def _things_file(self, n, name):
         """The file of what was found in the clip: beside this project, else beside the newest other one of the clip, else None"""
@@ -695,7 +795,13 @@ class App:
     # --- preview ----------------------------------------------------------------------------------------------------
     def check(self, n, data, **how):
         """The project of a clip, checked by project.py: ValueError with a line for each mistake"""
-        return project.check({"instant": 1, **data, "clip": str(self.clip(n).path)}, **how)
+        given = data["music"] if isinstance(data.get("music"), list) else ()
+        if given:
+            self._allow_songs()
+        for i, m in enumerate(given):
+            if isinstance(m, dict) and isinstance(m.get("file"), str) and self._song_path(m["file"]) not in self.songs:
+                raise ValueError(f"music[{i}].file: this song was not chosen here: add it under Sound")
+        return project.check({"instant": 1, **data, "clip": str(self.clip(n).path)}, self.out / "projects", **how)
 
     def picture(self, n, frame, width, options, flat=None):
         """Path of the stitched sphere as PNG or BMP, with these options of a project. A newer request ends the one before. flat: {"size", "view", "key"}:
@@ -776,9 +882,14 @@ class App:
         if not isinstance(data, dict) or names is not None and not isinstance(names, list):
             raise ValueError("a render needs a project, and shots is a list of names")
         title = self.title(o.get("name") or c.path.stem)
-        plan = self.check(n, data, only=names)
+        size = render_size(o["size"]) if o.get("size") else None              # for the chosen shots, in place of the project's
+        plan = self.check(n, data, only=names, size=size)
         data = {"instant": 1, **data, "clip": str(c.path)}
+        if plan.music:                                     # the file for the render lies elsewhere
+            data["music"] = [{**m, "file": str(p.path.resolve())} for m, p in zip(data["music"], plan.music)]
         plain = make in ("picture", "frames") or o.get("copy") is True and not c.photo
+        if make not in ("picture", "frames") and plain and (plan.music or any(s.options.sound_level != 100 for s in plan.shots)):
+            raise ValueError("copied sound cannot be mixed or made quieter: choose another sound under Codec, bit depth, sound")
         jobs = [{"shot": s} for s in plan.shots] if plain or make == "shots" else [{}]
         if make == "picture":
             jobs = jobs[:1]
@@ -799,7 +910,7 @@ class App:
                 job = {"id": next(self.ids), "make": make, "source": c.path.resolve(), "sphere": not c.photo and all(not x.look for x in ([s] if s else plan.shots)), "folder": self.out / title, "state": "waiting", "done": 0, "count": count, "error": "", "notes": [], "files": [], "process": None,
                        "name": f"{title}: {s.name if s else ', '.join(s.name for s in plan.shots)}" + (f", frame {first}" if make == "picture" and not c.photo else "")}
                 if c.photo or not plain:
-                    job["plan"], job["words"] = data, ["film" if make == "film" and not c.photo else "shots", *([s.name] if s else names or [])]
+                    job["plan"], job["words"] = data, ["film" if make == "film" and not c.photo else "shots", *([s.name] if s else names or []), *(["--size=%dx%d" % size] if size else [])]
                 else:
                     raw = next(x for i, x in enumerate(data["shots"]) if x.get("name", f"shot{i + 1}") == s.name)
                     options = {**data.get("options", {}), **raw.get("options", {})}
@@ -1063,6 +1174,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.objects(self.index(parts[2]), urllib.parse.unquote(parts[3])))
         if len(parts) == 5 and parts[:2] == ["api", "thing"]:
             return self.reply(app.thing_picture(self.index(parts[2]), urllib.parse.unquote(parts[3]), urllib.parse.unquote(parts[4])).read_bytes(), "image/jpeg")
+        if parts == ["api", "songs"]:
+            return self.reply(app.list_songs())
+        if len(parts) == 3 and parts[:2] in (["api", "song"], ["api", "samples"]):
+            n = self.index(parts[2], app.songs)
+            return self.reply(app.song(n)) if parts[1] == "song" else self.file(app.samples(n), "audio/wav")
+        if len(parts) == 3 and parts[:2] == ["api", "talk"]:
+            return self.reply(app.talk(self.index(parts[2])), "application/octet-stream")
         if parts == ["api", "find"]:
             return self.reply({"finding": app.found, "missing": finder.missing()})
         if len(parts) == 3 and parts[:2] == ["api", "frame"]:
@@ -1092,14 +1210,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.file(f, {".mp4": "video/mp4", ".jpg": "image/jpeg", ".png": "image/png"}[f.suffix])
         raise KeyError
 
-    def index(self, text):
+    def index(self, text, known=None):
         n = int(text)
-        if not 0 <= n < len(self.app.clips):
+        if not 0 <= n < len(self.app.clips if known is None else known):
             raise KeyError
         return n
 
     def post(self):
         n = int(self.headers.get("Content-Length") or 0)
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/api/song" and self.headers.get("X-Insv") == "1" and 0 < n <= LONGEST:
+            self.close_connection = True                   # something may be left unread
+            return self.reply(self.app.add_song(dict(urllib.parse.parse_qsl(url.query)).get("name", ""), self.rfile, n))
         if self.headers.get("X-Insv") != "1" or n > 4 << 20:
             self.close_connection = True
             return self.reply({"error": "refused"}, code=403)
@@ -1186,7 +1308,8 @@ def serve(target, out, port=8360, show=False):
 def draw(words):
     """`render PLAN film|shots NAME...` in a process of its own: next to the plan, with a line for every frame"""
     file, make, *names = Path(words[1]), *words[2:]
-    plan = project.check(project.load(file), file.parent, only=names or None)
+    size = render_size(names.pop().removeprefix("--size=")) if names and names[-1].startswith("--size=") else None
+    plan = project.check(project.load(file), file.parent, size, only=names or None)
     project.render(plan, file.parent, file.parent / f"{_title(plan)}.mp4" if make == "film" else None, lambda n, total: print("frame", n, file=sys.stderr, flush=True), lambda text: print("instant:", text, file=sys.stderr))
 
 
@@ -1226,6 +1349,15 @@ def measure(words):
     fog.measure(render.Clip.open(words[1]), [int(k) for k in words[2:]], lambda *done: print(json.dumps(done), flush=True))
 
 
+def talk(words):
+    """`talk CLIP FILE`"""
+    file, found = Path(words[2]), music.talk(render.Clip.open(words[1]))
+    file.parent.mkdir(parents=True, exist_ok=True)
+    new = file.with_name(f"{os.getpid()}.talk")
+    new.write_bytes(found.astype("u1").tobytes())
+    new.replace(file)
+
+
 def _write(path, picture):
     new = path.with_name(f".{os.getpid()}{path.suffix}")
     pictures.write(new, picture)
@@ -1240,7 +1372,7 @@ def main(words):
     if words[0] in ("frames", "video"):
         from . import cli
         sys.exit(cli.main(words))
-    {"colour": colour, "still": still, "wait": wait, "fog": measure, "render": draw}[words[0]](words)
+    {"colour": colour, "still": still, "wait": wait, "fog": measure, "talk": talk, "render": draw}[words[0]](words)
 
 
 if __name__ == "__main__":

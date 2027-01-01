@@ -44,12 +44,13 @@
    <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button><button id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
   </div>
   <canvas id="tl" class="video" aria-label="Timeline"></canvas>
+  <canvas id="mt" class="video" aria-label="The whole film with its music" hidden></canvas>
  </div>
  <div id="right">
   <div id="rtop">
    <h3 id="title">Project</h3>
    <div class="row"><button id="save" class="pri" title="Ctrl+S">Save project</button><button id="saveas">Save as...</button><span id="dirty" class="dim fill"></span><button id="helpbtn" data-tab="help">Help</button></div>
-   <div id="tabs"><button data-tab="timeline"><span class="video">Timeline</span><span class="photo">Pictures</span></button><button data-tab="flat" title="How the sphere becomes a picture. In project files and on the command line: view">View</button><button data-tab="objects">Objects</button><button data-tab="color">Color &amp; effects</button><button data-tab="fix">Corrections</button><button data-tab="info">Info</button></div>
+   <div id="tabs"><button data-tab="timeline"><span class="video">Timeline</span><span class="photo">Pictures</span></button><button data-tab="flat" title="How the sphere becomes a picture. In project files and on the command line: view">View</button><button data-tab="objects">Objects</button><button data-tab="color">Color &amp; effects</button><button data-tab="sound" class="video">Sound</button><button data-tab="fix">Corrections</button><button data-tab="info">Info</button></div>
   </div>
   <div id="rmid">
    <div class="tab" id="tab-timeline">
@@ -143,6 +144,30 @@
      <p class="dim para nosdk">The AI stitch and the MediaSDK's own filters need the MediaSDK: start instant web with --sdk and its folder.</p>
     </details>
    </div>
+   <div class="tab" id="tab-sound">
+    <h3>The clip's own sound <span>(in this shot)</span></h3>
+    <div id="ownlevel"></div>
+    <label class="ck" title="In project files: sound none"><input type="checkbox" id="mute"> Mute</label>
+    <div id="cleanup"></div><!-- what cleans up the clip's own sound: voices, music, wind, the rest -->
+    <div class="row"><button id="soundall">Use for all shots</button></div>
+    <h3>Music <span>(under the whole film)</span></h3>
+    <div id="songstart"><div class="row" id="addrow"><button id="addsong" title="mp3, m4a, flac, wav, ogg and others. A copy is kept beside the projects, in the folder projects/music">Add music ...</button><select id="oldsong" class="fill" aria-label="Music used before"></select><input type="file" id="songfile" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.wma,.aif,.aiff" hidden></div></div>
+    <p id="songnote" class="dim para" role="status"></p>
+    <div id="onesong" hidden>
+     <div id="songs"></div>
+     <div class="row"><b id="songname" class="fill"></b><button id="songdel">Remove</button></div>
+     <div id="songlevel"></div>
+     <div class="row"><label for="songat" title="Second of the film at which the music begins. In project files: at">begins at</label><input type="number" id="songat" min="0" step="0.1"><button id="songhere" title="Begin at the playhead">= playhead</button></div>
+     <div class="row"><label>fade</label><label for="songin">in</label><input type="number" id="songin" min="0" step="0.1"><label for="songout">out</label><input type="number" id="songout" min="0" step="0.1"><span class="dim">s</span></div>
+     <label class="ck" title="It listens for voices in the clip's own sound. In project files: duck"><input type="checkbox" id="songduck"><span>Quieter while people talk</span></label>
+     <p class="dim para">Drag the music under the timeline to move it, its ends to trim it.</p>
+     <details id="songmore"><summary>More</summary>
+      <div class="row"><label for="songfrom" title="Leave out the beginning of the song. In project files: from">song from</label><input type="number" id="songfrom" min="0" step="0.1"><span class="dim">s</span></div>
+      <div class="row"><label for="songlength" title="Empty: to the end of the song or of the film. In project files: length">length</label><input type="number" id="songlength" min="0.5" step="0.1" placeholder="to the end"><span class="dim">s</span></div>
+      <label class="ck" title="From the same place in the song again. In project files: repeat"><input type="checkbox" id="songrepeat"> Play it again when it is over</label>
+     </details>
+    </div>
+   </div>
    <div class="tab" id="tab-info"><div id="info"></div></div>
    <div class="tab" id="tab-help">
     <h3>Mouse</h3>
@@ -182,5 +207,5 @@
  <div id="dateplan" hidden><div id="datefiles"></div><p class="para">This writes into the camera's file. Only these dates change, in place: not the pictures, the sound, the name or the file's own time. It is noted, so that it can be taken back. <span class="dim">A backup program that goes by size and time will not notice.</span></p></div>
  <p id="datenote" class="para" role="status"></p>
  <div class="row"><button id="dateshow" class="pri">Show the change</button><button id="datewrite" class="warn" hidden></button><span class="fill"></span><button id="dateclose">Cancel</button></div></dialog>
-<script src="common.js"></script><script src="viewer.js"></script><script src="objects.js"></script><script src="editor.js"></script><script src="clips.js"></script>
+<script src="common.js"></script><script src="viewer.js"></script><script src="objects.js"></script><script src="sound.js"></script><script src="editor.js"></script><script src="clips.js"></script>
 </body></html>

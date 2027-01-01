@@ -5,8 +5,8 @@ let C=null,shots=[],P=null,sel=0,selK=-1,T=0;
 let undoStack=[],redoStack=[],dirty=false,projectName="",free=false,looking={},zoomShot=true,mark=[null,null],rec=null;
 const sessions=new Map();                                // clips that were opened: how they were left
 const MOVES={ease:"ease out and in",linear:"linear, constant speed",smooth:"smooth through the keyframes",hold:"hold, then jump"};
-const DEFAULTS={stitch:"optflow",accessory:"auto",fusion:true,denoise:true,defringe:50,deflicker:"","sdk-deflicker":false,enhance:"","enhance-strength":100,look:"","look-strength":100,"cooling-shell":false,flowstate:true,"direction-lock":false,"sdk-colorplus":false,"sdk-defringe":false,sound:"sdk"};
-const FILM=["codec","bitrate","10bit","crf","preset"],UNSEEN=[...FILM,"sound","deflicker"];           // UNSEEN: without effect on a paused picture
+const DEFAULTS={stitch:"optflow",accessory:"auto",fusion:true,denoise:true,defringe:50,deflicker:"","sdk-deflicker":false,enhance:"","enhance-strength":100,look:"","look-strength":100,"cooling-shell":false,flowstate:true,"direction-lock":false,"sdk-colorplus":false,"sdk-defringe":false,sound:"sdk","sound-level":100};
+const FILM=["codec","bitrate","10bit","crf","preset"],UNSEEN=[...FILM,"sound","sound-level","deflicker"];           // UNSEEN: without effect on a paused picture
 const shot=()=>shots[sel],opt=(sh,k)=>sh.options[k]??DEFAULTS[k]??0;
 function setOpt(sh,k,v){if(v===(DEFAULTS[k]??0))delete sh.options[k];else sh.options[k]=v}
 const frameOf=t=>clamp(Math.round(t*C.fps),0,C.frames-1),timeOf=f=>f/C.fps,round3=x=>+x.toFixed(3);
@@ -22,12 +22,12 @@ function fromProject(d){
   const sh={name:s.name||`shot${i+1}`,start:s.start||0,end:Math.min(s.end??C.length,C.length),cuts:(s.cuts||[]).map(c=>[...c]),fade:s.fade?[...s.fade]:[0,0],options:{...all,...s.options},sphere:view===null,panini:view==="panini"};
   sh.keys=fullKeys(sh,given.length?given:[{time:sh.start}],start);return sh});
  const flat=list.some(s=>!s.sphere);
- return{shots:list,P:{size:d.size&&flat?d.size:"1920x1080",sphereSize:d.size&&!flat?d.size:"5760x2880",film}}}
+ return{shots:list,P:{size:d.size&&flat?d.size:"1920x1080",sphereSize:d.size&&!flat?d.size:"5760x2880",film,music:Sound.read(d.music)}}}
 function toProject(list=shots){
  const kinds=new Set(list.map(s=>s.sphere)),out={instant:1,clip:C.path},common={};
  if(kinds.size===1)out.size=list[0].sphere?P.sphereSize:P.size;
  for(const k of Object.keys(list[0].options))if(list.every(s=>s.options[k]===list[0].options[k]))common[k]=list[0].options[k];
- out.options={...common,...P.film};
+ out.options={...common,...P.film};if(list===shots&&P.music.length)out.music=Sound.written();
  out.shots=list.map(s=>{
   const view=s.sphere?null:s.panini?"panini":"perspective",own=Object.fromEntries(Object.entries(s.options).filter(([k])=>!(k in common)));
   let keys=s.keys.map(k=>({...(C.photo?{}:{time:round3(k.time)}),...(s.sphere?{}:Object.fromEntries(TURNS.map(n=>[n,round3(k[n])]))),...(!C.photo&&!s.sphere&&k.move!=="ease"?{move:k.move}:{}),...(!C.photo&&k.speed!==1?{speed:k.speed}:{})}));
@@ -43,17 +43,18 @@ const CONTROLS={name:"sname",start:"sstart",end:"send",cuts:"cuts",fade:"fin",vi
 function showFaults(error,list,before){
  const lines=error.split("\n").map(l=>{const m=/^(?:shots\[(\d+)\])?\.?([^:]*): (.*)$/s.exec(l);return m?{shot:m[1]===undefined?null:list[+m[1]],place:m[2],text:m[3]}:{text:l}}),f=lines[0];
  if(f.shot){sel=shots.indexOf(f.shot);selK=-1;refresh();fitCanvas()}
+ const song=/^music\[(\d+)\](?:\.(\w+))?/.exec(f.place||"");
  const key=/^keys\[(\d+)\](?:\.(\w+))?/.exec(f.place||""),word=(f.place||"").replace(/^options\./,"").replace(/\[.*/,"");
- let e=key?null:document.querySelector(`[data-opt="${CSS.escape(word)}"]`)||$(CONTROLS[word])||colourRow[word]||null;
+ let e=key?null:song?Sound.control(+song[1],song[2]):document.querySelector(`[data-opt="${CSS.escape(word)}"]`)||$(CONTROLS[word])||colourRow[word]||null;
  if(key){showTab("timeline");selK=+key[1];refreshKeys();e=key[2]in angleKey?angleKey[key[2]].row:$({time:"onetime",move:"oneway",speed:"onespeed"}[key[2]]||"onename")}
  if(e){const tab=e.closest(".tab"),fold=e.closest("details");if(tab)showTab(tab.id.slice(4));if(fold)fold.open=true;e.classList.add("wrong");e.scrollIntoView({block:"nearest"});setTimeout(()=>e.classList.remove("wrong"),8000)}
- say(before+lines.map(l=>(l.shot?l.shot.name+", ":"")+(l.place&&!l.text.startsWith(l.place.split(".").pop()+" ")?l.place.replace(/keys\[(\d+)\]/,(_,n)=>"keyframe "+(+n+1)).replace(/^options\./,"").replace("."," ")+": ":"")+l.text).join("\n"),12000)}
+ say(before+lines.map(l=>(l.shot?l.shot.name+", ":"")+(l.place&&!l.text.startsWith(l.place.split(".").pop()+" ")?l.place.replace(/keys\[(\d+)\]/,(_,n)=>"keyframe "+(+n+1)).replace(/music\[(\d+)\]/,(_,n)=>"music "+(+n+1)).replace(/^options\./,"").replace("."," ")+": ":"")+l.text).join("\n"),12000)}
 
 // ---- undo, saving, going to another clip
 const snapshot=()=>JSON.stringify({shots,P});
 function undoTo(before){if(before===snapshot())return;undoStack.push(before);if(undoStack.length>200)undoStack.shift();redoStack=[];setDirty(true)}
 function change(fn){const before=snapshot();fn();undoTo(before);refresh()}
-function restore(s){({shots,P}=JSON.parse(s));sel=clamp(sel,0,shots.length-1);selK=-1;setDirty(true);refresh();fitCanvas()}
+function restore(s){({shots,P}=JSON.parse(s));P.music??=[];sel=clamp(sel,0,shots.length-1);selK=-1;setDirty(true);refresh();fitCanvas()}
 function doUndo(){if(undoStack.length){redoStack.push(snapshot());restore(undoStack.pop())}}
 function doRedo(){if(redoStack.length){undoStack.push(snapshot());restore(redoStack.pop())}}
 const draftKey=path=>"draft."+path;
@@ -65,7 +66,7 @@ function keep(){clearTimeout(keeping);if(C&&dirty)store.set(draftKey(C.path),JSO
 addEventListener("pagehide",keep);
 const unsaved=c=>store.get(draftKey(c.path))!==null;
 function leave(){
- if(!C)return;stopAll();keep();sessions.set(C.id,{doc:snapshot(),undoStack,redoStack,dirty,name:projectName,T,sel});
+ if(!C)return;stopAll();Sound.leave();keep();sessions.set(C.id,{doc:snapshot(),undoStack,redoStack,dirty,name:projectName,T,sel});
  C=null;clearTimeout(stillTimer);if(wanted)wanted.stop.abort();wanted=null;queue=[];for(const v of[video,v3]){v.removeAttribute("src");v.load()}}
 function named(){$("title").textContent=(dirty&&!projectName?"New project: ":"Project: ")+(projectName||C.name.replace(/\.\w+$/,""))}
 async function save(name){
@@ -97,10 +98,10 @@ async function openClip(id){
  if(left){({shots,P}=JSON.parse(left.doc));({undoStack,redoStack,sel,T}=left);projectName=left.name}
  else if(kept){({shots,P}=kept.project);({sel,T}=kept);projectName=kept.name}
  else{const d=data&&(data.shots||[]).length?fromProject(data):fresh();({shots,P}=d);projectName=data?C.projects[0].name:"";sel=0;T=shots[0].start}
- setDirty(left?left.dirty:!!kept);named();
+ P.music??=[];setDirty(left?left.dirty:!!kept);named();
  $("right").style.visibility=$("bar").style.visibility="";
  cardStrip=null;tiles.clear();tileQueue=[];if(!C.photo){const i=new Image();i.onload=()=>{if(mine())cardStrip=i};i.src="/api/strip/"+id}
- buildAccessories();info();fitCanvas();refresh();loadSmall(id,mine);pollJobs();Objects.load()}
+ buildAccessories();info();fitCanvas();refresh();loadSmall(id,mine);pollJobs();Objects.load();Sound.load()}
 async function loadSmall(id,mine){
  if(C.photo){
   try{const b=await createImageBitmap(await(await ok(fetch("/api/small/"+id))).blob());if(mine()&&gl){put(texSmall,b);haveSmall=true;seen=0;nextThumb()}}catch(e){if(mine())say(e.message)}return}
@@ -108,7 +109,7 @@ async function loadSmall(id,mine){
   let s=C.small?{state:"ready"}:await api("/api/copy/"+id,{});
   while(mine()&&s.state==="running"){$("play").disabled=true;$("play").title=`The camera left no small copy (.lrv) of this clip. One is being made: ${s.done} of ${s.count} frames`;copying=Math.round(100*s.done/s.count);await new Promise(r=>setTimeout(r,1000));s=await api("/api/copy/"+id)}
   copying=null;if(!mine())return;if(s.state!=="ready")throw new Error("This clip cannot be played: "+s.error);
-  $("play").disabled=false;$("play").title="Space";video.src=v3.src="/api/small/"+id;video.muted=!$("loud").checked
+  $("play").disabled=false;$("play").title="Space";video.src=v3.src="/api/small/"+id
  }catch(e){copying=null;if(mine())say(e.message,8000)}}
 let copying=null;
 video.addEventListener("loadedmetadata",()=>{if(C)seek(T)});
@@ -227,7 +228,7 @@ $("line").onpointerdown=e=>{$("line").setPointerCapture(e.pointerId);$("line").o
 $("line").onkeydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();e.stopPropagation();setSplit(clamp(split+(e.key==="ArrowLeft"?-.02:.02),0,1))}};
 function draw(){
  requestAnimationFrame(draw);if(!C||!gl||!shots.length||!shot())return;
- runOn();record();
+ runOn();record();Sound.tick();
  const t=video.seeking&&haveSmall&&seen>=0?timeOf(seen):T,v=viewAt(t),f=frameOf(t),sh=shot();
  wantStill();
  const w=wants(),still=!playing()&&!video.seeking&&+$("pq").value>0,secs=wanted?` ${Math.round((performance.now()-wanted.since)/1000)} s`:"",mine=still&&clean.id===C.id&&clean.frame===frameOf(T);
@@ -583,7 +584,9 @@ $("crf").onchange=()=>{const v=parseInt($("crf").value,10);if(v>=0&&v<=51)film("
 $("encoder").onchange=()=>change(()=>{delete P.film.crf;delete P.film.preset;if($("encoder").value==="own"){delete P.film.bitrate;P.film.crf=18;P.film.preset="fast"}});
 $("sound").onchange=()=>{const v=$("sound").value;copySound=v==="copy";change(()=>{for(const s of shots)setOpt(s,"sound",v==="none"?"none":"sdk")})};$("make").onchange=buildFilm;
 async function render(make,list,more={}){
- try{await api("/api/jobs",{clip:C.id,name:projectName||C.name.replace(/\.\w+$/,""),project:toProject(list),make,copy:copySound,...more});pollJobs()}catch(e){showFaults(e.message,list,"Not started. ")}}
+ // with music the server has to know the whole film, to find the place of each shot in it
+ const whole=P.music.length&&(make==="film"||make==="shots"),some=whole&&make==="shots"?{shots:list.map(s=>s.name),size:list[0].sphere?P.sphereSize:P.size}:{};
+ try{await api("/api/jobs",{clip:C.id,name:projectName||C.name.replace(/\.\w+$/,""),project:toProject(whole?shots:list),make,copy:copySound,...some,...more});pollJobs()}catch(e){showFaults(e.message,whole?shots:list,"Not started. ")}}
 $("rshot").onclick=()=>render(!C.photo&&$("make").value==="frames"?"frames":"shots",[shot()]);
 $("rall").onclick=async()=>{
  const frames=!C.photo&&$("make").value==="frames";
@@ -612,8 +615,8 @@ function jobRow(j){
  return e}
 
 // ---- everything on the page that follows the project
-function refresh(){if(!C||!shots.length)return;buildShots();shotForm();if(!C.photo)buildCuts();refreshKeys();buildFlat();buildLook();buildFix();buildSizes();buildFilm();$("zshot").className=zoomShot?"on":"";$("zclip").className=zoomShot?"":"on";geometryFor(shot())}
-function showTab(n){for(const t of document.querySelectorAll(".tab"))t.classList.toggle("on",t.id==="tab-"+n);for(const b of document.querySelectorAll("[data-tab]"))b.classList.toggle("on",b.dataset.tab===n);$("rmid").scrollTop=0;store.set("tab",n)}
+function refresh(){if(!C||!shots.length)return;buildShots();shotForm();if(!C.photo)buildCuts();refreshKeys();buildFlat();buildLook();buildFix();buildSizes();buildFilm();Sound.build();$("zshot").className=zoomShot?"on":"";$("zclip").className=zoomShot?"":"on";geometryFor(shot())}
+function showTab(n){for(const t of document.querySelectorAll(".tab"))t.classList.toggle("on",t.id==="tab-"+n);for(const b of document.querySelectorAll("[data-tab]"))b.classList.toggle("on",b.dataset.tab===n);$("rmid").scrollTop=0;store.set("tab",n);Sound.show()}
 function buildEditor(){
  for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>{showTab(b.dataset.tab);if(C&&b.dataset.tab==="objects")Objects.load()};showTab(document.getElementById("tab-"+store.get("tab"))?store.get("tab"):"timeline");
  $("sease").append(...Object.entries(MOVES).map(([k,t])=>new Option(t,k)),new Option("mixed: set per keyframe below",""));$("sease").lastChild.disabled=true;
@@ -628,13 +631,12 @@ function buildEditor(){
  for(const k of L.sliders)colourSet[k]=slider($("sliders"),shown(k),[k==="definition"?0:-100,100,1],v=>setOpt(shot(),k,v),k==="definition"?"Local contrast":"",()=>setOpt(shot(),k,0)),colourRow[k]=$("sliders").lastChild;
  defringeSet=slider($("defringes"),"Strength",[1,100,1],v=>setOpt(shot(),"defringe",v),"50 is the usual one",()=>setOpt(shot(),"defringe",50));
  defogSet=slider($("defogs"),"Lens fog",[0,100,1],v=>setOpt(shot(),"defog",v),"Takes off the grey veil of a fogged or smeared lens: a milky patch that stays put while the camera moves. Try 100 and compare, take less if shaded ground gets too dark. Not a default: a clear lens can be taken for a fogged one. In project files: defog",()=>setOpt(shot(),"defog",0));
- $("lookall").onclick=forAll([...L.sliders,"enhance","enhance-strength","look","look-strength","sdk-colorplus"],"colours");$("fixall").onclick=forAll(["stitch","accessory","fusion","flowstate","direction-lock","denoise","defringe","defog","deflicker","sdk-deflicker","sdk-defringe","cooling-shell"],"corrections");
+ $("lookall").onclick=forAll([...L.sliders,"enhance","enhance-strength","look","look-strength","sdk-colorplus"],"colours");$("fixall").onclick=forAll(["stitch","accessory","fusion","flowstate","direction-lock","denoise","defringe","defog","deflicker","sdk-deflicker","sdk-defringe","cooling-shell"],"corrections");Sound.start();
  $("preset").append(...L.presets.map(p=>new Option("speed: "+p,p)));for(const o of document.querySelectorAll(".nosdk"))o.hidden=L.sdk;
  $("stitch").querySelector("[value=sdk-ai]").disabled=!L.sdk;$("stitch").querySelector("[value=parallax]").disabled=!L.parallax;
  const q=store.get("pq");if(q&&[...$("pq").options].some(o=>o.value===q))$("pq").value=q;$("pq").onchange=()=>{store.set("pq",$("pq").value);failed={sig:""}};
  if(!gl)say("This browser has no WebGL 2, so there is no picture. Renders still work.",1e8);draw()}
 $("play").onclick=play;$("back").onclick=()=>{video.pause();seek(T-1/C.fps)};$("fwd").onclick=()=>{video.pause();seek(T+1/C.fps)};$("pk").onclick=()=>stepKey(-1);$("nk").onclick=()=>stepKey(1);$("addk").onclick=addKey;
-$("loud").onchange=()=>video.muted=!$("loud").checked;
 addEventListener("keydown",e=>{
  if(document.querySelector("dialog[open]"))return;
  if(!C||$("app").hidden)return;const t=e.target,typing=t.tagName==="SELECT"||t.tagName==="INPUT"&&!["range","checkbox"].includes(t.type),k=e.key.toLowerCase();

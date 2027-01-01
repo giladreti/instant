@@ -60,7 +60,10 @@ Only this computer can reach the page, and it loads nothing from the internet.
 - **Objects** ([tracking](tracking.md)): "Suggest in this frame" and "Find everyone in this shot" look for people, animals, vehicles and boats; "Mark one myself" takes clicks (with Alt for what does not belong to it) or a box.
   Then *aim* points the camera at an object, *follow* keeps it in the picture from the playhead on, and *track shot* does so for the whole shot, as keyframes that can be changed and undone. Objects are kept in `NAME.objects.json` beside the project.
   Outlines or boxes with their names are only on the page, never in a render. The search needs the networks: `uv sync --extra track`, then `uv run tools/track/models.py`. It is slow on a busy computer; everything else works meanwhile.
-- Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
+- **Sound:** the level of the clip's own sound, for each shot, and music under the whole film: "Add music ..." takes a song from your computer and keeps a copy in `projects/music`. A strip under the timeline shows the film with its
+  shots and the song's waveform. Drag the song to move it, its ends to trim it. It plays along when "sound" beside Play is on. "Quieter while
+  people talk" turns the music down by 70 %. Under More: where in the song to start, its length, repeating it, and another song.
+- Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Sound, Corrections, Info. Codec, sound and size are at the bottom beside Render. A new project is a flat 1920x1080 view; for a 360° video choose
   "Whole sphere" under View. Help lists the keys.
 - The page says left / right and up / down where project files and the command line say `yaw` and `pitch`; the tooltips name both.
 - **Save** writes a [project file](projects.md) to `projects` in the `--out` folder, the same as `instant render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.

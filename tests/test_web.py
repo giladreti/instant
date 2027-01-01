@@ -59,7 +59,7 @@ def test_only_this_page(site):
 def test_page_files(site):
     """Every file that the page names is served, and nothing comes from elsewhere"""
     page = site("GET", "/")[1].decode()
-    for f in ("style.css", "common.js", "viewer.js", "editor.js", "clips.js"):
+    for f in ("style.css", "common.js", "viewer.js", "sound.js", "editor.js", "clips.js"):
         code, text = site("GET", "/" + f); assert code == 200 and f'"{f}"' in page and b"https://" not in text and b"http://" not in text
     assert "http" not in page
 
@@ -238,7 +238,7 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             yaw = b.js("shot().keys[0].yaw"); b.drag((400, 300), (520, 300)); assert b.js("shot().keys[0].yaw") < yaw - 5
             b.js("seek(.4)"); b.wait("!video.seeking&&seen===12"); b.click("#addk"); b.drag((400, 300), (300, 340)); assert b.js("[shot().keys.length,dirty]") == [2, True]
             b.key("ArrowLeft"); assert b.js("frameOf(T)") == 11
-            for tab in ("flat", "color", "fix", "info", "help", "objects", "timeline"): b.click(f"[data-tab={tab}]"); assert b.js(f"$('tab-{tab}').offsetHeight") > 0
+            for tab in ("flat", "color", "sound", "fix", "info", "help", "objects", "timeline"): b.click(f"[data-tab={tab}]"); assert b.js(f"$('tab-{tab}').offsetHeight") > 0
             assert b.js("$('fognote').textContent").startswith("Not for this clip") and b.js("$('defogs').querySelector('input').disabled")
             path = [{"time": t, "yaw": y, "pitch": -y / 3, "roll": 0, "fov": 60 + y / 2, "distance": 0, "move": m} for t, y, m in ((0, 0, "ease"), (.1, 20, "smooth"), (.2, 50, "smooth"), (.35, 40, "smooth"), (.4, 70, "linear"), (.5, 10, "hold"), (.6, 0, "ease"))]
             move = view.path(path); times = [i / 90 for i in range(60)]

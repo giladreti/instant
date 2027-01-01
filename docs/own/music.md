@@ -20,3 +20,8 @@ all the time in that part of the clip, and does so at least five times within a 
 
 Tried on six clips from cameras and compared with their spectrograms, not by ear: nothing found in two of them, which have only wind and noise, and one or two stretches of 1 to 3 seconds in each of the other four, where the spectrogram shows
 a changing pitch. Whether all of that is speech nobody has listened for yet. Steady hum is left out. A dog, a gull or a radio that comes and goes counts as a voice, and a whisper or somebody far away in loud wind is missed.
+
+## On the web page
+
+The browser sends the song that you choose, and the server keeps a copy in `projects/music`. The page names songs by number, and the server gives out only their samples, only of songs that were sent or that a project in that folder names already.
+While a clip plays, the song runs beside it and is put right when it gets away from the picture: mostly within 20 ms, for a moment after a cut up to half a second. The render has no such gaps. The limiter is missing there.
