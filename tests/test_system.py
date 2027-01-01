@@ -75,14 +75,3 @@ def test_rough_functions_only_where_they_are_the_sdks():
     assert chip.exact(cl, device(4, 0x8086)) == ""
     text = "".join(f.read_text() for f in sorted((Path(chip.__file__).parent / "kernels").glob("*.cl")))
     for d in (device(2, 0x8086), device(4, 0x10de), device(4, 0x1002)): assert all(f"#define {n}" in chip.exact(cl, d) for n in {*re.findall(r"native_[a-z0-9]+", text)})
-
-
-def test_the_zip_for_others_has_no_pictures_and_notes(monkeypatch):
-    """docs/media, docs/own and docs/sdk hold pictures and numbers of the clips of whoever packs it"""
-    import subprocess
-    from pathlib import Path
-    root = Path(__file__).resolve().parent.parent; monkeypatch.syspath_prepend(str(root / "tools/windows")); import package
-    has = package.wanted(subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.splitlines())
-    assert {"docs/install.md", "docs/using.md", "src/instant/chip.py", "tools/windows/prepare.cmd", "uv.lock"} <= set(has)
-    assert {Path(f).suffix for f in has} <= {".py", ".c", ".h", ".cl", ".md", ".cmd", ".toml", ".lock", ".js", ".css", ".html", ".json", ".svg"}, sorted({Path(f).suffix for f in has})
-    assert not [f for f in has if f.startswith(("docs/own/", "docs/sdk/", "docs/media/", "tests/"))]

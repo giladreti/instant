@@ -152,7 +152,7 @@ def calculations():
     lacks = [n for n in names if not native.library(n)]
     how = {4: "with AVX-512", 3: "with AVX2", 1: "for any processor"}
     if not lacks:
-        yield GOOD, "calculations", f"ready-made, {how[native.level()]}" if native.ready("seam") else "compiled for this processor", None
+        yield GOOD, "calculations", f"made for this processor, {how[native.level()]}" if system.WINDOWS else "compiled for this processor", None
     else:
         yield SLOW, "calculations", "the quick ones in C are not there; the same numbers come more slowly", "use the package that was made for Windows, not the project's folder" if system.WINDOWS else install({"apt": "gcc", "dnf": "gcc", "pacman": "gcc"})
 

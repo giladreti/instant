@@ -1,5 +1,5 @@
-"""Run by `uv sync`, on Windows only: makes the C calculations there, as a PC has no compiler. zig, which is one, is fetched for it and not installed. Packages from tools/windows/package.py
-bring them, and Linux compiles them when they are first used (src/instant/native.py). If it fails, instant works without them, slower."""
+"""Run by `uv sync`, on Windows only: makes the C calculations there, as a PC has no compiler. zig, which is one, is fetched for it and not installed.
+Linux compiles them when they are first used (src/instant/native.py). If it fails, instant works without them, slower."""
 import os
 import sys
 import tempfile
@@ -26,6 +26,6 @@ class CustomBuildHook(BuildHookInterface):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             os.environ["ZIG_GLOBAL_CACHE_DIR"] = os.environ["ZIG_LOCAL_CACHE_DIR"] = d
             try:
-                ready.make("windows", OUT, here=True)
+                ready.make(OUT)
             except Exception as e:             # an editor in use, a virus scanner, a full disk
                 self.app.display_warning(f"The quick calculations could not be made, instant will be slower: {e}")

@@ -1,4 +1,4 @@
-/* Which of the ready-made builds this processor can run: 4 with AVX-512, 3 with AVX2, 1 any (x86-64-v4, -v3, the baseline). By hand, as zig's __builtin_cpu_supports always says no */
+/* Which build this processor can run: 4 with AVX-512, 3 with AVX2, 1 any (x86-64-v4, -v3, the baseline). By hand, as zig's __builtin_cpu_supports always says no */
 #include <cpuid.h>
 
 int level(void) {

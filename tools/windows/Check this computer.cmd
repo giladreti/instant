@@ -1,7 +1,6 @@
 @echo off
 title instant - check this computer
-cd /d "%~dp0"
-if not exist pyproject.toml cd ..\..
+cd /d "%~dp0..\.."
 call tools\windows\prepare.cmd || (pause & exit /b 1)
 echo.
 .venv\Scripts\python.exe -X utf8 -m instant doctor --save "what instant found.txt"
@@ -13,5 +12,5 @@ if errorlevel 2 goto end
 uv sync --no-dev --frozen --inexact --extra processor --quiet && .venv\Scripts\python.exe -X utf8 -m instant doctor --save "what instant found.txt"
 :end
 echo.
-echo The same text is in the file "what instant found.txt", to send to whoever gave you instant.
+echo The same text is in the file "what instant found.txt", to send along if you ask for help.
 pause

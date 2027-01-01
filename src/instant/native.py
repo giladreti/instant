@@ -1,5 +1,5 @@
-"""Small libraries in C. On Windows those that need nothing else are made while instant is installed (hatch_build.py) for this processor, or come with the package (tools/windows/ready.py) in three builds, of which it gets the quickest it can run. The rest, and all of them
-in the project's own folder on Linux, are compiled when they are first used, and kept. Without a compiler or the headers there are none, and the ways without them do the same, slower."""
+"""Small libraries in C. On Windows those that need nothing else are made for this processor while instant is installed (hatch_build.py). On Linux all are compiled when they are first used, and kept.
+Without a compiler or the headers there are none, and the ways without them do the same, slower."""
 import contextlib
 import ctypes
 import functools
@@ -11,8 +11,7 @@ from pathlib import Path
 from . import programs, system
 
 HERE = Path(__file__).parent
-READY, ENDING = HERE / "ready", ".dll" if system.WINDOWS else ".so"
-LEVELS = 4, 3, 1                               # as level.c tells them
+READY = HERE / "ready"
 FLAGS = "-O3", "-march=native", "-ffp-contract=off", "-fno-trapping-math", "-fno-math-errno", "-shared", "-fPIC"
 
 
@@ -21,10 +20,8 @@ def library(name, *needs):
     """The library of name.c as ctypes has it, or None. needs: for pkg-config. INSTANT_NATIVE=no does without"""
     if os.environ.get("INSTANT_NATIVE") == "no":
         return None
-    if not needs and (made := ready(name)):
-        return made
-    if system.WINDOWS:                         # there is hardly ever a compiler: hatch_build.py has tried
-        return None
+    if system.WINDOWS:                         # there is hardly ever a compiler: what hatch_build.py made, or none
+        return None if needs else ready(name)
     source = HERE / f"{name}.c"
     run = lambda *a: subprocess.run(a, capture_output=True, text=True, check=True).stdout
     try:
@@ -44,24 +41,17 @@ def library(name, *needs):
 
 @functools.cache
 def level():
-    """The best build for this processor, or None if there are none. INSTANT_CPU=1, 3 or 4 asks for a lesser one"""
+    """What level.c says of this processor, or None if nothing was made while installing"""
     try:
-        best = ctypes.CDLL(str(READY / f"level{ENDING}")).level()
+        return ctypes.CDLL(str(READY / "level.dll")).level()
     except OSError:
         return None
-    wish = os.environ.get("INSTANT_CPU", "")
-    if wish and wish not in map(str, LEVELS):
-        raise ValueError("INSTANT_CPU must be 1, 3 or 4")
-    return min(best, int(wish or best))
 
 
 def ready(name):
-    """The ready-made library, or None"""
-    for n in LEVELS if level() else ():
-        with contextlib.suppress(OSError):
-            if n <= level():
-                return ctypes.CDLL(str(READY / f"{name}-{n}{ENDING}"))
-    return None
+    """The library made while installing, or None"""
+    with contextlib.suppress(OSError):
+        return ctypes.CDLL(str(READY / f"{name}-{level()}.dll"))
 
 
 def give(function, *a):
