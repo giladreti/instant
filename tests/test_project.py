@@ -275,3 +275,7 @@ def test_defog_speaks_to_whoever_asked(monkeypatch):
     said = []; monkeypatch.setattr(cli.fog, "find", lambda *a, **k: None); monkeypatch.setattr(cli.fog, "lacks", lambda c: "")
     a = cli.parser().parse_args(["frames", "a.insv", "x", "--defog", "50"]); a.note = said.append
     assert cli.defog(a, None, 0, 5) is None and said == ["defog: both lenses are clear, nothing is changed"]
+
+
+def test_names_with_brackets_stay_as_they_are(tmp_path):
+    d = {"instant": 1, "music": [{"file": "a [ live ] { x }.mp3", "fade": [1, 2]}]}; project.save(d, tmp_path / "p.json"); assert project.load(tmp_path / "p.json") == d and '"fade": [1, 2]' in (tmp_path / "p.json").read_text()

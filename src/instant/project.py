@@ -118,7 +118,7 @@ def load(path):
 def save(data, path):
     """Readable: a list or object with nothing nested in it stays on one line"""
     text = json.dumps(data, indent=2, ensure_ascii=False)
-    text = re.sub(r"[\[{][^\[\]{}]*[\]}]", lambda m: re.sub(r"\n\s*", " ", m[0]).replace("[ ", "[").replace(" ]", "]").replace("{ ", "{").replace(" }", "}"), text)
+    text = re.sub(r"[\[{][^\[\]{}]*[\]}]", lambda m: re.sub(r"\n\s*", " ", re.sub(r"(?<=[\[{])\n\s*|\n\s*(?=[\]}])", "", m[0])), text)
     path = Path(path)
     new = path.with_name(path.name + ".new")
     new.write_text(text + "\n")
