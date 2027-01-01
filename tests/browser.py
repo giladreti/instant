@@ -135,7 +135,7 @@ class Browser:
         self.mouse("mouseReleased", *b, button="left", clickCount=1)
 
     def key(self, name, shift=False):
-        text = {"text": name} if len(name) == 1 else {}
+        text = {"text": "\r" if name == "Enter" else name} if len(name) == 1 or name == "Enter" else {}
         for kind in ("keyDown", "keyUp"):
             self.call("Input.dispatchKeyEvent", type=kind, key=name, code="Space" if name == " " else name, windowsVirtualKeyCode=KEYS.get(name) or ord(name.upper()), modifiers=8 * shift, **(text if kind == "keyDown" else {}))
 

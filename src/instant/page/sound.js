@@ -43,22 +43,36 @@ const ok=async r=>{if(!r.ok)throw new Error((await r.json()).error);return r};
 function put(file){
  const f=film(),here=filmAt(sel,T,f);if(P.music.length&&here!==null){const lasts=P.music.some(m=>endOf(m,f.seconds)>f.seconds-.1);if(lasts&&here<.05){say("There is music from the start to the end already. Move the playhead to where this one should begin, or shorten the other.",6000)}}
  change(()=>{P.music.push({file,at:P.music.length&&here!==null?round3(here):0,from:0,length:null,level:100,fade:[0,Math.min(2,Math.floor(f.seconds/4))],repeat:false,duck:0});chosen=P.music.length-1});
- if(!$("loud").checked){$("loud").checked=true;say("Sound while playing is on now.")}}
+ if(!hearing){hear(true);say("Sound while playing is on now.")}}
 async function send(f){
  $("addsong").disabled=true;$("songnote").textContent=`Reading ${f.name} …`;const id=C.id;
  try{const s=await(await ok(await fetch("/api/song?name="+encodeURIComponent(f.name),{method:"POST",headers:{"X-Insv":"1"},body:f}))).json();songs=await api("/api/songs");$("songnote").textContent="";if(C&&C.id===id)put(s.file)}
  catch(e){$("songnote").textContent=e.message==="Failed to fetch"?"The song could not be sent. Is instant web still running?":e.message}
  $("addsong").disabled=false;$("songfile").value=""}
 
+// ---- a speaker beside each volume: a click silences it, another brings back what it was
+const SPEAKER='<svg viewBox="0 0 20 20" aria-hidden="true"><path class="box" d="M3 7.5h3L10 4v12l-4-3.5H3z"/><path class="waves" d="M12.7 7.3a3.8 3.8 0 0 1 0 5.4M15 5a7 7 0 0 1 0 10"/><path class="line" d="M3 2.5l14 15"/></svg>';
+const volumes=new Map();                                 // the last one that was heard, by what it is of
+let hearing=false;
+function hear(on){hearing=on;$("loud").classList.toggle("off",!on);$("loud").setAttribute("aria-pressed",on)}
+function volume(box,label,what,most,key,get,set,tip,silence=()=>set(0),back=()=>0){  // what: in "Mute the ..."
+ const b=el("button",{className:"spk",innerHTML:SPEAKER}),mark=v=>{b.classList.toggle("off",!v);b.setAttribute("aria-pressed",!v);b.title=v?`Mute ${what}`:`${what[0].toUpperCase()+what.slice(1)}: muted. Click for the volume from before`};
+ const show=slider(box,label,[0,most,1],v=>{set(v);mark(v)},tip,()=>set(100));box.lastChild.classList.add("heard");box.lastChild.prepend(b);b.setAttribute("aria-label",`Mute ${what}`);
+ b.onclick=()=>change(()=>{if(get())silence();else set(back()||volumes.get(key())||100)});
+ return()=>{const v=get();if(v)volumes.set(key(),v);show(v);mark(v)}}
+
 // ---- the tab
 let setOwn,setLevel,setParts={},lacking="";
-const PARTS=[["sound-voices","Voices","People talking"],["sound-wind","Wind","Wind and other rumble, such as motors"],["sound-rest","Everything else","Water, steps, music and so on"]];
+const PARTS=[["sound-voices","Voices","People talking","the voices"],["sound-wind","Wind","Wind and other rumble, such as motors","the wind"],["sound-rest","Everything else","Water, steps, music and so on","everything else"]];
 function start(){
- setOwn=slider($("ownlevel"),"Level",[0,100,1],v=>setOpt(shot(),"sound-level",v),"Of the sound the camera recorded. In project files: sound-level",()=>setOpt(shot(),"sound-level",100));
- for(const[k,name,tip]of PARTS)setParts[k]=slider($("cleanup"),name,[0,200,1],v=>{setOpt(shot(),k,v);note();ask()},`${tip}. 100 is as recorded, 0 takes it out. In project files: ${k}`,()=>setOpt(shot(),k,100));
- setLevel=slider($("songlevel"),"Level",[0,100,1],v=>P.music[chosen].level=v,"In project files: level",()=>P.music[chosen].level=100);
+ $("loud").innerHTML=SPEAKER;$("loud").onclick=()=>hear(!hearing);hear(false);
+ const silent=()=>opt(shot(),"sound")==="none";
+ setOwn=volume($("ownlevel"),"Level","the clip's own sound",100,()=>shot().name+" own",()=>silent()?0:opt(shot(),"sound-level"),v=>{if(v)setOpt(shot(),"sound","sdk");if(v||!silent())setOpt(shot(),"sound-level",v)},"Of the sound the camera recorded. In project files: sound-level, and sound none for muted",
+  ()=>setOpt(shot(),"sound","none"),()=>silent()&&opt(shot(),"sound-level"));
+ for(const[k,name,tip,what]of PARTS)setParts[k]=volume($("cleanup"),name,what,200,()=>shot().name+" "+k,()=>opt(shot(),k),v=>{setOpt(shot(),k,v);note();ask()},`${tip}. 100 is as recorded, 0 takes it out. In project files: ${k}`);
+ setLevel=volume($("songlevel"),"Level","the music",100,()=>"music "+P.music[chosen].file,()=>P.music[chosen].level,v=>P.music[chosen].level=v,"In project files: level");
  $("songduck").onchange=()=>change(()=>P.music[chosen].duck=$("songduck").checked?70:0);
- $("mute").onchange=()=>change(()=>setOpt(shot(),"sound",$("mute").checked?"none":"sdk"));$("soundall").onclick=forAll(["sound","sound-level",...PARTS.map(p=>p[0])],"sound settings");
+ $("soundall").onclick=forAll(["sound","sound-level",...PARTS.map(p=>p[0])],"sound settings");
  $("addsong").onclick=()=>$("songfile").click();$("songfile").onchange=()=>{const f=$("songfile").files[0];if(f)send(f)};
  $("oldsong").onchange=()=>{const v=$("oldsong").value;$("oldsong").value="";if(v)put(v)};
  const field=(id,fn)=>$(id).onchange=()=>{const v=parseFloat($(id).value),m=P.music[chosen];if(Number.isFinite(v)||id==="songlength"&&!$(id).value)change(()=>fn(m,Math.max(0,v)));else build()};
@@ -70,15 +84,15 @@ function start(){
  const c=$("mt");c.onpointerdown=down;c.onpointermove=move;c.onpointerup=c.onpointercancel=up}
 function build(){
  if(C.photo)return;fetchSongs();chosen=clamp(chosen,0,Math.max(0,P.music.length-1));const s=shot(),none=opt(s,"sound")==="none",m=P.music[chosen],f=film();
- setOwn(opt(s,"sound-level"));$("mute").checked=none;for(const i of $("ownlevel").querySelectorAll("input"))i.disabled=none||!C.sound;$("mute").disabled=!C.sound;
+ setOwn();for(const i of $("ownlevel").querySelectorAll("input,button"))i.disabled=!C.sound;
  $("songs").replaceChildren(...(P.music.length>1?P.music:[]).map((m,i)=>el("button",{className:"shot"+(i===chosen?" sel":""),title:m.file,onclick:()=>{chosen=i;build()}},el("span",{textContent:nameOf(m)}),el("small",{textContent:clock(m.at)}))));
- PARTS.forEach(([k],n)=>{const v=opt(s,k);setParts[k](v);for(const i of $("cleanup").children[n].querySelectorAll("input"))i.disabled=none||!C.sound||!!lacking&&v===100});
+ PARTS.forEach(([k],n)=>{setParts[k]();for(const i of $("cleanup").children[n].querySelectorAll("input,button"))i.disabled=none||!C.sound||!!lacking&&opt(s,k)===100});
  note();ask();
  const old=songs.filter(s=>s.file);$("oldsong").hidden=!old.length;$("oldsong").replaceChildren(new Option("or one used before",""),...old.map(s=>new Option(s.name,s.file)));
  (m?$("songmore"):$("songstart")).append($("addrow"));$("addsong").textContent=m?"Add another ...":"Add music ...";$("addsong").className=m?"":"pri";   // a second song is rare
  $("onesong").hidden=!m;show();if(!m)return;
  const d=of(m),set=(id,v)=>{if(document.activeElement!==$(id)||drag)$(id).value=v};$("songname").textContent=nameOf(m);$("songname").title=d.error||(d.seconds?`The song has ${clock(d.seconds)}`:"");set("songat",+m.at.toFixed(2));set("songfrom",+m.from.toFixed(2));set("songlength",m.length===null?"":+m.length.toFixed(2));
- set("songin",m.fade[0]);set("songout",m.fade[1]);setLevel(m.level);$("songduck").checked=m.duck>0;$("songrepeat").checked=m.repeat;}
+ set("songin",m.fade[0]);set("songout",m.fade[1]);setLevel();$("songduck").checked=m.duck>0;$("songrepeat").checked=m.repeat;}
 function control(i,name){if(i<P.music.length){chosen=i;showTab("sound");build();if(["from","length","repeat"].includes(name))$("songmore").open=true}return $({at:"songat",from:"songfrom",length:"songlength",fade:"songin",repeat:"songrepeat",level:"songlevel",duck:"songduck"}[name]||"songname")}
 
 // ---- the strip: the whole film, its shots, and the music under them
@@ -150,7 +164,7 @@ async function feed(t,v){                                // the next 10 s of pla
  catch{}finally{fetching=false}}
 function mix(on,t,v,level){                              // whether the parts are heard instead of the video
  const s=shot();if(!mixing&&!parted(s)){if(beat)hush();return false}
- if(!$("loud").checked){hush();return false}if(!mixer)player();if(!mixer.node)return false;
+ if(!hearing){hush();return false}if(!mixer)player();if(!mixer.node)return false;
  feed(t,v);const k=x=>Math.min(Math.floor(x/PIECE),Math.floor((C.frames-1)/C.fps/PIECE)),ok=held.has(k(t))&&held.has(k(t+.3*v));
  if(!on||!ok){hush();mixing=ok&&parted(s);return false}
  const ctx=mixer.ctx;clearTimeout(mixer.rest);if(ctx.state!=="running"){ctx.resume();return false}
@@ -165,7 +179,7 @@ function spoken(t){if(!talk)return 0;const c=Math.round(t*RATE/BLOCK);let n=0;fo
 let lastAt=null;
 function faded(s,now,f){if(now===null||!f||!(s.fade[0]||s.fade[1]))return 1;const q=f.all[sel],x=now-q.at/C.fps,all=q.frames/C.fps;return clamp(Math.min(s.fade[0]?x/s.fade[0]:1,s.fade[1]?(all-x)/s.fade[1]:1),0,1)}      // as project.loudness
 function tick(){
- if(C.photo)return;const on=playing(),loud=$("loud").checked,s=shot(),f=on||P.music.length||open()?film():null,t=on?video.currentTime-.3/C.fps:T;let now=f?filmAt(sel,t,f):null;
+ if(C.photo)return;const on=playing(),loud=hearing,s=shot(),f=on||P.music.length||open()?film():null,t=on?video.currentTime-.3/C.fps:T;let now=f?filmAt(sel,t,f):null;
  const v=speedAt(s,t),silent=!loud||opt(s,"sound")==="none"||v>4,level=opt(s,"sound-level")/100*faded(s,now,f),apart=mix(on&&!silent&&!video.seeking,on?video.currentTime:T,v,level);
  if(video.muted!==(silent||apart))video.muted=silent||apart;if(Math.abs(video.volume-level)>.001)video.volume=level;
  if(on&&f&&(video.seeking||now===null)&&lastAt)now=Math.min(f.seconds,lastAt.now+(performance.now()-lastAt.when)/1000*lastAt.rate);else if(on&&now!==null)lastAt={now,when:performance.now(),rate:+$("rate").value};else if(!on)lastAt=null;
@@ -185,5 +199,5 @@ function play(now,f,t,s,v){
   const r=rate*(Math.abs(off)<.012?1:1-clamp(off,-.08,.08)*.75);if(Math.abs(p.playbackRate-r)>.002)p.playbackRate=r});
  for(const p of players.splice(P.music.length))quiet(p)}
 function quiet(p){p.pause();p.removeAttribute("src");p.load()}
-function leave(){forget();for(const p of players)quiet(p);players=[];talk=null;talkOf=-1;lastAt=null;drawn="";$("mt").hidden=true}
-return{read,written,load,start,build,show,control,tick,leave,film,filmAt,clipAt,get players(){return players},get data(){return data},get mixer(){return mixer},get mixing(){return !!beat},get held(){return held},choose:i=>{chosen=i;build()}}})();
+function leave(){forget();volumes.clear();for(const p of players)quiet(p);players=[];talk=null;talkOf=-1;lastAt=null;drawn="";$("mt").hidden=true}
+return{read,written,load,start,build,show,control,tick,leave,film,filmAt,clipAt,get players(){return players},get data(){return data},get mixer(){return mixer},get mixing(){return !!beat},get held(){return held},get hearing(){return hearing},choose:i=>{chosen=i;build()}}})();

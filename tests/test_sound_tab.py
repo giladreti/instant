@@ -75,7 +75,7 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             assert told == [[x.before, x.frames, [[q.first, q.many, float(q.speed), len(q.shown)] for p in x.pieces for q in p]] for x in plan.shots] and b.js("Sound.film().frames") == plan.frames > 100
             for n in (0, 7, plan.frames - 1): assert b.js(f"(q=>[q.shot,Math.round(q.t*C.fps)])(Sound.clipAt({n}/C.fps))") == next([i, [f for p in x.pieces for q in p for f in q.shown][n - x.before]] for i, x in enumerate(plan.shots) if n < x.before + x.frames)
             choose(b, tmp_path / "tune.wav"); b.wait("P.music.length&&[...Sound.data.values()][0].seconds"); end = plan.frames / 30
-            assert b.js("JSON.stringify(toProject().music)") == '[{"file":"music/tune.wav","fade":[0,1]}]' and b.js("$('loud').checked&&undoStack.length") == 2
+            assert b.js("JSON.stringify(toProject().music)") == '[{"file":"music/tune.wav","fade":[0,1]}]' and b.js("Sound.hearing&&undoStack.length") == 2
             r = b.js("(r=>[r.x,r.y,r.width])($('mt').getBoundingClientRect())"); X_ = lambda t: r[0] + t / end * r[2]; y = r[1] + 35; near = .06; get = lambda: b.js("(m=>[m.at,m.from,m.length])(P.music[0])")
             b.drag((X_(1), y), (X_(1.7), y)); assert get() == [pytest.approx(.7, abs=near), 0, None]                                                                       # moved
             b.drag((X_(.7) + 2, y), (X_(1.3) + 2, y)); assert get() == [pytest.approx(1.3, abs=near), pytest.approx(.6, abs=near), None]                                       # its beginning trimmed: the song stays where it is
@@ -106,3 +106,26 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             assert not b.errors
     finally:
         s.shutdown(); s.server_close(); app.close()
+
+
+def test_speakers(film, monkeypatch, tmp_path):
+    """One at each volume and one under the picture: a click silences, another brings back what it was. Projects say it as before"""
+    for k in "CACHE", "CONFIG": monkeypatch.setenv(f"XDG_{k}_HOME", str(tmp_path / k))
+    monkeypatch.setenv("INSTANT_DECODE", "cpu"); monkeypatch.setattr(web.soundclean, "missing", lambda: ""); monkeypatch.setattr(web.App, "take_apart", lambda self, n, pieces: {"ready": [], "left": 1, "of": 2}); folder = tmp_path / "clips"; folder.mkdir(); shutil.copy(film, folder / "a.insv")
+    s, app = web.server(folder, tmp_path / "out", 0); threading.Thread(target=s.serve_forever, daemon=True).start(); app.add_song("t.wav", open(write(tmp_path / "t.wav", ticks(1)), "rb"), (tmp_path / "t.wav").stat().st_size)
+    try:
+        with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/#0") as b:
+            b.wait("C&&haveSmall&&seen>=0", 40); b.js("store.set('pq','0')||($('pq').value='0')"); b.click("[data-tab=sound]"); b.wait("$('loud').getBoundingClientRect().y>600"); crossed = lambda q: b.js(f"(e=>[e.classList.contains('off'),e.getAttribute('aria-pressed'),getComputedStyle(e.querySelector('.line')).display!=='none'])(document.querySelector('{q}'))")
+            assert crossed("#loud") == [True, "false", True] and b.js("video.muted"); b.click("#loud"); assert crossed("#loud") == [False, "true", False] and b.js("Sound.hearing"); b.wait("!video.muted"); b.js("$('loud').focus()"); b.key("Enter"); assert not b.js("Sound.hearing") and not b.js("undoStack.length")
+            b.wait("$('oldsong').options.length>1"); b.choose("#oldsong", "music/t.wav"); told = lambda: b.js("toProject()"); own = lambda k: b.js(f"shot().options['{k}']??null")
+            for box, get, name in (("#cleanup div:nth-child(1)", lambda: own("sound-voices"), "Mute the voices"), ("#cleanup div:nth-child(2)", lambda: own("sound-wind"), "Mute the wind"), ("#cleanup div:nth-child(3)", lambda: own("sound-rest"), "Mute everything else"), ("#songlevel div", lambda: b.js("P.music[0].level"), "Mute the music")):
+                q = f"{box} .spk"; assert b.js(f"document.querySelector('{q}').getAttribute('aria-label')") == name and crossed(q) == [False, "false", False]
+                b.click(q); assert get() == 0 and crossed(q) == [True, "true", True] and b.js(f"document.querySelector('{box} input').value") == "0"; b.click(q); assert get() in (None, 100) and crossed(q)[0] is False
+                b.choose(f"{box} input[type=number]", "60"); b.click(q); b.click(q); assert get() == 60; b.choose(f"{box} input", "0"); assert crossed(q)[0] and get() == 0; b.js(f"document.querySelector('{q}').focus()"); b.key("Enter"); assert get() == 60          # from the slider and the keyboard too
+                b.click("#undo"); assert get() == 0 and crossed(q)[0]; b.click("#undo"); assert get() == 60 and not crossed(q)[0]
+                b.js(f"(e=>{{e.value=0;e.dispatchEvent(new Event('input'))}})(document.querySelector('{box} input'))"); assert crossed(q)[0]; b.js(f"document.querySelector('{box} input').dispatchEvent(new Event('change'))")
+            # the clip's own: muted is sound none, and the level stays in the project
+            q = "#ownlevel .spk"; b.choose("#ownlevel input[type=number]", "40"); b.click(q); assert told()["options"]["sound"] == "none" and told()["options"]["sound-level"] == 40 and crossed(q)[0] and b.js("$('ownlevel').querySelector('input').value") == "0" and b.js("$('cleanup').querySelector('button').disabled")
+            b.click("#save"); b.wait("!dirty"); b.js("location.reload()"); time.sleep(.5); b.wait("C&&haveSmall&&shots.length&&!dirty", 30); assert crossed(q)[0]; b.click(q); assert "sound" not in told()["options"] and told()["options"]["sound-level"] == 40
+            b.click(q); b.choose("#ownlevel input[type=number]", "70"); assert own("sound") is None and own("sound-level") == 70 and not crossed(q)[0]; b.choose("#ownlevel input[type=number]", "0"); assert own("sound") is None and own("sound-level") == 0 and crossed(q)[0]; b.click(q); assert own("sound-level") == 70 and not b.errors
+    finally: s.shutdown(), app.close()

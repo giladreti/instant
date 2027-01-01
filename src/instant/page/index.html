@@ -29,7 +29,7 @@
    <span class="step video"><button id="back" title="One frame back (left arrow)" aria-label="One frame back">◀</button>frame<button id="fwd" title="One frame on (right arrow)" aria-label="One frame on">▶</button></span>
    <span class="step video"><button id="pk" title="To the keyframe before ([)" aria-label="To the keyframe before">◀</button>key<button id="nk" title="To the next keyframe (])" aria-label="To the next keyframe">▶</button></span>
    <select id="rate" class="video" title="Playback speed" aria-label="Playback speed"><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option></select>
-   <label class="video" title="Sound while playing"><input type="checkbox" id="loud"> sound</label>
+   <button id="loud" class="video spk" aria-label="Sound while playing" title="Sound while playing" aria-pressed="false"></button>
    <select id="pq" aria-label="Picture when paused" title="A quick draft is there at once. When the picture stands still, full quality with your settings replaces it, some seconds later: the same stitch as a render has."><option value="5760">paused: full size</option><option value="1920">paused: 1920 wide, quicker</option><option value="0">paused: draft only</option></select>
    <details id="menu"><summary title="How playing and dragging behave">Options</summary><div>
     <label class="ck video"><input type="checkbox" id="loop" checked><span>stay in shot<small>Playing stops at the end of the shot.</small></span></label>
@@ -147,7 +147,6 @@
    <div class="tab" id="tab-sound">
     <h3>The clip's own sound <span>(in this shot)</span></h3>
     <div id="ownlevel"></div>
-    <label class="ck" title="In project files: sound none"><input type="checkbox" id="mute"> Mute</label>
     <p class="para">What is in it:</p>
     <div id="cleanup"></div>
     <p id="cleannote" class="dim para" role="status"></p>
