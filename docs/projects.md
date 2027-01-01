@@ -55,7 +55,7 @@ dolphins: 18.65 s, 1920x1080, 2 pieces
 tiny planet: 4.00 s, 1920x1080
 ```
 
-**All times are seconds of the clip**, never of the finished film. So a cut or a change of speed never moves a keyframe.
+**All times are seconds of the clip**, never of the finished film (only music has those). So a cut or a change of speed never moves a keyframe.
 
 ## The project
 
@@ -66,6 +66,7 @@ tiny planet: 4.00 s, 1920x1080
 | `size` | `"WIDTHxHEIGHT"`. Without it, 1920x1080 for shots with a view and 5760x2880 for the whole sphere |
 | `options` | for all shots, see below |
 | `shots` | the list of shots; a film shows them in this order |
+| `music` | songs under the film, see [below](#music) |
 
 ## A shot
 
@@ -126,6 +127,42 @@ Those of `instant video` ([using instant](using.md), [what to use when](what-to-
 
 - `codec`, `bitrate`, `10bit`, `crf` and `preset` can only stand in the project's options: a film has one encoder.
 - `"sound": "none"` in a shot makes it silent. `copy` does not exist here, as copied sound cannot be cut.
+- `"sound-level": 30` makes the clip's own sound quieter, 0 to 100: for the film in the project's options, for one shot in that shot's.
+
+### Music
+
+`music` is a list of songs, or parts of songs, under the film of all shots. It runs on over cuts, changes of speed and from shot to shot:
+
+```json
+{
+  "instant": 1,
+  "clip": "VID_20260101_120000_00_001.insv",
+  "options": {"sound-level": 50},
+  "shots": [
+    {"name": "harbour", "start": 2, "end": 14, "view": "perspective"},
+    {"name": "boat", "start": 20, "end": 32, "view": "perspective", "options": {"sound-level": 100}}
+  ],
+  "music": [
+    {"file": "music/song.mp3", "from": 12.5, "level": 60, "fade": [1, 3], "duck": 70}
+  ]
+}
+```
+
+| Name | Meaning | Without it |
+|---|---|---|
+| `file` | the song: relative to the project file, or a full path. mp3, m4a, flac, wav, ogg and whatever else ffmpeg reads | needed |
+| `at` | second **of the film** at which it begins | 0 |
+| `from` | second **of the song** to begin with | 0 |
+| `length` | how many seconds of it | to the end of the song or of the film |
+| `level` | 0 to 100, a part of the amplitude: 50 is clearly quieter, 10 is faint | 100 |
+| `fade` | `[in, out]` in seconds | none |
+| `repeat` | `true`: from the same place in the song again when it is over | `false` |
+| `duck` | how many percent quieter it gets while people talk; 70 is a good start | 0 |
+
+- Songs may overlap. Keep them beside the project, in a folder `music` for example, and both can be moved together.
+- Voices are looked for in the clip's own sound, and what else has a pitch and comes and goes can be taken for one ([how](own/music.md)).
+- With music a limiter keeps the sum from clipping; where nothing is too loud it changes nothing. Without music the sound is the same as ever, sample for sample.
+- A shot rendered as a file of its own has the music of its place in the film.
 
 ## Rendering
 
@@ -176,4 +213,4 @@ plan = project.check(data, folder=".")                 # ValueError with the lin
 paths = project.render(plan, "exports", join=None, progress=lambda n, total: ..., note=lambda text: ...)
 ```
 
-Nothing in it prints, except that ffmpeg's own errors go to stderr. A later edit of the sound, such as music, belongs into `project._sound`, where the samples of all shots pass before they are encoded.
+Nothing in it prints, except that ffmpeg's own errors go to stderr. The samples of all shots pass through `project._sound` before they are encoded; there the music is mixed in.

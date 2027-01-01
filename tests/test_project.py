@@ -268,7 +268,9 @@ def test_the_example_in_the_docs(clip):
     plan = project.check(json.loads(blocks[1]), clip.path.parent); assert [s.seconds for s in plan.shots] == pytest.approx([7], abs=.05)         # from one view into another
     readme = json.loads((synthetic.Path(__file__).parents[1] / "README.md").read_text().split("```json\n")[1].split("\n```")[0]); clip.path.with_name(readme["clip"]).write_bytes(b""); clip.frames = 1500
     assert [s.name for s in project.check(readme, clip.path.parent).shots] == ["walk", "view"]
-    clip.photo = True; data = json.loads(blocks[2]); clip.path.with_name(data["clip"]).write_bytes(b""); assert len(project.check(data, clip.path.parent).shots) == 2
+    (clip.path.parent / "music").mkdir(); (clip.path.parent / "music/song.mp3").write_bytes(b""); mp = pytest.MonkeyPatch(); mp.setattr(project.music, "song", lambda p: project.music.Song(48000 * 200, None))
+    plan = project.check(json.loads(blocks[2]), clip.path.parent); mp.undo(); assert plan.music[0].duck == 70 and [s.options.sound_level for s in plan.shots] == [50, 100]
+    clip.photo = True; data = json.loads(blocks[3]); clip.path.with_name(data["clip"]).write_bytes(b""); assert len(project.check(data, clip.path.parent).shots) == 2
 
 
 def test_defog_speaks_to_whoever_asked(monkeypatch):

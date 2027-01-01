@@ -118,6 +118,8 @@ The SDK's colour plus, defringe and deflicker are neural networks that we do not
 `--sdk-deflicker` (videos only, and only where the camera noted flickering lamps) run the networks in your own copy of the MediaSDK 3.2.0 for Linux, in a process of its own: name its folder, the one with `lib` and `bin/models`, with
 `--sdk` (also for `instant web`) or the environment variable `INSTANT_SDK`. See [how](sdk/defringe-colour-plus.md). So does the AI stitch, `--stitch sdk-ai` ([how](sdk/ai-stitch.md)). Its other uses are `--accessory auto`, which reads one small file of it, and `--denoise` for photos taken at ISO 400 or more; below that it needs none.
 
+`--sound-level 30` makes the clip's own sound quieter. Music goes under a film in a [project file](projects.md#music).
+
 `--stitch template` keeps the seam still. `--stitch optflow`, the default as in the SDK, moves it to where the two lenses agree.
 `--direction-lock` lets the view follow the camera's heading, smoothed.
 `--stitch dynamic` does that with block matching. `--fusion`, with any of them, evens out the lenses' colours at the seam.

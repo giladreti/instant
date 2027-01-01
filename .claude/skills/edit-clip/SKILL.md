@@ -93,6 +93,9 @@ Save it as `exports/projects/NAME.json`, or, if the person has the editor open w
 - `cuts`, `speed`, other views (`fisheye`, `small-world`, `magic-ball`, `panini`, `null` for the whole sphere), looks and corrections: read
   [docs/projects.md](../../../docs/projects.md) before you use a name you have not used in this session. For a photo, every shot is a picture.
 
+**Music** is a list beside `shots`: `"music": [{"file": "music/song.mp3", "from": 12.5, "level": 60, "fade": [1, 3], "duck": 70}]`. Its `at` and `length` are seconds **of the film**, `from` is of the song; `duck` turns it down while people talk. `"sound-level": 30` in
+the options, of the project or of a shot, makes the clip's own sound quieter. Use only songs the person gives you, keep them beside the project, and say that you cannot hear the result ("Music" in `docs/projects.md`).
+
 **To keep somebody in the picture, let the program follow them** instead of guessing keys:
 
 ```bash

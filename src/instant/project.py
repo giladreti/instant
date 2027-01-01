@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import adjust, export, render as stitcher, sdknet, system, view, watch
+from . import adjust, export, music, render as stitcher, sdknet, system, view, watch
 
 VERSION = 1
 SPEEDS = .5, 20
@@ -92,6 +92,7 @@ class Shot:
     fade: tuple
     options: argparse.Namespace
     rate: Fraction
+    before: int = 0                            # frames of the film before it
 
     @property
     def frames(self):
@@ -106,6 +107,8 @@ class Shot:
 class Plan:
     clip: object
     shots: list
+    music: list = ()                           # of music.Piece
+    frames: int = 0                            # of the film of all shots, also of those left out
 
 
 def load(path):
@@ -256,6 +259,58 @@ def _path(faults, where, keys, mode, photo):
     return view.path(good, view.MODES[mode]) if good else view.still(view.MODES[mode]), speeds
 
 
+def pieces_of_music(faults, given, folder, film=None):
+    """music.Piece for each of the objects in the list `given`. film: its seconds, if they are known"""
+    out = []
+    if not isinstance(given, list):
+        faults.append('music: must be a list, [{"file": "song.mp3"}, ...]')
+        return out
+    for i, d in enumerate(given):
+        where = f"music[{i}]"
+        if not faults.names(where, d, ["file", "at", "from", "length", "level", "fade", "repeat", "duck"]):
+            continue
+        found, song, path = len(faults), None, None
+        with faults.at(f"{where}.file"):
+            if not isinstance(d.get("file"), str) or not d["file"]:
+                raise ValueError("must be the path of a song")
+            path = Path(folder, d["file"])
+            if not path.is_file():
+                raise ValueError(f"there is no file {path}")
+            song = music.song(path)
+        at, start, length, fade, whole = 0, 0, None, (0, 0), {"level": 100, "duck": 0}
+        with faults.at(f"{where}.at"):
+            at = _number(d.get("at", 0), 0)
+            if film is not None and at >= film:
+                raise ValueError(f"{at:g} is not before the end of the film, {film:.2f} s")
+        left = song and song.samples / export.RATE
+        with faults.at(f"{where}.from"):
+            start = _number(d.get("from", 0), 0)
+            if song and start > left - .1:
+                raise ValueError(f"{start:g} is not before the end of the song, {left:.2f} s")
+            left = song and left - start
+        repeat = d.get("repeat", False)
+        if not isinstance(repeat, bool):
+            faults.append(f"{where}.repeat: must be true or false, not {json.dumps(repeat)}")
+        with faults.at(f"{where}.length"):
+            if d.get("length") is not None:
+                length = _number(d["length"], .1)
+                if film is not None and at < film < at + length - .05:
+                    raise ValueError(f"the music would go on to {at + length:.2f} s, and the film ends at {film:.2f} s. Leave length out, and it ends with the film")
+                if song and left < length - .05 and not repeat:
+                    raise ValueError(f'the song has only {left:.2f} s from there. "repeat": true plays it again')
+        with faults.at(f"{where}.fade"):
+            fade = _pair(d.get("fade", [0, 0]), "[in, out] in seconds")
+            lasts = min([x for x in (length, left if not repeat else None) if x is not None], default=math.inf)
+            if sum(fade) > lasts + .05:
+                raise ValueError(f"{fade[0]:g} and {fade[1]:g} are longer than the music, {lasts:.2f} s")
+        for k in whole:
+            with faults.at(f"{where}.{k}"):
+                whole[k] = _number(d.get(k, whole[k]), 0, 100)
+        if len(faults) == found:
+            out.append(music.Piece(path, song, at, start, length, whole["level"], fade, repeat, whole["duck"]))
+    return out
+
+
 def _small(size):
     k = min(1, 960 / max(size))
     w, h = (max(4, round(v * k / 4)) * 4 for v in size)
@@ -338,17 +393,17 @@ def _shot(faults, i, d, clip, q, common, size, preview, fast=False):
 
 def check(data, folder=".", size=None, preview=False, only=None, fast=False):
     """The Plan of what `load` gave, or ValueError with a line for everything that is wrong and where.
-    folder: that of the file. size: in place of the project's. preview: small and quick. only: names of shots. fast: the graphics chip encodes"""
+    folder: that of the file. size: in place of the project's, for the shots in `only` if given. preview: small and quick. only: names of shots. fast: the graphics chip encodes"""
     from . import cli
-    faults = _Faults()
-    if faults.names("project", data, ["instant", "clip", "size", "options", "shots"]):
+    faults, songs, film, own = _Faults(), [], 0, None
+    if faults.names("project", data, ["instant", "clip", "size", "options", "shots", "music"]):
         if data.get("instant") != VERSION:
             faults.append(f"instant: must be {VERSION}, the version of the format")
         with faults.at("size"):
             if (given := data.get("size")) is not None:
                 if not isinstance(given, str):
                     raise ValueError(f'must be text such as "3840x2160", not {json.dumps(given)}')
-                size = size or cli.size(given)
+                own = cli.size(given)
         clip = None
         with faults.at("clip"):
             if not isinstance(data.get("clip"), str):
@@ -360,23 +415,30 @@ def check(data, folder=".", size=None, preview=False, only=None, fast=False):
                 clip = stitcher.Clip.open(path)
             except (ValueError, KeyError, IndexError, NotImplementedError, OSError, subprocess.CalledProcessError) as e:
                 raise ValueError(f"cannot open {path}: {e}") from None
-        shots = data.get("shots")
+        shots, chosen = data.get("shots"), lambda i, d: not only or isinstance(d, dict) and d.get("name", f"shot{i + 1}") in only
         if not isinstance(shots, list) or not shots:
             faults.append("shots: must be a list with at least one shot")
         elif clip:
             q = _parser(clip.photo)
             common = _options(faults, "options", q, data.get("options", {}), True)
-            shots = [_shot(faults, i, d, clip, q, common, size, preview, fast) for i, d in enumerate(shots)]
-            seen = {}
+            shots = [_shot(faults, i, d, clip, q, common, size if size and chosen(i, d) else own, preview, fast) for i, d in enumerate(shots)]
+            seen, film = {}, 0
             for i, s in enumerate(shots):
                 if s and isinstance(s.name, str) and seen.setdefault(s.name, i) != i:
                     faults.append(f"shots[{i}].name: {s.name!r} is the name of shots[{seen[s.name]}] too")
+            for s in shots if all(shots) else ():
+                s.before, film = film, film + s.frames
+        if data.get("music") and clip:
+            if clip.photo:
+                faults.append("music: a photo makes pictures, and those have no sound")
+            else:
+                songs = pieces_of_music(faults, data["music"], folder, float(film / Fraction(clip.rate)) if film and not faults else None)
     if faults:
         raise ValueError("\n".join(faults))
     for name in only or ():
         if name not in seen:
             raise ValueError(f"no shot is called {name!r}; there are {', '.join(seen)}")
-    return Plan(clip, [s for s in shots if not only or s.name in only])
+    return Plan(clip, [s for s in shots if not only or s.name in only], songs, film)
 
 
 # ---- the film
@@ -415,7 +477,7 @@ def render(plan, out, join=None, progress=None, note=None):
             step()
         else:
             with watch.awake(lambda text: once(f"{path.name}: {text}")):
-                _film(cli, plan.clip, shots, path, step, once, alone=not join)
+                _film(cli, plan, shots, path, step, once, alone=not join)
     return [path for path, _ in films]
 
 
@@ -429,7 +491,8 @@ def _settled(cli, shot, clip, note, start=0, count=0):
     return a, c
 
 
-def _film(cli, clip, shots, path, step, note, alone):
+def _film(cli, plan, shots, path, step, note, alone):
+    clip, place = plan.clip, lambda frame: round(frame * export.RATE / Fraction(plan.clip.rate))
     if alone and len(shots[0].pieces) == 1 and len(only := shots[0].pieces[0]) == 1 and only[0].speed == 1 and only[0].first + only[0].many == clip.frames and not any(shots[0].fade):
         shots = [copy.copy(shots[0])]          # as `instant video` and the SDK end a clip
         shots[0].pieces = [[Stretch(only[0].first, only[0].many, again=max(0, export.length(clip) - clip.frames))]]
@@ -453,9 +516,10 @@ def _film(cli, clip, shots, path, step, note, alone):
         fifo, voice = Path(d, "pictures"), Path(d, "sound.m4a")
         if system.FIFOS:
             os.mkfifo(fifo)
-        loud = any(s.options.sound != "none" for s in shots)
-        if loud:
-            export.apart(_sound, clip, shots, voice)
+        loud = plan.music or any(s.options.sound != "none" for s in shots)
+        if loud:                               # a shot by itself has the music of its place in the film
+            before = shots[0].before if alone else 0
+            export.apart(_sound, clip, shots, voice, plan.music, place(before), place(max(plan.frames * alone, before + sum(s.frames for s in shots))))
         try:
             with export.film([*stitcher.tags(clip), *cli.coder(first, clip, ten, size)], clip, size, ten, loud and voice, new) as (give, writer):
                 for s, start, count, shown, a, c in jobs:
@@ -489,10 +553,40 @@ def _dimmed(data, k, size, ten, full_range):
     return np.concatenate([table[0][a[:luma]], table[1][a[luma:]]])
 
 
-def _sound(clip, shots, out):
-    """The sound of these shots, one after the other, to an .m4a. An edit of the sound, such as music, belongs between these two."""
+def _sound(clip, shots, out, pieces=(), first=0, film=0):
+    """The sound of these shots, one after the other, to an .m4a. pieces: of music, for a film of so many samples of which these are those from `first` on"""
     n = export.samples(clip, sum(s.frames for s in shots))
-    export.encode_sound(_blocks(_played(clip, shots), n), out)
+    blocks = _blocks(_played(clip, shots), n)
+    if pieces:
+        talking = _talking(clip, shots, n) if any(p.duck for p in pieces) else None
+        blocks = music.mixed(blocks, [_blocks(p.played(first, n, film, talking), n) for p in pieces], out.with_suffix(".raw"))
+    export.encode_sound(blocks, out)
+
+
+def over(a, start):
+    """For `instant video`: what makes the sound of its frames from `start` on, with these options"""
+    return functools.partial(_over, argparse.Namespace(sound=a.sound, sound_level=a.sound_level), start)
+
+
+def _over(a, start, clip, _, total, out):
+    _sound(clip, [Shot("all", None, None, [[Stretch(start, total)]], (0, 0), a, Fraction(clip.rate))], out)
+
+
+def _quiet(s, t):
+    return t.speed > LOUD or s.options.sound == "none"
+
+
+def _talking(clip, shots, n):
+    """How much people talk, 0 to 1, at every FRAMEth of the n samples. Where the clip is not heard nobody does"""
+    talk, out, at = music.talk(clip), np.zeros(n // export.FRAME + 1, bool), 0
+    for s, t in ((s, t) for s in shots for p in s.pieces for t in p):
+        a, b = (round(f * export.RATE / Fraction(clip.rate)) for f in (at, at + len(t.shown)))
+        at += len(t.shown)
+        if not _quiet(s, t) and s.options.sound_level:
+            i = np.arange(-(-a // export.FRAME), min(-(-b // export.FRAME), len(out)))
+            k = ((i * export.FRAME - a) * float(t.speed) + t.first * export.RATE / float(Fraction(clip.rate))) / export.FRAME
+            out[i] = talk[np.minimum(k.astype(int), len(talk) - 1)]
+    return music.eased(out)
 
 
 def _played(clip, shots):
@@ -503,7 +597,7 @@ def _played(clip, shots):
     for i, (s, t) in enumerate(parts):
         first, at = place(at), at + len(t.shown)
         n, done = place(at) - first, 0
-        silent = t.speed > LOUD or s.options.sound == "none"
+        silent = _quiet(s, t)
         whole = -(-n // export.FRAME) * export.FRAME
         source = (np.zeros((export.FRAME, 2), "<f4") for _ in range(0, whole, export.FRAME)) if silent else export.raw_sound(clip, t.first, whole, float(t.speed))
         for a in source:
@@ -514,7 +608,7 @@ def _played(clip, shots):
                 k = np.minimum(k, x / SOFT)
             if i < len(parts) - 1:
                 k = np.minimum(k, (n - x) / SOFT)
-            yield a * k[:, None].astype("<f4")
+            yield a * (k * (s.options.sound_level / 100))[:, None].astype("<f4")
             done += len(a)
 
 

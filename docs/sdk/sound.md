@@ -1,7 +1,7 @@
 # Sound of a video export
 
 Part of [what the SDK does](README.md), step 14c. In our code: `export.raw_sound` (steps 1 to 3 and the length), `export.encode_sound` (step 5).
-The raw samples go from one to the other in blocks of 1024, 48 kHz stereo float; an edit such as mixing in music belongs between them.
+The raw samples go from one to the other in blocks of 1024, 48 kHz stereo float; our own [music](../own/music.md) is mixed in between them.
 
 ## Steps
 

@@ -274,6 +274,8 @@ def parser():
     g.add_argument("--10bit", dest="ten_bit", action="store_true", help="10 bit H.265, for a 10 bit clip")
     g.add_argument("--sound", choices=SOUND, default="sdk", metavar="HOW", help="%(choices)s; default sdk\nsdk encodes it as the SDK does, copy keeps the clip's")
     g.add_argument("--progress", action="store_true", help="for programs: print a line for every frame")
+    g = q.add_argument_group("sound level", "our own, not the SDK's; music is for project files")
+    add(g, "--sound-level", type=percent, default=100, metavar="N", help="of the clip's own sound, 0 to 100, the default\nA part of the amplitude: 50 is clearly quieter, 10 is faint")
     clip_options(q)
 
     q = command("edit", "edit", "write a project file for a clip or photo", "clip.insv -o plan.json", more="Write a project file for a clip or photo, to be changed and rendered; see docs/projects.md.")

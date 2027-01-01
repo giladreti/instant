@@ -250,8 +250,8 @@ def on_gpu(options, clip, ten):
     return ["-init_hw_device", f"vaapi=va:{DEVICE}"], f",scale=in_range={span}:out_range={span},format={'p010le' if ten else 'nv12'},hwupload=derive_device=vaapi"
 
 
-def sound(*a):
-    apart(_sound, *a)
+def sound(*a, make=None):
+    apart(make or _sound, *a)
 
 
 def apart(job, *a):
@@ -263,7 +263,7 @@ def apart(job, *a):
 
 
 def _sound(clip, start, frames, out):
-    """The clip's sound as the SDK encodes it, to the .m4a file `out`. The SDK mixes music in between these two."""
+    """The clip's sound as the SDK encodes it, to the .m4a file `out`. The SDK mixes music in between these two, and so does project._sound."""
     encode_sound(raw_sound(clip, start, samples(clip, frames)), out)
 
 

@@ -23,7 +23,7 @@ video a.insv o.mp4 --exp 5 --no-den --parallax-model f --sdk-colorplus --sdk-def
 find a.insv|find a.insv --at 2 --from 1 --to 3 --no-shapes --json -o x --picture p.png --width 100 --plain --direction-lock|track a.insv --at .3 --yaw -170 --pitch 20 -o k.json
 track a.insv --at 1 --yaw 0 --pitch 0 -ok.json --box 10x20 --fill 50 --calm 2 --within 3 --track t --from 1 --to 2 --size 640x480 --accessory nd-filter --no-flowstate|sheet a.insv s.jpg|sheet a.insv s.jpg --rows 2 --columns 3 --up=-30 --start 1 --end 2
 suggest a.insv -o p.json --shots 3 --length 4|player a.mp4|player a.mp4 -o b.html --play|date a.insv b.insp|date a.insv --set=-1d12h --write|date a.insv --undo|web|web dir --out o --port 0 --sdk /s --parallax-model f""".replace("\n", "|").split("|")
-REFUSED = """|vidoe|info|frames a.insv|video a.insv o.mp4 --size 5x5|video a.insv o.mp4 --size 1025x512|video a.insv o.mp4 --defringe 101|video a.insv o.mp4 --stitch glue|video a.insv o.mp4 --sizze 2x2|video a.insv o.mp4 --de 3
+REFUSED = """|vidoe|info|frames a.insv|video a.insv o.mp4 --size 5x5|video a.insv o.mp4 --size 1025x512|video a.insv o.mp4 --defringe 101|video a.insv o.mp4 --sound-level 101|video a.insv o.mp4 --stitch glue|video a.insv o.mp4 --sizze 2x2|video a.insv o.mp4 --de 3
 track a.insv --at 1|track a.insv --at 1 --yaw 0 --pitch 0 -o k --box 0x5|sheet a.insv s.jpg --rows 61|sheet a.insv s.jpg --columns 2|date|date a.insv --set 2026 --undo|photo a.insp a.jpg --start 3|web --port x|track a.insv --at 1 --yaw 0 --pitch 0 -o k --calm -1""".replace("\n", "|").split("|")
 
 

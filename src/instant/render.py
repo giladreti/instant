@@ -427,13 +427,13 @@ def tags(clip):
 def video(clip, size, out, start=0, count=None, options=None, stabilise=True, workers=None, stitch="optflow", fusion=False, sound="sdk", ten=False, progress=None, passes=(), last=(), lock=False, look=None, denoise=False, shell=False, deflicker=None, lamp=None):
     """Render `count` frames from frame `start` to a video. The pictures and the sound are those of the SDK's own export; its last
     picture comes twice, so ours does too when it runs to the end of the clip.
-    options: ffmpeg's for the encoder, in place of the SDK's (export.encoder). sound: sdk (encoded as the SDK does), copy or none.
+    options: ffmpeg's for the encoder, in place of the SDK's (export.encoder). sound: sdk (encoded as the SDK does), copy or none, or a function of its own in place of export._sound.
     ten: 10 bit video, for a 10 bit clip; others give 8 bits, as in the SDK. passes, lock, look, shell, lamp: as for `frames`. last: what its
     first YUV form goes through; see `_chain`. denoise: makes 10 bits of a 10 bit clip
     in any case, as in the SDK. deflicker: sdkdeflicker.step, comes after it. progress(n) is called with the number of frames under way."""
     if clip.photo:
         raise ValueError("a photo makes no video")
-    if sound not in export.SOUND:
+    if not callable(sound) and sound not in export.SOUND:
         raise ValueError(f"sound must be one of {', '.join(export.SOUND)}")
     ten = (ten or denoise) and clip.ten_bit
     _run(clip, size, out, start, count, [*tags(clip), *(export.encoder(clip, ten=ten) if options is None else options)], stabilise, workers, stitch, fusion, True, passes, progress, sound, ten, lock, look, [s for s in (blockdenoise.step(clip, size, start) if denoise else None, deflicker) if s], shell, last, lamp)
@@ -684,8 +684,8 @@ def _run(clip, size, out, start, count, options, stabilise, workers, stitch, fus
             total = export.length(clip) - start if count == left else count
             device, there = export.on_gpu(options, clip, ten)
             inputs, plain = [*_seek(clip, start), "-i", str(clip.path)], options           # for its sound and what it says about itself
-            if sound == "sdk":
-                export.sound(clip, start, total, d / "sound.m4a")
+            if sound == "sdk" or callable(sound):
+                export.sound(clip, start, total, d / "sound.m4a", make=None if sound == "sdk" else sound)
                 inputs, options = [*inputs, "-i", str(d / "sound.m4a")], ["-map", "2:a", "-c:a", "copy", *options]
             elif sound == "copy":
                 options = ["-map", "1:a:0?", "-c:a", "copy", *options]

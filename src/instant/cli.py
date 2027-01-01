@@ -219,9 +219,19 @@ def video(a):
         say(a, "10 bit H.265, as the clip has 10 bits and denoise or the like is on")
     if a.ten_bit and not ten:
         say(a, "the clip has 8 bits, and so will the video")
+    voice = sound(a, c, count)
     with watch.awake(lambda text: say(a, text)):
         bar(0, count)
-        render.video(c, a.size, a.out, a.start, count, coder(a, c, ten, a.size), sound=a.sound, progress=lambda n: bar(n + 1, count), **pictures(a, c, a.start, count, look, ten))
+        render.video(c, a.size, a.out, a.start, count, coder(a, c, ten, a.size), sound=voice, progress=lambda n: bar(n + 1, count), **pictures(a, c, a.start, count, look, ten))
+
+
+def sound(a, c, count):
+    """What render.video is told about the sound: the words of --sound, or what mixes it"""
+    if a.sound_level == 100:
+        return a.sound
+    if a.sound == "copy":
+        raise ValueError("copied sound cannot be made quieter: leave out --sound copy")
+    return a.sound if a.sound == "none" else project.over(a, a.start)
 
 
 def edit(a):
@@ -255,6 +265,9 @@ def check(a):
     film = plan(a)
     for s in film.shots:
         print(f"{s.name}: " + (f"a picture, {s.size[0]}x{s.size[1]}" if film.clip.photo else f"{s.seconds:.2f} s, {s.size[0]}x{s.size[1]}" + (f", {len(s.pieces)} pieces" if len(s.pieces) > 1 else "")))
+    for p in film.music:
+        first, last = (t / export.RATE for t in p.span(round(film.frames * export.RATE / Fraction(film.clip.rate))))
+        print(f"music {p.path.name}: {first:.2f} to {last:.2f} s of the film, level {p.level}" + (f", {p.duck} % quieter while people talk" if p.duck else ""))
 
 
 def draw(a):

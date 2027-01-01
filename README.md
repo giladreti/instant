@@ -104,7 +104,7 @@ plan shots, check the framing and render.
 - **Denoise, defringe, and one exposure for both lenses,** on by default.
 - **Fog on the lens** is measured and taken off. **Flickering lamps** can be evened out (so far tested on simulated light only).
 - **Colour:** eleven sliders, `--enhance natural` or `vivid`, which look at the picture first, and the looks HDR and black and white.
-- **10 bit** video, H.264 or H.265, and the clip's sound.
+- **10 bit** video, H.264 or H.265, and the clip's sound, with [music under it](docs/projects.md#music) if you like.
 
 ## Rendered on the graphics chip
 
