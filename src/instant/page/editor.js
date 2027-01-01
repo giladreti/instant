@@ -566,7 +566,7 @@ async function openProject(name){
  try{const d=fromProject(await api(`/api/project/${C.id}/${encodeURIComponent(name)}`));({shots,P}=d);projectName=name;sel=0;selK=-1;undoStack=[];redoStack=[];setDirty(false);named();seek(shots[0].start);refresh();fitCanvas();info();Objects.load()}catch(e){say(e.message,6000)}}
 
 // ---- output size and render
-const SHAPES=[["Landscape 16:9",16,9,[2160,1440,1080,720]],["Portrait 9:16",9,16,[2160,1080]],["Square",1,1,[2160,1080]],["Landscape 4:3",4,3,[2160,1080]],["Portrait 4:5",4,5,[2160,1080]]];
+const SHAPES=[["Landscape 16:9",16,9,[2160,1440,1080,720]],["Portrait 9:16",9,16,[2160,1080]],["Square",1,1,[2160,1080]],["Landscape 4:3",4,3,[2160,1080]],["Portrait 3:4",3,4,[2160,1080]],["Portrait 4:5",4,5,[2160,1080]]];
 function buildSizes(){
  const s=shot(),four=x=>Math.round(x/4)*4,box=$("size"),now=(s.sphere?"sphere:":"flat:")+(s.sphere?P.sphereSize:P.size);
  const groups=SHAPES.map(([t,a,b,levels])=>el("optgroup",{label:t},...levels.map(l=>{const w=a>=b?four(l*a/b):l,h=a>=b?l:four(l*b/a);return new Option(`${w} x ${h}`+(a===16?` (${l===2160?"4K":l+"p"})`:""),`flat:${w}x${h}`)})));
