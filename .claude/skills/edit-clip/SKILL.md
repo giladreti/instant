@@ -144,7 +144,7 @@ instant web /folder/with/clips --out OUT               # http://127.0.0.1:8360/,
 ```
 
 Start it in the background and give the person the address; if the port is taken, the editor may be running already, so use another `--port` and never stop theirs. In the editor a clip's
-projects are under Info. They drag the picture to aim, steer while it plays, cut on the timeline and press Save. **Read the file again before you change it**: it may hold their
+projects are under the round i beside Help. They drag the picture to aim, steer while it plays, cut on the timeline and press Save. **Read the file again before you change it**: it may hold their
 work by then, and they must reload the project in the editor to see yours.
 
 ## What to choose

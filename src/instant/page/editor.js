@@ -60,7 +60,7 @@ function doRedo(){if(redoStack.length){undoStack.push(snapshot());restore(redoSt
 const draftKey=path=>"draft."+path;
 let keeping;
 function setDirty(d){
- dirty=d;$("dirty").textContent=d?"unsaved changes":"";document.title=(d?"* ":"")+C.name+" - instant";$("undo").disabled=!undoStack.length;$("redo").disabled=!redoStack.length;
+ dirty=d;$("dirty").textContent=d?"unsaved":"";document.title=(d?"* ":"")+C.name+" - instant";$("undo").disabled=!undoStack.length;$("redo").disabled=!redoStack.length;
  clearTimeout(keeping);if(d)keeping=setTimeout(keep,400);else store.set(draftKey(C.path),null)}
 function keep(){clearTimeout(keeping);if(C&&dirty)store.set(draftKey(C.path),JSON.stringify({project:{shots,P},name:projectName,T,sel}))}
 addEventListener("pagehide",keep);
@@ -533,7 +533,7 @@ $("suggest").onclick=async()=>{
  const tick=()=>{if(proposing!==me)return;note(`Looking for movement … ${clock((performance.now()-me.since)/1000)}`);setTimeout(tick,500)};tick();let j=null,said="";
  try{j=await api("/api/suggest/"+c.id,{});if(j.stopped){j=null;said="Stopped."}}catch(e){said="No shots: "+e.message+"."}
  proposing=null;$("suggeststop").hidden=true;
- if(j){c.projects.unshift(j);if(C===c){await openProject(j.name);said=(projectName===j.name?`"${j.name}" is a new project`:`"${j.name}" is saved; open it under Info`)+` with ${j.shots} shot${j.shots===1?"":"s"} where something moves. That is all it looks for: watch each one before you render.`}else said=`"${j.name}" was made for another clip.`}
+ if(j){c.projects.unshift(j);if(C===c){await openProject(j.name);said=(projectName===j.name?`"${j.name}" is a new project`:`"${j.name}" is saved; open it under the round i`)+` with ${j.shots} shot${j.shots===1?"":"s"} where something moves. That is all it looks for: watch each one before you render.`}else said=`"${j.name}" was made for another clip.`}
  note(said);$("suggesting").hidden=!said;$("suggest").disabled=false};
 $("suggeststop").onclick=()=>api("/api/suggest/stop",{}).catch(e=>say(e.message));
 
@@ -624,9 +624,9 @@ function jobRow(j){
 
 // ---- everything on the page that follows the project
 function refresh(){if(!C||!shots.length)return;buildShots();shotForm();if(!C.photo)buildCuts();refreshKeys();buildFlat();buildLook();buildFix();buildSizes();buildFilm();Sound.build();$("zshot").className=zoomShot?"on":"";$("zclip").className=zoomShot?"":"on";geometryFor(shot())}
-function showTab(n){for(const t of document.querySelectorAll(".tab"))t.classList.toggle("on",t.id==="tab-"+n);for(const b of document.querySelectorAll("[data-tab]"))b.classList.toggle("on",b.dataset.tab===n);$("rmid").scrollTop=0;store.set("tab",n);Sound.show()}
+function showTab(n){for(const t of document.querySelectorAll(".tab"))t.classList.toggle("on",t.id==="tab-"+n);for(const b of document.querySelectorAll("[data-tab]"))b.classList.toggle("on",b.dataset.tab===n);$("rmid").scrollTop=0;$("infobtn").setAttribute("aria-pressed",n==="info");if(n!=="info")store.set("tab",n);Sound.show()}
 function buildEditor(){
- for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>{showTab(b.dataset.tab);if(C&&b.dataset.tab==="objects")Objects.load()};showTab(document.getElementById("tab-"+store.get("tab"))?store.get("tab"):"timeline");
+ for(const b of document.querySelectorAll("[data-tab]"))b.onclick=()=>{showTab(b===$("infobtn")&&b.classList.contains("on")?store.get("tab")||"timeline":b.dataset.tab);if(C&&b.dataset.tab==="objects")Objects.load()};showTab(document.getElementById("tab-"+store.get("tab"))?store.get("tab"):"timeline");
  $("sease").append(...Object.entries(MOVES).map(([k,t])=>new Option(t,k)),new Option("mixed: set per keyframe below",""));$("sease").lastChild.disabled=true;
  const names={yaw:["Left / right","Degrees, more is to the right. In project files and on the command line: yaw"],pitch:["Up / down","Degrees, more is up. In project files and on the command line: pitch"],roll:["Roll","The camera turned to the left, in degrees (roll)"],fov:["Field of view","Degrees from top to bottom. In project files and on the command line: fov"],distance:["Distance","How far the camera stands behind the centre: more squeezes more of the world in (distance)"]};
  for(const n of TURNS)angleSet[n]=slider($("angles"),names[n][0],LIMITS[n],v=>setAngles({[n]:v}),names[n][1]);

@@ -1,6 +1,6 @@
 # The recording date
 
-For a camera whose clock was wrong. **`instant date` is the only command that writes to camera files**, and only with `--write`. The web page does the same under Info: it shows the change, and writes only after a click that confirms exactly that one, one clip at a time and not while a render uses the clip.
+For a camera whose clock was wrong. **`instant date` is the only command that writes to camera files**, and only with `--write`. The web page does the same under the round i beside Help: it shows the change, and writes only after a click that confirms exactly that one, one clip at a time and not while a render uses the clip.
 
 ```bash
 uv run instant date VID_*.insv                                # when they were recorded; changes nothing

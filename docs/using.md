@@ -53,7 +53,7 @@ Only this computer can reach the page, and it loads nothing from the internet.
 - **Colours show at once** while you move a slider; the exact picture follows when you let go. "Before | after" (key B) puts a line across the picture: the original on the left, colours and corrections on the right.
 - **Lens fog** (Corrections) takes off the veil of a fogged lens. The page first measures the lenses, some seconds for every ten seconds of a clip, and keeps the result. The draft does not show it, full quality does.
 - **Looks** (Color & effects): HDR, and black and white, with a strength, after enhance and before the colours ([looks](own/looks.md)). They need full quality; the draft plays without them, and says so.
-- **Contact sheet:** the button ▦ on a card, or in Info, shows the whole clip in one picture.
+- **Contact sheet:** the button ▦ on a card, or under i, shows the whole clip in one picture.
 - **Suggest shots: movement** (Timeline) writes a new project with shots where something moves, and opens it. It finds movement, not what is interesting. A project that is there is never written over.
 - **Play as a sphere:** the link beside a finished render of the whole sphere. Drag to look around, wheel to zoom out to a small world.
 - Click a keyframe on the timeline and the panel shows that one alone; click beside it and the shot is back.
@@ -64,12 +64,12 @@ Only this computer can reach the page, and it loads nothing from the internet.
   `uv sync --extra sound`, then `uv run tools/sound/model.py` ([how](own/sound.md)). "Add music ..." takes a song from your computer and keeps a copy in `projects/music`. A strip under the timeline shows the film with its
   shots and the song's waveform. Drag the song to move it, its ends to trim it. It plays along when the speaker beside Play is on. Every volume has a speaker, too: a click silences it, another brings back what it was. "Quieter while
   people talk" turns the music down by 70 %. Under More: where in the song to start, its length, repeating it, and another song.
-- Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Sound, Corrections, Info. The buttons 16:9, 4:3, 1:1, 3:4 and 9:16 on the picture set its shape, so that you aim at what you will get (upright it shows as much from side to side as it did from top to bottom, and more above and below); codec, sound and all sizes are at the bottom beside Render. Both hold for the whole project. A new project is a flat 1920x1080 view; for a 360° video choose
+- Tabs: Timeline (shots, cuts, speed, fades, keyframes), View, Color & effects, Sound, Corrections. The round **i** beside Help shows what the file is and its projects, and closes again. The buttons 16:9, 4:3, 1:1, 3:4 and 9:16 on the picture set its shape, so that you aim at what you will get (upright it shows as much from side to side as it did from top to bottom, and more above and below); codec, sound and all sizes are at the bottom beside Render. Both hold for the whole project. A new project is a flat 1920x1080 view; for a 360° video choose
   "Whole sphere" under View. Help lists the keys.
 - The page says left / right and up / down where project files and the command line say `yaw` and `pitch`; the tooltips name both.
 - **Save** writes a [project file](projects.md) to `projects` in the `--out` folder, the same as `instant render` takes. Renders go to `--out` too, in a folder for each project, and never replace a file.
 - Card pictures and small copies are kept in `~/.cache/instant`, small copies up to 1 GB; delete it whenever you like. Your clips are only read, with one exception, which asks first:
-- **Recording date** (Info) corrects the date inside a camera file after a wrong clock. It shows the change, writes only exactly that when you confirm it, one clip at a time, and can take it back ([how](date.md)).
+- **Recording date** (under i) corrects the date inside a camera file after a wrong clock. It shows the change, writes only exactly that when you confirm it, one clip at a time, and can take it back ([how](date.md)).
 
 ## Small tools
 
