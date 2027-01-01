@@ -4,7 +4,7 @@ Five rounds of work: 27 December 2026, from "The first round" on, 28 December, "
 
 ## 31 December: a third less than the SDK, or a third of it
 
-A quiet computer, middle of three. "Before" is commit d98cfd3. The short exports ran by turns, but for the 23.5 and the 7.4, which are from three hours earlier; of the long ones "before", "now" and the SDK are three series of the same night. Seconds, 5760x2880:
+A quiet computer, middle of three. "Before" is the commit "Decode on the chip for lamp flicker, too". The short exports ran by turns, but for the 23.5 and the 7.4, which are from three hours earlier; of the long ones "before", "now" and the SDK are three series of the same night. Seconds, 5760x2880:
 
 | | before | now | SDK |
 |---|---|---|---|
@@ -46,7 +46,7 @@ It needs 64 ms a frame on the rested computer, 6 of the 9 s of the short `--plai
 
 ## 30 December, second round: looks, lamps, films and single pictures
 
-Measured as in the round below; "before" is commit b362268. Seconds, middle of three:
+Measured as in the round below; "before" is the commit "Ctrl-C ends an export at once". Seconds, middle of three:
 
 | X4, 250 frames, one export after another | before | now |
 |---|---|---|
@@ -92,7 +92,7 @@ picture. Vivid takes 24 ms of the chip a frame, of which 4 could go.
 
 ## 30 December: everything in our own process
 
-A quiet night (others below 0.25 threads in every run), versions by turns, order swapped every second round, middle of three. "Before" is commit b3d590c. Seconds:
+A quiet night (others below 0.25 threads in every run), versions by turns, order swapped every second round, middle of three. "Before" is the commit "Walkthrough film, its script and the program that makes it". Seconds:
 
 | X4 | before | now | now, `--fast` | SDK |
 |---|---|---|---|---|
@@ -141,7 +141,7 @@ Rust (Python itself takes hardly any time: the loops are in C or on the chip).
 ## Against the SDK
 
 The X4 clip, 95 frames, 5760x2880, optical flow, FlowState, sound: `MediaSDKTest` with its software decoder and encoder, and `instant video --plain`. By turns, the order swapped in the second of three
-rounds, with all places of the queue held so that nothing else heavy ran. "Before" is commit 2c05d14, "now" 9a03f9e.
+rounds, with all places of the queue held so that nothing else heavy ran. "Before" is the commit "Defringe corrects the lens's colour shift", "now" a state shortly before "Stitch in our own process".
 
 | | runs that count | wall, middle | wall, all runs | processor (user + sys), middle |
 |---|---|---|---|---|

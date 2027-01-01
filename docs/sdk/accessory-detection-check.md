@@ -101,7 +101,7 @@ ND filters (14 to 16 on X5, 21 on X4 Air) come only from the note with hall 5..8
 
 # Phase 2: against `docs/sdk/accessories.md` and the branch `accessory-auto`
 
-Everything above was committed (a0e7bc2) before the other document and code were opened. Compared: commits 0d4072d and 58fd775 of `accessory-auto` (`guess.py` is the same in both).
+Everything above was committed before the other document and code were opened. Compared: `guess.py` as it was on 28 December 2026.
 
 ## What I had wrong or open
 

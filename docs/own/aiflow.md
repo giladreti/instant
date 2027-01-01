@@ -46,7 +46,7 @@ the result goes into a lens map of 200x100 points, 1.8 degrees apart. An edge be
 | S2M2, S | CC BY-NC 4.0 | tried, worse here |
 | Fast-FoundationStereo | code: NVIDIA, research only; NVIDIA's own C-Fast weights: NVIDIA Open Model Agreement, commercial use allowed | C-Fast tried, not better, 32 s a frame |
 | FoundationStereo | non-commercial | not run: its authors call the fast version over 10 times faster, so minutes a frame here |
-| semi-global matching, own code after Hirschmueller 2008 | ours | tried, needs no model; tears near things without texture, so not kept (commit 40b2a39 has it) |
+| semi-global matching, own code after Hirschmueller 2008 | ours | tried, needs no model; tears near things without texture, so not kept |
 | [NeuFlow v2](https://github.com/neufieldrobotics/NeuFlow_v2) | Apache-2.0 | not tried: general flow, searches two directions where one is known |
 | RAFT, SEA-RAFT, WAFT (BSD-3), RAFT-Stereo, IGEV, Fast-ACVNet, UniMatch (MIT), CREStereo (Apache-2.0) | permissive code | not tried: larger, or older than the first |
 
