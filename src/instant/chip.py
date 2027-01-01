@@ -97,9 +97,10 @@ def left(why):
         raise ValueError(f"no stitch in our own process: {why}")
 
 
-# A forked process must not tidy up what is left of an export here: it would give the driver's pictures back through the same file, and take them from this process
+# A forked process must not tidy up what is left of an export here: it would give the driver's pictures back through the same file, and take them from this process, or the driver
+# ends it. The collector is off during the fork, as Python's threading, which comes before us in the child, can set it off
 if hasattr(os, "register_at_fork"):
-    os.register_at_fork(after_in_child=gc.freeze)
+    os.register_at_fork(before=gc.disable, after_in_parent=gc.enable, after_in_child=lambda: (gc.freeze(), gc.enable()))
 
 
 def start(*a, **k):

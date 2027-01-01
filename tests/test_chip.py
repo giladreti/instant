@@ -148,6 +148,21 @@ assert os.waitpid(child, 0)[1] == 0; gc.collect(); print("well")"""
     r = subprocess.run([sys.executable, "-c", text, made["shaking"], tmp_path / "o"], capture_output=True, text=True, timeout=60, env={**os.environ, "INSTANT_STITCH": "own"})
     assert r.returncode == 0 and "well" in r.stdout, r.stderr
 
+def test_nothing_is_collected_during_a_fork():
+    """Whenever the collector's turn comes: Python's own work after a fork can bring it on, before chip.py is asked"""
+    text = """import gc, os; from instant import chip
+class Left:
+    def __del__(self): os.getpid() == here or os._exit(7)
+here, ends, kept = os.getpid(), set(), []
+for n in range(1940, 2000):
+    gc.collect(); gc.disable(); gc.set_threshold(2000); a = Left(); a.a = a; del a
+    while gc.get_count()[0] < n: kept.append([])
+    gc.enable(); child = os.fork()
+    if not child: os._exit(0 if gc.isenabled() else 8)
+    ends.add(os.waitpid(child, 0)[1])
+print(ends, gc.isenabled())"""
+    r = subprocess.run([sys.executable, "-c", text], capture_output=True, text=True, timeout=60); assert r.stdout == "{0} True\n", r.stdout + r.stderr
+
 def looked(file):
     """The whole file without what it says about its greatest bitrate, and its decoded pictures"""
     b = re.sub(rb"(btrt.{4}).{4}", rb"\1", open(file, "rb").read(), flags=re.S)
