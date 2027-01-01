@@ -1,6 +1,7 @@
 """The web server without rendering, and the page in a browser with a made-up clip"""
 import http.client
 import json
+import math
 import shutil
 import sys
 import threading
@@ -488,7 +489,9 @@ def test_shape_buttons(film, monkeypatch, tmp_path):
             state = "[P.size,$('size').value,cv.clientWidth/cv.clientHeight,[...$('shapes').children].filter(x=>x.classList.contains('on')).map(x=>x.textContent).join()]"
             def is_(size, on):
                 got = b.js(state); w, h = map(int, size.split("x")); assert got[:2] == [size, f"flat:{size}"] and abs(got[2] - w / h) < .01 and got[3] == on, got
-            is_("1920x1080", "16:9"); b.click("[data-shape='9:16']"); is_("1080x1920", "9:16"); assert b.js("toProject().size") in ("1080x1920", [1080, 1920]); b.shot(tmp_path / "tall.png")
+            fov = lambda: b.js("shots[0].keys[0].fov"); first = fov(); wide = 2 * math.degrees(math.atan(math.tan(math.radians(first / 2)) * 16 / 9))
+            is_("1920x1080", "16:9"); b.click("[data-shape='9:16']"); is_("1080x1920", "9:16"); assert abs(fov() - wide) < 1e-6          # as wide now as it was high
+            b.click("[data-shape='16:9']"); assert abs(fov() - first) < 1e-6; b.click("[data-shape='9:16']"); assert b.js("toProject().size") in ("1080x1920", [1080, 1920]); b.shot(tmp_path / "tall.png")
             b.click("[data-shape='1:1']"); is_("1080x1080", "1:1"); b.choose("#size", "flat:2160x3840"); is_("2160x3840", "9:16"); b.click("[data-shape='16:9']"); is_("3840x2160", "16:9")
             b.choose("#size", "flat:1440x1080"); is_("1440x1080", ""); b.click("#undo"); is_("3840x2160", "16:9")
             b.click("[data-shape='1:1']"); b.choose("#size", "sphere:5760x2880"); assert b.js(state)[3] == "" and b.js("shot().sphere"); b.click("[data-shape='9:16']"); is_("2160x3840", "9:16"); assert not b.js("shot().sphere")

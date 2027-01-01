@@ -573,7 +573,11 @@ function buildSizes(){
  groups.push(el("optgroup",{label:"Whole sphere, 360°"},...L.sizes.map(w=>new Option(`${w} x ${w/2} (360°)`,`sphere:${w}x${w/2}`))));box.replaceChildren(...groups);
  if(![...box.options].some(o=>o.value===now))box.prepend(new Option(now.split(":")[1].replace("x"," x ")+" (as in the project)",now));box.value=now;
  const[w,h]=P.size.split("x");for(const b of $("shapes").children){const[x,y]=b.dataset.shape.split(":"),on=!s.sphere&&Math.abs(w/h*y/x-1)<.01;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)}}
-function setSize(k,v){change(()=>{shot().sphere=k==="sphere";P[k==="sphere"?"sphereSize":"size"]=v});fitCanvas();thumbList()}
+function setSize(k,v){change(()=>{
+ if(k==="flat"){                         // what is seen along the shorter side stays, as if a phone were turned. fov is from top to bottom
+  const short=z=>{const[w,h]=z.split("x");return Math.min(1,w/h)},q=short(P.size)/short(v);
+  if(Math.abs(q-1)>1e-6)for(const s of shots)for(const n of s.keys)n.fov=clamp(2/RAD*Math.atan(Math.tan(n.fov*RAD/2)*q),10,170)}
+ shot().sphere=k==="sphere";P[k==="sphere"?"sphereSize":"size"]=v});fitCanvas();thumbList()}
 for(const b of $("shapes").children)b.onclick=()=>{          // the shorter side stays, and with it how fine the picture is
  const[x,y]=b.dataset.shape.split(":").map(Number),n=Math.min(...P.size.split("x")),f=v=>Math.round(v/4)*4;setSize("flat",x>=y?`${f(n*x/y)}x${n}`:`${n}x${f(n*y/x)}`)};
 $("size").onchange=()=>setSize(...$("size").value.split(":"));
