@@ -67,7 +67,7 @@ addEventListener("pagehide",keep);
 const unsaved=c=>store.get(draftKey(c.path))!==null;
 function leave(){
  if(!C)return;stopAll();Sound.leave();keep();sessions.set(C.id,{doc:snapshot(),undoStack,redoStack,dirty,name:projectName,T,sel});
- C=null;clearTimeout(stillTimer);if(wanted)wanted.stop.abort();wanted=null;queue=[];for(const v of[video,v3]){v.removeAttribute("src");v.load()}}
+ C=null;clearTimeout(stillTimer);if(wanted)wanted.stop.abort();wanted=null;queue=[];tileQueue=[];busy=null;for(const v of[video,v3]){v.removeAttribute("src");v.load()}}
 function named(){$("title").textContent=(dirty&&!projectName?"New project: ":"Project: ")+(projectName||C.name.replace(/\.\w+$/,""))}
 async function save(name){
  try{

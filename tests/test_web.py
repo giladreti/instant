@@ -267,6 +267,19 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
         s.shutdown(); s.server_close(); app.close()
 
 
+@pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
+def test_small_pictures_after_leaving(film, monkeypatch, tmp_path):
+    """A clip left while one of its small pictures is being made: when it is opened again they are made as before"""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache")); monkeypatch.setenv("INSTANT_DECODE", "cpu"); monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config")); folder = tmp_path / "clips"; folder.mkdir()
+    for n in "ab": shutil.copy(film, folder / f"{n}.insv")
+    s, app = web.server(folder, tmp_path / "out", 0); threading.Thread(target=s.serve_forever, daemon=True).start(); there = "C&&haveSmall&&tableReady&&turns&&seen>=0&&tiles.size&&!tileQueue.length&&!queue.length&&!busy"
+    try:
+        with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/#0") as b:
+            b.wait("C&&shots.length", 40); b.js("store.set('pq','0')||($('pq').value='0')"); b.wait(there, 40)
+            assert b.js("tileQueue=[{frame:v3.currentTime<.3?15:3,view:viewAt(T),ratio:ratio(),done(){}}];nextThumb();const at_work=!!busy;leave();location.hash='';at_work"); b.wait("!$('clips').hidden"); b.js("location.hash='#0'"); b.wait(there, 30); assert not b.errors
+    finally:
+        s.shutdown(); s.server_close(); app.close()
+
 def ring(lon, lat, n=16):
     """The outline of a mark, as docs/tracking.md has one"""
     v = np.radians(synthetic.RADIUS); return [[round(float(np.degrees(np.radians(lon) + np.arctan2(np.sin(u) * np.sin(v), np.cos(v) * np.cos(np.radians(lat)) - np.sin(v) * np.sin(np.radians(lat)) * np.cos(u)))), 3),
