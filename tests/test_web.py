@@ -251,8 +251,9 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             x = r[0] + r[2] * b.js("(([a,b])=>(.4-a)/(b-a))(range())"); b.drag((x, r[1] + 76), (x, r[1] + 76), steps=1)                                               # a keyframe clicked there is alone in the panel
             assert b.js("[selK,$('onekey').offsetHeight>0,$('theshot').offsetHeight,$('onename').textContent]") == [1, True, 0, "Keyframe 2 of 2"]
             b.key("Escape"); assert b.js("[selK,$('onekey').offsetHeight,$('theshot').offsetHeight>0]") == [-1, 0, True]
-            b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.wait("lattice.includes('exposure')&&lookTable()"); b.key("b"); time.sleep(.4); side = lambda x: (f"(p=>(gl.readPixels(cv.width*{x},cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p[1]))(new Uint8Array(4))")
-            left = b.js(side(.4)); b.js("setSplit(.2)"); b.wait(f"{side(.4)}<{.7 * left}"); assert not b.js("$('line').hidden"); b.key("b"); b.click("#undo"); assert b.js("split===null&&$('line').hidden||null") is not None
+            side = lambda x: (f"(p=>(gl.readPixels(cv.width*{x},cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p[1]))(new Uint8Array(4))"); left = b.js(side(.4))
+            b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.wait("lattice.includes('exposure')&&lookTable()"); b.wait(f"{side(.4)}<{.93 * left}"); b.key("b"); b.wait(f"{side(.4)}>{.97 * left}")
+            b.js("setSplit(.2)"); b.wait(f"{side(.4)}<{.93 * left}"); assert not b.js("$('line').hidden"); b.key("b"); b.click("#undo"); assert b.js("split===null&&$('line').hidden||null") is not None
             assert b.js("$('bar').clientHeight") < 50
             keys = b.js("JSON.stringify(toProject().shots[0].keys)")
             b.click("#lib"); b.wait("document.querySelector('.tag.warn')"); b.js("location.hash='#0'"); b.wait("C&&shots.length"); assert b.js("[dirty,shot().keys.length]") == [True, 2]     # left without saving
