@@ -157,7 +157,7 @@ From:
 
 ## 11. The end: 2:48.0, 16 s
 
-The finished picture; back, and it is the sphere with ten rings, one for each step; they close to a point; hush; title.
+The finished picture; the eye goes back in one move, out through the glass, and the picture is a sphere with ten rings, one for each step; they close to a point; hush; title.
 
 - 3:00.0 to 3:03.9: "Two circles in. One film out."
 

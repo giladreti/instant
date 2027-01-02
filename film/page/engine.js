@@ -28,7 +28,9 @@ export const scene = new THREE.Scene(), FAR = 2600;
 export const camera = new THREE.PerspectiveCamera(2 * Math.atan(H / 2 / FAR) / D2R, W / H, 4, 20000);
 // where the viewer stands and looks to; without anything, where a pixel of the screen is a pixel at z = 0
 export const eye = (x = 0, y = 0, z = FAR, tx = x, ty = y, tz = 0, roll = 0) => { camera.position.set(x, y, z); camera.up.set(Math.sin(roll * D2R), Math.cos(roll * D2R), 0); camera.lookAt(tx, ty, tz); camera.updateMatrixWorld(); };
-camera.updateProjectionMatrix(); eye();
+// how large it is seen: as from `f` pixels before the screen. FAR is the lens of the film, less is wider
+export const zoom = (f = FAR) => { camera.fov = 2 * Math.atan(H / 2 / f) / D2R; camera.updateProjectionMatrix(); };
+zoom(); eye();
 const time = { value: 0 }, night = { value: 1 }, glowAt = { value: new THREE.Vector4(0, 0, .5, 1) };
 
 const full = (material, order) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material); m.frustumCulled = false; m.renderOrder = order; scene.add(m); return m; };
@@ -128,20 +130,20 @@ export function seenAt(v, view, aspect) {
   return [p.x * k / aspect, p.y * k, -p.z > (view.d ? -.6 : .02)];
 }
 
-// a glass ball that shows a panorama on its inside. turn is a Quaternion
+// a glass ball that shows a panorama on its inside. turn is a Quaternion. From its middle it is the flat picture of lens(); uGlass 0 takes the shine and the near side away
 export function ball(tex, o = {}) {
-  const g = new THREE.Group(), u = { m: { value: tex }, uA: { value: 1 }, uOut: { value: .16 }, uGrid: { value: 0 }, uDim: { value: 1 }, uT: time, uSeen: { value: 0 }, uMark: { value: 0 }, uV: { value: new THREE.Matrix3() }, uS: { value: new THREE.Vector2(1, 1) }, uD: { value: 0 }, ...(o.uniforms || {}) }, geo = new THREE.SphereGeometry(1, 128, 64);
+  const g = new THREE.Group(), u = { m: { value: tex }, uA: { value: 1 }, uOut: { value: .16 }, uGlass: { value: 1 }, uGrid: { value: 0 }, uDim: { value: 1 }, uT: time, uSeen: { value: 0 }, uMark: { value: 0 }, uV: { value: new THREE.Matrix3() }, uS: { value: new THREE.Vector2(1, 1) }, uD: { value: 0 }, ...(o.uniforms || {}) }, geo = new THREE.SphereGeometry(1, 128, 64);
   for (const side of [THREE.BackSide, THREE.FrontSide]) {
     const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side, uniforms: u,
       vertexShader: `varying vec3 d, e, n; void main(){ d = position; n = normalMatrix * normal; vec4 v = modelViewMatrix * vec4(position, 1.); e = v.xyz; gl_Position = projectionMatrix * v; }`,
-      fragmentShader: COMMON + `varying vec3 d, e, n; uniform sampler2D m; uniform float uA, uOut, uGrid, uDim, uT, uSeen, uMark, uD; uniform mat3 uV; uniform vec2 uS; ${o.head || ''}
+      fragmentShader: COMMON + `varying vec3 d, e, n; uniform sampler2D m; uniform float uA, uOut, uGlass, uGrid, uDim, uT, uSeen, uMark, uD; uniform mat3 uV; uniform vec2 uS; ${o.head || ''}
         void main(){ vec3 v = normalize(d), N = normalize(n), V = normalize(-e); float f = pow(max(0., 1. - abs(dot(N, V))), 3.); vec4 c = vec4(atMap(m, v).rgb * uDim, 1.); { ${o.code || ''} }
           if (uSeen > 0.) { vec3 P = v * uV; float q = uD - P.z; vec2 s = abs(P.xy) / max(q, 1e-4) / uS; float k = step(1e-4, q) * smoothstep(1.01, .99, max(s.x, s.y)); float h = smoothstep(.35, .5, abs(fract(gl_FragCoord.x * .022 + gl_FragCoord.y * .022) - .5));
             c.rgb *= mix(1., mix(.16, 1.08, k), uSeen); c.rgb = mix(c.rgb, mix(vec3(.05, .06, .09) + h * vec3(.16, .18, .24), c.rgb * vec3(.82, .72, .52) + vec3(.07, .045, .0), k), uMark); }
           vec2 g = vec2(atan(v.x, -v.z), asin(v.y)) * 57.29578, w = fwidth(g); if (w.x > 20.) w.x = .2; vec2 l = 1. - smoothstep(vec2(0.), w * 1.4, abs(g - floor(g / 30. + .5) * 30.)); l.x *= step(abs(g.y), 81.);
           c.rgb = mix(c.rgb, vec3(1.), uGrid * .5 * max(l.x, l.y));
-          ${side === THREE.BackSide ? 'gl_FragColor = vec4(c.rgb + vec3(.10, .16, .34) * f, uA * c.a);' : `vec3 L = normalize(vec3(-.45, .75, .5)); float s = pow(max(dot(reflect(-L, N), V), 0.), 60.);
-          gl_FragColor = vec4(c.rgb * mix(.55, 1., smoothstep(.2, .85, uOut)) + vec3(.30, .44, .95) * f * .9 + s * .5, uA * c.a * clamp(uOut + f * .55 + s * .4, 0., 1.));`} }` }));
+          ${side === THREE.BackSide ? 'gl_FragColor = vec4(c.rgb + vec3(.10, .16, .34) * f * uGlass, uA * c.a);' : `vec3 L = normalize(vec3(-.45, .75, .5)); float s = pow(max(dot(reflect(-L, N), V), 0.), 60.);
+          gl_FragColor = vec4(c.rgb * mix(.55, 1., smoothstep(.2, .85, uOut)) + vec3(.30, .44, .95) * f * .9 + s * .5, uA * uGlass * c.a * clamp(uOut + f * .55 + s * .4, 0., 1.));`} }` }));
     m.renderOrder = (o.order ?? 5) + (side === THREE.FrontSide ? 1 : 0); m.frustumCulled = false; g.add(m);
   }
   g.u = u; g.visible = false; scene.add(g);
@@ -230,7 +232,7 @@ export const fly = (t, peak, long = 1.4, much = 1) => { const x = (t - peak) / (
 export async function show(draw, t, parts = 1) {
   renderer.setRenderTarget(sum); renderer.setClearColor(0, 0); renderer.clear();
   for (let i = 0; i < parts; i++) {
-    const s = t + (i / parts - .25) * (parts > 1 ? .5 / FPS : 0); time.value = s; night.value = 1; halo(0, 0, .6, 0); fade(1); flash(0); clean(0); soft(0); rush(0); eye(); scene.traverse(o => { if (o.parent === scene && o.renderOrder > -100 && o.renderOrder < 900 || o.isGroup) o.visible = false; });
+    const s = t + (i / parts - .25) * (parts > 1 ? .5 / FPS : 0); time.value = s; night.value = 1; halo(0, 0, .6, 0); fade(1); flash(0); clean(0); soft(0); rush(0); zoom(); eye(); scene.traverse(o => { if (o.parent === scene && o.renderOrder > -100 && o.renderOrder < 900 || o.isGroup) o.visible = false; });
     for (const c of [glow, ink]) c.clearRect(0, 0, W, H);
     await draw(s); lit.tex.needsUpdate = true; composer.render(); part.m.value = composer.readBuffer.texture; part.k.value = 1 / parts; add(sum);
   }
