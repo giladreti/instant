@@ -1,6 +1,6 @@
 "use strict";
 // The room takes its tint from the clip: the hue of the sky overhead, and for what is pressed the strongest other hue near the horizon. Taken from a small picture
-// of the whole sphere that the server makes with the card's. On the page with all clips, and under Color & effects (style.css), it is neutral
+// of the whole sphere that the server makes with the card's. The page with all clips keeps the light of the clip last seen, and takes that of the one pointed at. Under Color & effects (style.css) it is neutral
 function lightOf(image){
  const c=el("canvas",{width:96,height:48}),g=c.getContext("2d",{willReadFrequently:true});g.drawImage(image,0,0,96,48);const d=g.getImageData(0,0,96,48).data,hue=e=>(Math.atan2(e[2],e[1])/RAD+360)%360;
  const bins=(from,to)=>{                                 // 24 hues in oklab, each with its chroma summed up

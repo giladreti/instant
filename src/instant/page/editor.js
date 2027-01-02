@@ -101,7 +101,7 @@ async function openClip(id){
  P.music??=[];dirty=left?left.dirty:!!kept;named();
  document.body.classList.remove("loading");if(C.photo&&$("tab-sound").classList.contains("on"))showTab("timeline");
  cardStrip=null;tiles.clear();tileQueue=[];{const i=new Image();i.onload=()=>{if(mine()&&!C.photo)cardStrip=i};i.src="/api/strip/"+id;const a=new Image();a.onload=()=>{if(mine())tint(a)};a.onerror=()=>{if(mine())tint(null)};a.src="/api/around/"+id}
- $("orb").src="/api/around/"+id;buildAccessories();info();fitCanvas();refresh();loadSmall(id,mine);pollJobs();Objects.load();Sound.load()}
+ $("orb").src=L.clips[id]&&L.clips[id].planet?"/api/planet/"+id:"/api/strip/"+id;buildAccessories();info();fitCanvas();refresh();loadSmall(id,mine);pollJobs();Objects.load();Sound.load()}
 async function loadSmall(id,mine){
  if(C.photo){
   try{const b=await createImageBitmap(await(await ok(fetch("/api/small/"+id))).blob());if(mine()&&gl){put(texSmall,b);haveSmall=true;seen=0;nextThumb()}}catch(e){if(mine())say(e.message)}return}

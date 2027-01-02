@@ -40,12 +40,12 @@ uv run instant render plan.json --join film.mp4                  # --preview: sm
 
 ## The web page
 
-`instant web FOLDER` shows every clip and photo of a folder as a card; move the mouse over a card to run through the clip, click it to edit. `instant web CLIP` opens the editor at once.
+`instant web FOLDER` shows every clip and photo of a folder as a small world; move the mouse over one and it opens into its pictures, from the clip's beginning to its end; click it to edit. `instant web CLIP` opens the editor at once.
 Only this computer can reach the page, and it loads nothing from the internet.
 
-- **Folder page:** three sizes of cards, order by date or length, a filter, and a star for favourites. Stars are kept in `~/.config/instant/favourites.json`, never with your clips. Files that cannot be read are
+- **Folder page:** the small worlds are made once for each clip, in the background, with more contrast in fog and dusk so that you can tell clips apart. Three sizes, order by date or length, a filter, and a star for favourites. Stars are kept in `~/.config/instant/favourites.json`, never with your clips. File name and camera stand below each. Files that cannot be read are
   folded away at the end.
-- **Render several clips:** tick them and press "Render projects". All their saved projects are rendered, one after another; a failure does not stop the rest, and a list says what was made, what failed and what was
+- **Render several clips:** tick them (the box appears when you point at one) and press "Render projects". All their saved projects are rendered, one after another; a failure does not stop the rest, and a list says what was made, what failed and what was
   left out. Clips without a project are left out. Nothing is replaced: if a project was rendered before, the page asks first, and new files lie beside the old ones.
 - **Aim** by dragging the picture, zoom with the wheel. Paused, that sets a keyframe at the playhead. While the clip plays it steers: the way is recorded as keyframes until you let go.
 - What plays is a **draft** from the camera's small copy (`.lrv`; without one, a copy is made when you open the clip). When the picture stands still, **full quality** replaces it after some seconds: the same
@@ -68,7 +68,7 @@ Only this computer can reach the page, and it loads nothing from the internet.
   `uv sync --extra sound`, then `uv run tools/sound/model.py` ([how](own/sound.md)). "Add" beside Music takes a song from your computer, or one used before, and keeps a copy in `projects/music`. The lane at the foot of the timeline is the whole film
   with the song's waveform. Click it to go there, drag the song to move it, its ends to trim it. It plays along when the speaker beside Play is on. Every volume has a speaker, too: a click silences it, another brings back what it was. "Quieter while
   people talk" turns the music down by 70 %. Under More: where in the song to start, its length, and repeating it.
-- **The line at the top** is for the whole project: the round picture goes back to all clips; beside it the name and whether it is saved, then Save (the small arrow: under another name), the shape, Look around, Before | after, undo and redo, Info, Help, Render. Rest the mouse on anything to read what it does.
+- **The line at the top** is for the whole project: the small world goes back to all clips; beside it the name and whether it is saved, then Save (the small arrow: under another name), the shape, Look around, Before | after, undo and redo, Info, Help, Render. Rest the mouse on anything to read what it does.
 - **The line under the picture** plays, sets keyframes and marks a cut: one button (key I) at the first frame to leave out, the other (O) where the picture comes back. Then "Cut out" (X) and "Keep only" stand above the stretch on the timeline.
   The dots at its end hold what is set once: stay in the shot, lines for thirds, steering carries on, dragging sets keyframes, and how good the paused picture is.
 - Tabs at the side: Timeline (shots, cuts, speed, fades, keyframes), View, Objects, Color & effects, Sound, Corrections. The round **i** beside Help shows what the file is and its projects, and closes again. The buttons 16:9, 4:3, 1:1, 3:4 and 9:16 set the picture's shape, so that you aim at what you will get (upright it shows as much from side to side as it did from top to bottom, and more above and below); all sizes, codec and sound are under Render. Both hold for the whole project. A new project is a flat 1920x1080 view; for a 360° video choose

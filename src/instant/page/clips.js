@@ -2,30 +2,41 @@
 // The clips of the folder as cards, and which of the two pages is open: the address ends in #N for clip N.
 const cards=new Map(),ticked=new Set();
 // pictures are only loaded for cards that are in sight, or nearly
-const eye=new IntersectionObserver(l=>{for(const e of l)if(e.isIntersecting){e.target.near=true;e.target.paint();if(e.target.painted)eye.unobserve(e.target)}},{rootMargin:"300px"});
+const eye=new IntersectionObserver(l=>{for(const e of l)if(e.isIntersecting){e.target.near=true;e.target.paint();if(e.target.painted&&e.target.round)eye.unobserve(e.target)}},{rootMargin:"300px"});
 function card(c){
- const strip=el("div",{className:"strip"}),none=el("div",{className:"none"}),len=el("span",{className:"len"}),pos=el("span",{className:"pos"}),pic=el("div",{className:"pic"},strip,none,len,pos);
- const name=el("b"),line=el("small"),tags=el("div",{className:"tags"}),open=el("button",{className:"open",onclick:()=>{location.hash="#"+c.id}},pic,el("div",{className:"meta"},name,line,tags));
+ const strip=el("div",{className:"strip"}),world=el("div",{className:"world"}),none=el("div",{className:"none"}),bar=el("i"),pic=el("div",{className:"pic"},el("div",{className:"seen"},strip,world,el("span",{className:"pos"},bar)),none);
+ const name=el("b"),line=el("small"),tags=el("span",{className:"tags"}),open=el("button",{className:"open",onclick:()=>{fly(b);location.hash="#"+c.id}},pic,el("div",{className:"meta"},name," ",tags,line));
  const sheet=iconButton("sheet","Contact sheet: "+c.name,()=>showSheet(c.id,b.clip.name),{className:"sheetbtn",title:"Contact sheet: all of it in one picture"});
  const tick=el("input",{type:"checkbox",onchange:()=>{tick.checked?ticked.add(c.id):ticked.delete(c.id);showPicked()}}),star=el("button",{className:"star",innerHTML:icon("star"),onclick:async()=>{
   const on=!b.clip.favourite;b.clip.favourite=on;b.fill(b.clip);try{await api("/api/favourite/"+c.id,{on})}catch(e){b.clip.favourite=!on;b.fill(b.clip);$("count").textContent=e.message;return}if($("stars").classList.contains("on"))showCards()}});
  const b=el("div",{className:"card"},open,el("label",{className:"tick",title:"Tick to render its projects together with others"},tick),sheet,star),at=k=>strip.style.backgroundPosition=100*k/(L.thumbs-1)+"% 0";
  b.dataset.id=c.id;
  // the mouse across the picture runs through the clip, or looks round a photo
- open.onmousemove=e=>{const r=pic.getBoundingClientRect(),u=clamp((e.clientX-r.left)/r.width,0,.999);at(Math.floor(u*L.thumbs));pos.style.width=100*u+"%"};
- open.onmouseleave=()=>{at(b.clip.photo?0:2);pos.style.width="0"};
- b.paint=()=>{if(b.near&&!b.painted&&b.clip.strip){b.painted=true;strip.style.backgroundImage=`url(/api/strip/${c.id})`;at(b.clip.photo?0:2)}};
+ open.onmousemove=e=>{const r=strip.parentNode.getBoundingClientRect(),u=clamp((e.clientX-r.left)/r.width,0,.999);at(Math.floor(u*L.thumbs));bar.style.width=100*u+"%"};
+ open.onmouseleave=()=>{at(b.clip.photo?0:2);bar.style.width="0"};
+ // the keyboard has no place across the picture: it runs by itself
+ let run;open.onfocus=()=>{if(!open.matches(":focus-visible")||matchMedia("(prefers-reduced-motion:reduce)").matches)return;let k=b.clip.photo?0:2;clearInterval(run);run=setInterval(()=>at(k=(k+1)%L.thumbs),700)};
+ open.onblur=()=>{clearInterval(run);at(b.clip.photo?0:2)};
+ b.paint=()=>{if(b.near&&!b.round&&b.clip.planet){b.round=true;const img=new Image();img.onload=()=>{world.style.backgroundImage=`url(${img.src})`;b.classList.add("planet")};img.src=`/api/planet/${c.id}`}
+  if(b.near&&!b.painted&&b.clip.strip){b.painted=true;strip.style.backgroundImage=`url(/api/strip/${c.id})`;at(b.clip.photo?0:2)}};
  b.fill=c=>{
   b.clip=c;const day=/^(long|short)$/.test($("sort").value)&&c.date?c.date+" ":"";
-  open.title=c.error||c.name;name.textContent=c.time?day+c.time.slice(0,5)+(c.photo?" photo":""):c.name;
-  line.textContent=[c.time?c.name:"",c.camera,c.error?"":megabytes(c.mb)].filter(Boolean).join(", ");len.textContent=c.photo?"photo":c.seconds?clock(c.seconds):"";len.hidden=!len.textContent;
+  const tag=(t,k,title="")=>el("span",{className:"tag "+(k||""),textContent:t,title}),p=c.projects,n=p.length===1&&p[0].shots;
+  line.parentNode.title=c.error||[c.name,c.camera,megabytes(c.mb)].filter(Boolean).join(", ");open.setAttribute("aria-label",["Open "+c.name,c.time&&day+c.time.slice(0,5),c.photo?"photo":c.seconds&&clock(c.seconds),c.camera,c.error&&"cannot be read",p.length&&plural(p.length,"project"),unsaved(c)&&"unsaved changes"].filter(Boolean).join(", "));name.textContent=c.time?day+c.time.slice(0,5):c.name;
+  line.textContent=[c.time?c.name:"",c.camera].filter(Boolean).join(", ");
   b.paint();none.textContent=c.error?"no picture":c.bad?"no pictures: "+c.bad:c.strip?"":"making pictures …";none.hidden=!none.textContent;
-  const tag=(t,k)=>el("span",{className:"tag "+(k||""),textContent:t}),p=c.projects,n=p.length===1&&p[0].shots;
-  tags.replaceChildren(...[c.error&&tag("cannot be read","bad"),unsaved(c)&&tag("unsaved changes","warn"),p.length&&tag(p.length>1?p.length+" projects":`project: ${n} ${c.photo?"picture":"shot"}${n===1?"":"s"}`,"plan")].filter(Boolean));
+  tags.replaceChildren(...[c.photo?"photo":c.seconds?clock(c.seconds):"",c.error&&tag("cannot be read","bad"),p.length&&tag(plural(p.length,"project"),"plan",n?plural(n,c.photo?"picture":"shot"):""),unsaved(c)&&tag("unsaved changes","warn")].filter(Boolean).flatMap((x,i)=>i?[" · ",x]:[x]));
   tick.checked=ticked.has(c.id);tick.setAttribute("aria-label","Tick "+c.name);b.classList.toggle("ticked",tick.checked);
   star.className="star"+(c.favourite?" on":"");star.title=c.favourite?"A favourite: click to take the star away":"Make it a favourite";star.setAttribute("aria-label","Favourite: "+c.name);star.setAttribute("aria-pressed",!!c.favourite);
   b.classList.toggle("now",!!C&&C.id===c.id)};
  return b}
+// the room takes the light of the clip that is pointed at
+let glow;$("days").addEventListener("pointerover",e=>{const k=e.target.closest(".card");if(!k||k.contains(e.relatedTarget))return;clearTimeout(glow);const c=cards.get(+k.dataset.id).clip;if(c.planet)glow=setTimeout(()=>{const i=new Image();i.onload=()=>{if(!$("clips").hidden&&k.matches(":hover"))tint(i)};i.src="/api/around/"+c.id},250)});
+// the chosen one grows into the picture of the editor
+function fly(b){
+ const strip=b.querySelector(".strip"),r=strip.parentNode.getBoundingClientRect();if(!b.clip.planet||matchMedia("(prefers-reduced-motion:reduce)").matches)return;
+ const f=el("div",{id:"fly"});Object.assign(f.style,{left:r.x+"px",top:r.y+"px",width:r.width+"px",height:r.height+"px",backgroundImage:strip.style.backgroundImage,backgroundSize:"600% 100%",backgroundPosition:strip.style.backgroundPosition});document.body.append(f);
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{const s=$("stage").getBoundingClientRect(),h=Math.min(s.height,s.width*9/16),w=h*16/9;if(!s.width){f.remove();return}Object.assign(f.style,{left:s.x+(s.width-w)/2+"px",top:s.y+(s.height-h)/2+"px",width:w+"px",height:h+"px",opacity:0})}));setTimeout(()=>f.remove(),900)}
 const plural=(n,one,many=one+"s")=>`${n} ${n===1?one:many}`;
 let shownCards=[],layout="";
 function showCards(){
@@ -41,15 +52,15 @@ function showCards(){
  for(const c of list){
   const head=byTime?c.date||"Reading …":c.seconds?"Clips by length":c.photo?"Photos":"Reading …";if(!parts.has(head))parts.set(head,[]);
   cards.get(c.id).fill(c);parts.get(head).push(c.id)}
- const now=JSON.stringify([[...parts],broken.map(c=>c.id)]);if(now!==layout||!all.length){layout=now;                        // otherwise the page would lose its focus while cards fill
-  $("days").replaceChildren(...all.length?[...parts].flatMap(([d,l])=>[el("h2",{textContent:d}),el("div",{className:"grid"},...l.map(i=>cards.get(i)))]).concat(broken.length?[brokenBox(broken)]:[]):[el("p",{className:"dim",textContent:stars&&!q&&!L.clips.some(c=>c.favourite)?"No favourites yet: click the star of a card.":"No clip matches."})])}
+ const years=new Set(list.map(c=>(c.date||"").slice(0,4))).size>1,now=JSON.stringify([[...parts],years,broken.map(c=>c.id)]);if(now!==layout||!all.length){layout=now;                        // otherwise the page would lose its focus while cards fill
+  $("days").replaceChildren(...all.length?[...parts].flatMap(([d,l])=>[el("h2",{textContent:/^\d/.test(d)?new Date(d+"T12:00").toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",...(years?{year:"numeric"}:{})}).replace(",",""):d,title:/^\d/.test(d)?d:""}),el("div",{className:"grid"},...l.map(i=>cards.get(i)))]).concat(broken.length?[brokenBox(broken)]:[]):[el("p",{className:"dim",textContent:stars&&!q&&!L.clips.some(c=>c.favourite)?"No favourites yet: click the star of a card.":"No clip matches."})])}
  showPicked()}
 let brokenOpen=false;
 function brokenBox(l){                                   // such as the camera's own small pictures in its folder MISC
  const d=el("details",{open:brokenOpen,ontoggle:()=>brokenOpen=d.open},el("summary",{textContent:`${plural(l.length,"file")} that cannot be read`}),el("div",{className:"grid"},...l.map(c=>cards.get(c.id))));return d}
 $("stars").onclick=()=>{const on=$("stars").classList.toggle("on");$("stars").setAttribute("aria-pressed",on);showCards()};
 $("sort").value=store.get("sort")||"old";if(!$("sort").value)$("sort").value="old";$("sort").onchange=()=>{store.set("sort",$("sort").value);showCards()};
-function cardSize(k){$("days").style.setProperty("--card",({s:220,l:500}[k]||330)+"px");for(const b of $("sizes").children)b.classList.toggle("on",b.dataset.size===k);store.set("cards",k)}
+function cardSize(k){$("days").style.setProperty("--card",({s:160,l:320}[k]||220)+"px");for(const b of $("sizes").children)b.classList.toggle("on",b.dataset.size===k);store.set("cards",k)}
 for(const b of $("sizes").children)b.onclick=()=>cardSize(b.dataset.size);cardSize(["s","l"].includes(store.get("cards"))?store.get("cards"):"m");
 
 // a card that gets the focus must not lie under the bars
@@ -87,24 +98,24 @@ async function pollBatch(){
  clear();
  if(left)batching=setTimeout(pollBatch,1000)}
 $("batchstop").onclick=async()=>{await api("/api/batch/cancel",{}).catch(e=>$("batchsum").textContent=e.message);pollBatch()};
-let again,asked="";
+let again,asked="";const unmade=c=>!c.strip||c.planet===undefined;
 function wantPictures(){                                  // what is in sight and has none yet is made first
- const l=[...cards.values()].filter(b=>!b.clip.strip&&!b.clip.bad&&!b.clip.error).map(b=>[b.getBoundingClientRect(),b]).filter(([r])=>r.width&&r.bottom>0&&r.top<innerHeight).sort((a,b)=>a[0].top-b[0].top||a[0].left-b[0].left).map(([,b])=>b.clip.id),now=JSON.stringify(l);
+ const l=[...cards.values()].filter(b=>unmade(b.clip)&&!b.clip.bad&&!b.clip.error).map(b=>[b.getBoundingClientRect(),b]).filter(([r])=>r.width&&r.bottom>0&&r.top<innerHeight).sort((a,b)=>a[0].top-b[0].top||a[0].left-b[0].left).map(([,b])=>b.clip.id),now=JSON.stringify(l);
  if(l.length&&now!==asked){asked=now;api("/api/want",{clips:l}).catch(()=>{})}}
 
 async function readFolder(){
  clearTimeout(again);
  try{L=await api("/api/clips")}catch(e){$("count").textContent=e.message;again=setTimeout(readFolder,3000);return}
  if($("clips").hidden)return;
- showCards();wantPictures();if(L.clips.some(c=>!c.error&&!c.strip&&!c.bad))again=setTimeout(readFolder,1200)}
+ showCards();wantPictures();if(L.clips.some(c=>!c.error&&!c.bad&&unmade(c)))again=setTimeout(readFolder,1200)}
 $("filter").oninput=showCards;
 async function route(){
  const n=/^#(\d+)$/.exec(location.hash);
  if(!n&&L.one){location.replace("#0");return}
  leave();$("clips").hidden=!!n;$("app").hidden=!n;
- if(n)await openClip(+n[1]);else{document.title="instant";tint(null);document.body.classList.remove("is-photo");await readFolder();pollBatch()}}
+ if(n)await openClip(+n[1]);else{document.title="instant";document.body.classList.remove("is-photo");await readFolder();pollBatch()}}
 $("lib").onclick=()=>{location.hash=""};
 (async()=>{
  try{L=await api("/api/clips")}catch(e){$("clips").hidden=false;$("count").textContent=e.message;return}
- $("where").textContent=L.folder;$("lib").hidden=L.one;
+ $("where").textContent=L.folder;document.querySelector("h1").title=L.folder;$("lib").hidden=L.one;
  buildEditor();addEventListener("hashchange",route);route()})();

@@ -53,6 +53,16 @@ def test_names(page):
     page.js("selK=-1;refreshKeys()")
 
 
+def test_planets(page):
+    """A clip is a small world; the mouse or the keyboard opens it into its pictures, and both go through them"""
+    page.js("location.hash=''"); page.wait("document.querySelectorAll('.card.planet .world[style*=url]').length===2"); assert page.js("L.clips.every(c=>c.strip&&c.planet)")
+    look = "(c=>[getComputedStyle(c.querySelector('.seen')).clipPath.includes('16.667%'),+getComputedStyle(c.querySelector('.world')).opacity,c.querySelector('.strip').style.backgroundPosition])(document.querySelector('.card[data-id=\"0\"]'))"
+    move = lambda x, y: page.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y); move(2, 2); page.js("document.activeElement.blur()"); page.wait(f"(l=>l[0]&&l[1]===1)({look})"); rest = page.js(look)[2]
+    x, y = page.middle(".card[data-id='0'] .pic"); move(x + 60, y); page.wait(f"(l=>!l[0]&&l[1]===0)({look})"); assert page.js(look)[2] != rest; move(2, 2); page.wait(f"(l=>l[0]&&l[1]===1)({look})"); assert page.js(look)[2] == rest
+    page.js("$('sizes').lastElementChild.focus()"); page.key("Tab"); page.wait(f"document.activeElement.matches('.open')&&(l=>!l[0]&&l[1]===0)({look})"); page.wait(f"{look}[2]!=='{rest}'"); page.js("document.activeElement.blur()"); page.wait(f"(l=>l[0]&&l[2]==='{rest}')({look})")
+    text = page.js("document.querySelector('.card[data-id=\"0\"]').textContent"); assert "a.insv" in text and page.js("L.clips[0].camera") in text and "0:0" in text
+
+
 def sized(b, w, h):
     b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False); b.wait(f"innerWidth==={w}")
 

@@ -232,7 +232,7 @@ class App:
         by = collections.defaultdict(list)
         for f, d in projects:
             by[self._about(f, d)].append(self._summary(f, d))
-        return {"clips": [{"id": i, "path": str(p), "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6), "photo": p.suffix.lower() == ".insp", **{k: bool(v) if k == "strip" else v for k, v in self.cards.get(i, {}).items()},
+        return {"clips": [{"id": i, "path": str(p), "name": p.name, "folder": p.parent.name, "mb": round(p.stat().st_size / 1e6), "photo": p.suffix.lower() == ".insp", **{k: bool(v) if k in ("strip", "planet") else v for k, v in self.cards.get(i, {}).items()},
                            "favourite": _mark(p) in stars, "projects": by.get(p.resolve(), [])} for i, p in enumerate(self.clips)],
                 "out": str(self.out), "folder": str(os.path.commonpath([p.parent for p in self.clips])), "one": self.one, "sizes": SIZES, "presets": PRESETS, "modes": {k: dataclasses.asdict(v) for k, v in view.MODES.items()}, "farthest": view.FARTHEST, "sliders": adjust.SLIDERS, "thumbs": draft.THUMBS,
                 "sdk": _has(sdknet.folder), "parallax": _has(parallax.model)}
@@ -251,14 +251,15 @@ class App:
         for line in p.stdout if p else ():
             d = json.loads(line)
             n = d.pop("n")
-            strip = d.pop("strip", None)
             with self.lock:
-                self.cards[n] = {**self.cards.get(n, {}), **d.pop("about", {}), **d, **({"strip": strip} if strip else {})}
+                self.cards[n] = {**self.cards.get(n, {}), **d.pop("about", {}), **d}
         if error := self._done(p):
             with self.lock:
                 for n in range(len(self.clips)):
                     if "strip" not in self.cards.get(n, {}) and not self.closing:
                         self.cards[n] = {"bad": error, **self.cards.get(n, {})}
+                    elif not self.closing:
+                        self.cards[n].setdefault("planet", "")
         draft.trim()
 
     def want(self, clips):
@@ -1211,8 +1212,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.listing())
         if parts[:2] == ["api", "clip"] and len(parts) == 3:
             return self.reply(app.about(self.index(parts[2])))
-        if len(parts) == 3 and parts[:2] == ["api", "strip"]:
-            return self.file(Path(app.cards[self.index(parts[2])]["strip"]), "image/jpeg")
+        if len(parts) == 3 and parts[0] == "api" and parts[1] in ("strip", "planet"):
+            if not (made := app.cards.get(self.index(parts[2]), {}).get(parts[1])):
+                raise KeyError(parts[1])
+            return self.file(Path(made), "image/jpeg")
         if len(parts) == 3 and parts[:2] == ["api", "around"]:
             return self.file(draft.around(app.clip(self.index(parts[2]))), "image/jpeg")
         if len(parts) == 3 and parts[:2] == ["api", "small"]:

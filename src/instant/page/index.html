@@ -3,15 +3,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css">
 </head><body>
 <div id="clips" hidden>
- <header><h1>Clips and photos</h1><span id="where" class="dim"></span><span id="count" class="dim" role="status"></span><span class="fill"></span>
+ <header><h1>Clips and photos</h1><span id="where" class="said"></span><span id="count" role="status"></span><span class="fill"></span>
   <button id="stars" aria-pressed="false" title="Show only the clips and photos with a star" data-i="star" class="quiet">Favourites</button>
-  <select id="sort" aria-label="Order"><option value="old">oldest first</option><option value="new">newest first</option><option value="long">longest first</option><option value="short">shortest first</option></select>
-  <span id="sizes" class="seg" role="group" aria-label="Size of the cards"><button data-size="s" title="Small cards" aria-label="Small cards">S</button><button data-size="m" title="Medium cards" aria-label="Medium cards">M</button><button data-size="l" title="Large cards" aria-label="Large cards">L</button></span>
-  <input id="filter" type="search" placeholder="Filter: name, date, camera, photo" aria-label="Filter the clips"></header>
+  <label class="find" data-i="search" title="For instance a part of the name, 2026-10, X4 or photo"><input id="filter" type="search" placeholder="Name, date, camera" aria-label="Filter the clips"></label>
+  <select id="sort" aria-label="Order"><option value="old">Oldest first</option><option value="new">Newest first</option><option value="long">Longest first</option><option value="short">Shortest first</option></select>
+  <span id="sizes" class="seg" role="group" aria-label="Size of the cards"><button data-size="s" title="Small cards" aria-label="Small cards">S</button><button data-size="m" title="Medium cards" aria-label="Medium cards">M</button><button data-size="l" title="Large cards" aria-label="Large cards">L</button></span></header>
  <div id="days"></div>
  <footer id="foot" hidden>
   <div id="batch" hidden><div class="row"><b id="batchsum" class="fill" role="status"></b><button id="batchstop">Cancel all</button><button id="batchclose">Close the list</button></div><div id="batchrows"></div></div>
-  <div id="pick" hidden><div class="row"><b id="picked"></b><button id="tickplans">Tick all with a project</button><button id="tickall">Tick all shown</button><button id="untick">Untick</button><span class="fill"></span><label class="ck" title="Unchecked, every shot becomes a file of its own"><input type="checkbox" id="joinall" checked> each project as one film</label><button id="renderall" class="pri">Render projects</button></div><p id="picknote" class="dim"></p></div>
+  <div id="pick" hidden><div class="row"><b id="picked"></b><button id="tickplans" title="Tick all with a project">All with a project</button><button id="tickall" title="Tick all that are shown">All shown</button><button id="untick" title="Untick all">None</button><label class="ck" title="Off, every shot becomes a file of its own"><input type="checkbox" id="joinall" checked><span>Each project as one film</span></label><button id="renderall" class="pri">Render projects</button></div><p id="picknote" class="dim"></p></div>
  </footer>
  <dialog id="ask"><p id="asktext" class="para"></p><div class="row"><button value="again" class="pri">Render them again</button><button value="leave">Leave them out</button><span class="fill"></span><button value="">Cancel</button></div></dialog>
 </div>

@@ -267,6 +267,19 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
         s.shutdown(); s.server_close(); app.close()
 
 
+def test_planets_are_made(film, monkeypatch, tmp_path):
+    """The small world of a card comes with its strip, or after all strips where those were there before; straight down is its middle"""
+    import subprocess, sys
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path)); other = tmp_path / "b.insv"; shutil.copy(film, other); files = [str(film), str(other)]
+    cards = lambda: [json.loads(l) for l in subprocess.run([sys.executable, "-m", "instant.draft", "cards", *files], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True, text=True).stdout.splitlines()]
+    said = lambda: [(d["n"], k) for d in cards() for k in ("strip", "planet", "bad") if k in d]
+    assert said() == [(0, "strip"), (0, "planet"), (1, "strip"), (1, "planet")]; clip = draft.readable(film); made = draft.planet_file(clip); picture = cv2.imread(str(made)); assert picture.shape == (draft.PLANET, draft.PLANET, 3)
+    both, n = draft.moment(clip, int((draft.REST + .5) / draft.THUMBS * clip.frames), None); flat = draft.picture(both, draft.table(clip), draft.turns(clip)[n], draft.view.View(pitch=-90., fov=132., distance=1.), (draft.PLANET, draft.PLANET))
+    m = draft.PLANET // 2; assert abs(picture[m - 4:m + 4, m - 4:m + 4].mean((0, 1)) - flat[m - 4:m + 4, m - 4:m + 4].mean((0, 1))).max() < 40
+    for f in (made, draft.planet_file(draft.readable(other))): f.unlink()
+    assert said() == [(0, "strip"), (1, "strip"), (0, "planet"), (1, "planet")] and made.is_file()
+
+
 def test_around(film, monkeypatch, tmp_path):
     """The small whole sphere for the page's tint: the front is its middle, up is at the top, and it is made once"""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path)); clip = draft.readable(film); made = draft.around(clip); all_round = cv2.imread(str(made)); assert all_round.shape == (96, 192, 3)

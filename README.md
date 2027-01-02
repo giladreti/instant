@@ -25,7 +25,7 @@ uv run instant video clip.insv out.mp4                 # or straight to a 5760x2
 
 ![The editor: a clip with two outlined objects, the list of objects, and the timeline](docs/media/editor.jpg)
 
-- **A folder of moving previews.** Run the mouse over a card to run through the clip; sort, filter, star, and render several projects in one go.
+- **A folder of small worlds.** Run the mouse over one, and it opens into its pictures and runs through the clip; sort, filter, star, and render several projects in one go.
 - **Steer while it plays.** Drag the picture and the way you look is recorded as keyframes. Or set keyframes one by one.
 - **A real timeline:** shots, cuts, speed, fades, one film out of many shots, undo.
 - **Music:** a song under the film, with its waveform to drag and trim; it goes down while people talk.

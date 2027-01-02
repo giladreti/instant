@@ -19,8 +19,8 @@ import numpy as np
 from . import accessory, flowstate, guess, gyro, meta, picture as pictures, probe, render, view
 
 F = np.float32
-REST = 2                                       # the picture a card shows untouched
 THUMBS, THUMB = 6, (480, 270)                  # pictures along a clip and their size
+REST, PLANET = 2, 400                          # the picture a card shows untouched, and the size of its small world
 LENS = 832                                     # pixels of one lens in the copy made here, as in the X4's own
 
 
@@ -232,6 +232,28 @@ def moment(clip, n, source):
     return frame(source, t) if source else np.hstack([cv2.resize(frame(clip.path, t, lens), (LENS, LENS), interpolation=cv2.INTER_AREA) for lens in (1, 0)]), n
 
 
+def planet_file(clip):
+    return folder(clip.path) / f"planet-{PLANET}.jpg"
+
+
+def planet(clip, seen=None):
+    """The clip as a small world, straight down with the horizon round it, in one JPEG. seen: what `moment` gave, when it is at hand.
+    Fog and dusk leave little between dark and light; that is spread, so that one clip can be told from another"""
+    file = planet_file(clip)
+    if file.is_file():
+        return file
+    both, n = seen or moment(clip, 0 if clip.photo else int((REST + .5) / THUMBS * clip.frames), small(clip))
+    turn = np.load(saved_turns(clip), mmap_mode="r")[n]
+    out = picture(both, table(clip), turn, view.View(yaw=front(turn)[0], pitch=-90., fov=132., distance=1.), (PLANET, PLANET)).astype(np.float32)
+    dark, light = np.percentile(out[::4, ::4].mean(-1), (2, 98))
+    gain = min(2.2, 190 / max(1., light - dark))
+    if gain > 1:
+        middle = (dark + light) / 2
+        out = (out - middle) * gain + middle + (128 - middle) * min(1., gain - 1) * .5
+    _write(file, np.clip(out, 0, 255).astype(np.uint8), 85)
+    return file
+
+
 def around(clip):
     """All that the clip's card shows untouched, as a small whole sphere: the page takes its tint from it"""
     file = folder(clip.path) / "around-96.jpg"
@@ -261,13 +283,12 @@ def strip(clip):
     for i in range(THUMBS):
         if not (clip.photo and out):
             both, n = moment(clip, 0 if clip.photo else int((i + .5) / THUMBS * clip.frames), source)
+            if i == (0 if clip.photo else REST):
+                planet(clip, (both, n))
         yaw, pitch = front(all_turns[n])
         look = view.View(yaw=yaw + (360 / THUMBS * i if clip.photo else 0), pitch=float(np.clip(pitch, -45, 45)) if abs(pitch) <= 60 else 0., fov=75.)
         out.append(picture(both, where, all_turns[n], look, THUMB))
-    file.parent.mkdir(parents=True, exist_ok=True)
-    new = file.with_name(f"{os.getpid()}.jpg")
-    pictures.write(new, np.hstack(out), [cv2.IMWRITE_JPEG_QUALITY, 82])
-    new.replace(file)
+    _write(file, np.hstack(out), 82)
     return file
 
 
@@ -292,7 +313,7 @@ def main(words):
     elif kind == "small":
         make(readable(rest[0]), lambda n: say(frames=n))
     elif kind == "cards":
-        clips = {}
+        clips, later = {}, {}
         for i, path in enumerate(rest):
             try:
                 clips[i] = readable(path)
@@ -312,6 +333,17 @@ def main(words):
                 say(n=i, strip=str(strip(clip)))
             except Exception as e:                       # a card without pictures; the others go on
                 say(n=i, bad=str(e))
+                continue
+            if planet_file(clip).is_file():
+                say(n=i, planet=str(planet_file(clip)))
+            else:                                        # its strip is from before there were planets: after all strips
+                later[i] = clip
+        while later:
+            i = next((n for n in list(wanted) if n in later), next(iter(later)))
+            try:
+                say(n=i, planet=str(planet(later.pop(i))))
+            except Exception:                            # the strip is shown instead
+                say(n=i, planet="")
 
 
 if __name__ == "__main__":
