@@ -42,6 +42,7 @@ film/prep/footage.sh                          # the moving ones                 
 FULL=1 film/prep/footage.sh                   # the spheres at 5760x2880, for the final film only                          25 min
 $PY film/prep/noise.py 5104,1328,640,368      # scene 6: seven frames, and where the denoiser found each block again
 $PY film/prep/editor.py                       # scene 10: the real editor, used by a mouse, picture by picture             3 min
+$PY film/prep/editor.py picture                # the editor in the project's README: editor.jpg, for docs/media                   1 min
 mkdir -p $FILM_DATA/seq/lens && for i in 0 1; do ffmpeg -ss 4.6713 -i "$FILM_CLIPS"/VID_*_075.insv -frames:v 300 -map 0:v:$i -vf scale=1024:1024:flags=area -q:v 3 -start_number 140 $FILM_DATA/seq/lens/$([ $i = 0 ] && echo r || echo l)_%d.jpg; done        # scenes 1, 2
 
 film/make.sh rough                            # 960x540 at 30: $FILM_OUT/rough_cut.mp4                                    15 min
@@ -70,3 +71,4 @@ For git the film goes once, as approved: `walkthrough_small.mp4` as `docs/media/
 
 The user's own X4 clips only. What is larger than life says so in the picture: the shift by the lens guard (8 times), the turn of each row (20 times), the distance of the lenses in the drawing (6 times).
 The finder of scene 8 is our own, not the SDK's.
+In scene 10 two waits are shorter than in life: reading the clip, and the 2.5 seconds without a touch after which the picture grows.

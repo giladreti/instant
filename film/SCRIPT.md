@@ -141,7 +141,7 @@ From:
 
 ## 10. The editor: 2:36.0, 12 s
 
-The full picture was a card of the editor, which is used live: a click on the clip, Play, a pull at the picture while it plays, a piece cut out, a slider of colour.
+The full picture wraps itself into a small world, and that is a card of the editor, which is used live: pointed at, the small world opens and runs through the clip; a click; Play, a pull at the picture while it plays, with the globe and the line of the camera; a piece cut out; a slider of colour; left alone, the picture grows to the whole window.
 
 - 2:36.8 to 2:38.7: "Pick."
 - 2:39.5 to 2:41.7: "Steer."
