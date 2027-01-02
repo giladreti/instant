@@ -164,15 +164,15 @@ clip = sphere.Clip(render.Clip.open(path, ...), stabilise=flowstate, lock=direct
 
 | the page's button | call | gives |
 | --- | --- | --- |
-| Suggest in this frame | `track.suggest(nets, clip, at, shapes=True, known=objs, stop=None)` | the new Objects, each with one sight |
-| Find everyone in this shot | `track.throughout(nets, clip, start, end, shapes=True, known=objs, progress=None, stop=None)` | the new Objects, with their paths |
-| Mark one myself, first click | `track.mark(nets, clip, at, clicks=[(yaw, pitch, True)], known=objs)` | an Object with one sight |
+| In this frame | `track.suggest(nets, clip, at, shapes=True, known=objs, stop=None)` | the new Objects, each with one sight |
+| Find everyone | `track.throughout(nets, clip, start, end, shapes=True, known=objs, progress=None, stop=None)` | the new Objects, with their paths |
+| Mark one, first click | `track.mark(nets, clip, at, clicks=[(yaw, pitch, True)], known=objs)` | an Object with one sight |
 | ... a further click, Alt-click | `track.mark(nets, clip, at, clicks=[all so far], was=obj)`, with False in the third place for what does not belong to it | the same object (id, name), new outline |
 | ... a box dragged round it | `track.mark(nets, clip, at, box=[(yaw, pitch) of the four corners], known=objs)`; then clicks as above, with `was` | an Object |
-| track shot | `track.follow(nets, clip, obj, at, start, end, progress, stop, seen)` | the same object with its path. Not needed for what `throughout` found |
+| Track shot | `track.follow(nets, clip, obj, at, start, end, progress, stop, seen)` | the same object with its path. Not needed for what `throughout` found |
 | small picture | `track.picture(clip, obj, at=None, size=160)` | JPEG bytes |
-| aim | `obj.aim(at)` | one keyframe without a `move` |
-| follow from the playhead on | `obj.keys(at, end)`, `end` being the end of the stretch of `seen` that `at` is in | keyframes for `view.path` |
+| Aim | `obj.aim(at)` | one keyframe without a `move` |
+| Follow, from the playhead on | `obj.keys(at, end)`, `end` being the end of the stretch of `seen` that `at` is in | keyframes for `view.path` |
 | the whole shot | `obj.keys(start, end)`; the camera travels on over the gaps | keyframes |
 | "bring it to the middle" off | `obj.keys(start, end, keep=(at, view.View(...)))` with the view at the playhead | keyframes |
 | rename | set `obj.name` | |

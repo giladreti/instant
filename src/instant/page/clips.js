@@ -6,8 +6,8 @@ const eye=new IntersectionObserver(l=>{for(const e of l)if(e.isIntersecting){e.t
 function card(c){
  const strip=el("div",{className:"strip"}),none=el("div",{className:"none"}),len=el("span",{className:"len"}),pos=el("span",{className:"pos"}),pic=el("div",{className:"pic"},strip,none,len,pos);
  const name=el("b"),line=el("small"),tags=el("div",{className:"tags"}),open=el("button",{className:"open",onclick:()=>{location.hash="#"+c.id}},pic,el("div",{className:"meta"},name,line,tags));
- const sheet=el("button",{className:"sheetbtn",textContent:"▦",title:"Contact sheet: all of it in one picture",onclick:()=>showSheet(c.id,b.clip.name)});sheet.setAttribute("aria-label","Contact sheet: "+c.name);
- const tick=el("input",{type:"checkbox",onchange:()=>{tick.checked?ticked.add(c.id):ticked.delete(c.id);showPicked()}}),star=el("button",{className:"star",onclick:async()=>{
+ const sheet=iconButton("sheet","Contact sheet: "+c.name,()=>showSheet(c.id,b.clip.name),{className:"sheetbtn",title:"Contact sheet: all of it in one picture"});
+ const tick=el("input",{type:"checkbox",onchange:()=>{tick.checked?ticked.add(c.id):ticked.delete(c.id);showPicked()}}),star=el("button",{className:"star",innerHTML:icon("star"),onclick:async()=>{
   const on=!b.clip.favourite;b.clip.favourite=on;b.fill(b.clip);try{await api("/api/favourite/"+c.id,{on})}catch(e){b.clip.favourite=!on;b.fill(b.clip);$("count").textContent=e.message;return}if($("stars").classList.contains("on"))showCards()}});
  const b=el("div",{className:"card"},open,el("label",{className:"tick",title:"Tick to render its projects together with others"},tick),sheet,star),at=k=>strip.style.backgroundPosition=100*k/(L.thumbs-1)+"% 0";
  b.dataset.id=c.id;
@@ -23,7 +23,7 @@ function card(c){
   const tag=(t,k)=>el("span",{className:"tag "+(k||""),textContent:t}),p=c.projects,n=p.length===1&&p[0].shots;
   tags.replaceChildren(...[c.error&&tag("cannot be read","bad"),unsaved(c)&&tag("unsaved changes","warn"),p.length&&tag(p.length>1?p.length+" projects":`project: ${n} ${c.photo?"picture":"shot"}${n===1?"":"s"}`,"plan")].filter(Boolean));
   tick.checked=ticked.has(c.id);tick.setAttribute("aria-label","Tick "+c.name);b.classList.toggle("ticked",tick.checked);
-  star.textContent=c.favourite?"★":"☆";star.className="star"+(c.favourite?" on":"");star.title=c.favourite?"A favourite: click to take the star away":"Make it a favourite";star.setAttribute("aria-label","Favourite: "+c.name);star.setAttribute("aria-pressed",!!c.favourite);
+  star.className="star"+(c.favourite?" on":"");star.title=c.favourite?"A favourite: click to take the star away":"Make it a favourite";star.setAttribute("aria-label","Favourite: "+c.name);star.setAttribute("aria-pressed",!!c.favourite);
   b.classList.toggle("now",!!C&&C.id===c.id)};
  return b}
 const plural=(n,one,many=one+"s")=>`${n} ${n===1?one:many}`;
@@ -102,7 +102,7 @@ async function route(){
  const n=/^#(\d+)$/.exec(location.hash);
  if(!n&&L.one){location.replace("#0");return}
  leave();$("clips").hidden=!!n;$("app").hidden=!n;
- if(n)await openClip(+n[1]);else{document.title="instant";document.body.classList.remove("is-photo");await readFolder();pollBatch()}}
+ if(n)await openClip(+n[1]);else{document.title="instant";tint(null);document.body.classList.remove("is-photo");await readFolder();pollBatch()}}
 $("lib").onclick=()=>{location.hash=""};
 (async()=>{
  try{L=await api("/api/clips")}catch(e){$("clips").hidden=false;$("count").textContent=e.message;return}

@@ -92,7 +92,7 @@ function draw(t,v,r,f){
   for(let i=0;i<8;i++){const o=taken.find(o=>x<o[0]+o[2]&&o[0]<x+w&&y<o[1]+22&&o[1]<y+22);if(!o)break;y=o[1]>=24?o[1]-23:o[1]+23}
   taken.push(m.tag=[x,y,w]);pen.fillStyle=mine?"#ffe08a":"rgba(0,0,0,.65)";pen.beginPath();pen.roundRect(x,y,w,20,4);pen.fill();pen.fillStyle=mine?"#14161a":"#ffe7b0";pen.fillText(m.o.name,x+6,y+14.5)}}
 function hit(e){                          // the object at the mouse: its name, its line or inside it, the smallest first
- const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,area=m=>(m.box[2]-m.box[0])*(m.box[3]-m.box[1]),dpr=devicePixelRatio||1;pen.lineWidth=14;
+ const r=cv.getBoundingClientRect(),k=cv.clientWidth/r.width,x=(e.clientX-r.left)*k,y=(e.clientY-r.top)*k,area=m=>(m.box[2]-m.box[0])*(m.box[3]-m.box[1]),dpr=devicePixelRatio||1;pen.lineWidth=14;
  const tag=marks.find(m=>m.tag&&x>=m.tag[0]&&x<=m.tag[0]+m.tag[2]&&y>=m.tag[1]&&y<=m.tag[1]+20);if(tag)return tag.o.id;
  const m=marks.filter(m=>m.path&&(pen.isPointInPath(m.path,x*dpr,y*dpr)||pen.isPointInStroke(m.path,x*dpr,y*dpr))).sort((a,b)=>area(a)-area(b))[0];return m?m.o.id:null}
 function pick(id,show){picked=id===picked&&!show?"":id;rows();const r=$("things").querySelector(".thing.sel");if(r)r.scrollIntoView({block:"nearest"})}
@@ -102,19 +102,24 @@ const span=([a,b])=>b-a<.3?`${a.toFixed(1)} s`:`${a.toFixed(1)}-${b.toFixed(1)} 
 let busy=null,missing="",removed=[],faces=new Map(),facing=false;
 const tell=t=>{$("thingnote").textContent=t};
 function rows(){
- for(const b of $("markstyle").children)b.className=b.dataset.style===style?"on":"";
- $("oclear").disabled=!file.objects.some(o=>o.suggested);$("oback").hidden=!removed.length;
- for(const b of["osuggest","oshot","omark"])$(b).disabled=!!busy||!!missing;$("omark").className=marking?"on":"";$("omarking").hidden=!marking;$("obusy").hidden=!busy||busy.do==="mark";
+ for(const b of $("markstyle").children){const on=b.dataset.style===style;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)}
+ $("oclear").hidden=!file.objects.some(o=>o.suggested);$("oback").hidden=!removed.length;
+ for(const b of["osuggest","oshot","omark"])$(b).disabled=!!busy||!!missing;$("omark").classList.toggle("on",!!marking);$("omarking").hidden=!marking;$("obusy").hidden=!busy||busy.do==="mark";
  $("things").replaceChildren(...file.objects.map(o=>{
-  const b=(t,title,f)=>el("button",{textContent:t,title,onclick:f,disabled:!!busy&&t!=="go"&&t!=="aim"}),field=el("input",{type:"text",value:o.name,maxLength:80,title:"Name"});field.setAttribute("aria-label","Name");
+  const b=(t,title,f)=>el("button",{textContent:t,title,onclick:f,disabled:!!busy&&t!=="Aim"}),field=el("input",{type:"text",value:o.name,maxLength:80,title:"Name"});field.setAttribute("aria-label","Name");
   field.onchange=()=>field.value.trim()?edit({rename:o.id,name:field.value}):field.value=o.name;field.onkeydown=e=>{if(e.key==="Enter")field.blur()};
   const img=el("img",{alt:"",hidden:true}),url=faces.get(faceKey(o));if(url){img.src=url;img.hidden=false}
   const all=o.seen.map(span).join(", "),face=el("button",{className:"face",title:"Show it brighter in the picture",onclick:()=>pick(o.id)},img);face.setAttribute("aria-label",o.name);
   return el("div",{className:"thing"+(o.id===picked?" sel":"")},face,el("div",{},
-   el("div",{className:"kl"},field,...(C.photo?[]:[el("span",{className:"dim",title:"In sight "+all,textContent:o.seen.length>1?`${span([o.seen[0][0],o.seen[o.seen.length-1][1]])} *`:all})])),
-   el("div",{className:"kl"},...(C.photo?[]:[b("go","To where it is seen",()=>{video.pause();if(!boundary(o,T))seek(o.sights[0].time);pick(o.id,true)})]),b("aim","Point the camera at it here: one keyframe",()=>aim(o)),
-    ...(C.photo?[]:[b("follow","Keep the camera on it from the playhead until it goes out of sight",()=>steer(o,"follow")),b("track shot","Keep the camera on it for the whole shot",()=>steer(o,"track"))]),b("x","Remove it from this list",()=>edit({remove:[o.id]})))))}));
+   field,
+   ...(C.photo?[]:[el("small",{title:"In sight "+all,textContent:o.seen.length>1?`${span([o.seen[0][0],o.seen[o.seen.length-1][1]])}, in ${o.seen.length} parts`:all})]),
+   el("div",{className:"acts"},b("Aim","Point the camera at it here: one keyframe",()=>aim(o)),
+    ...(C.photo?[]:[b("Follow","Keep the camera on it from the playhead until it goes out of sight",()=>steer(o,"follow")),b("Track shot","Keep the camera on it for the whole shot",()=>steer(o,"track"))]))),more(o))}));
  nextFace()}
+function more(o){                          // the "…" at the end of a row
+ const d=el("details",{className:"pop"}),s=el("summary",{className:"ib",innerHTML:icon("more"),title:"Go to it, rename, remove"}),shut=f=>()=>{d.open=false;f()};s.setAttribute("aria-label","More for "+o.name);
+ const field=()=>d.parentElement.querySelector("input");
+ d.append(s,el("div",{className:"menu"},...(C.photo?[]:[el("button",{textContent:"Go to it",title:"Go to where it is seen",onclick:shut(()=>{video.pause();if(!boundary(o,T))seek(o.sights[0].time);pick(o.id,true)})})]),el("button",{textContent:"Rename",onclick:shut(()=>{field().focus();field().select()})}),el("button",{textContent:"Remove",title:"Remove it from this list",disabled:!!busy,onclick:shut(()=>edit({remove:[o.id]}))})));return d}
 const faceKey=o=>C.id+o.id+o.sights.length+","+o.sights[0].yaw+","+o.sights[0].width;
 async function nextFace(){                 // one after the other, and none while something is looked for
  if(facing||busy||!C)return;const o=file.objects.find(o=>!faces.has(faceKey(o)));if(!o)return;
@@ -182,7 +187,7 @@ function spot(o){                          // [yaw, pitch] to aim at, as this sh
 const about=(yaw,by)=>yaw+360*Math.round((by-yaw)/360);
 function flat(){if(shot().sphere){tell("A whole sphere has no camera to aim. Choose a flat view under View first.");return false}setFree(false);return true}
 function aim(o){
- if(!flat())return;video.pause();const a=spot(o);if(!a){tell(`${o.name} is out of sight here: press go first.`);return}
+ if(!flat())return;video.pause();const a=spot(o);if(!a){tell(`${o.name} is out of sight here: choose Go to it under the dots first.`);return}
  change(()=>{const k=keyAt(T,true);if(k<0)return;selK=k;const q=shot().keys[k];q.yaw=about(a[0],q.yaw);q.pitch=a[1]});picked=o.id;refreshKeys();rows()}
 async function steer(o,how){
  if(!flat())return;video.pause();const s=shot(),v=viewAt(T),keep=$("ocentre").checked?null:{...Object.fromEntries(TURNS.map(n=>[n,v[n]])),panini:v.panini};

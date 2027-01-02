@@ -160,6 +160,8 @@ function nextThumb(){
  busy=queue.shift();const t=(busy.frame+.3)/C.fps;if(Math.abs(v3.currentTime-t)<1e-3&&v3.readyState>=2&&!v3.seeking)setTimeout(thumbSeeked,0);else v3.currentTime=t}
 function thumbSeeked(){if(!busy)return;if(v3.readyState<2){v3.addEventListener("canplay",thumbSeeked,{once:true});return}try{put(texThumb,v3);drawThumb(texThumb)}catch{busy=null}}
 v3.addEventListener("seeked",thumbSeeked);v3.addEventListener("loadeddata",()=>nextThumb());
+const outside=v=>v.distance>1&&!v.whole&&!v.panini;       // seen from outside the sphere is a ball, and nothing round it
+function ballEdge(g,v,w,h,clip=true){const r=Math.min(1e4,Math.tan(Math.asin(Math.min(1,1/v.distance)))/Math.tan(v.fov*RAD/2)*h/2);g.beginPath();g.arc(w/2,h/2,r,0,7);if(clip)g.clip()}
 function drawThumb(tex){
  const j=busy,r=j.view.whole?2:j.ratio,most=j.done?150:j.big?368:184,W=r>=1?most:Math.round(most*r),H=r>=1?Math.round(most/r):most;busy=null;
  if(!target){target=gl.createFramebuffer();target.tex=texture(gl.LINEAR)}
@@ -168,7 +170,7 @@ function drawThumb(tex){
  paint(tex,false,j.view,r,j.frame,false);
  const px=new Uint8ClampedArray(W*H*4);gl.readPixels(0,0,W,H,gl.RGBA,gl.UNSIGNED_BYTE,px);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  const c=el("canvas",{width:W,height:H}),im=new ImageData(W,H);for(let y=0;y<H;y++)im.data.set(px.subarray((H-1-y)*W*4,(H-y)*W*4),y*W*4);
- c.getContext("2d").putImageData(im,0,0);if(j.done){j.done(c);setTimeout(nextThumb,0);return}
+ c.getContext("2d").putImageData(im,0,0);const ball=outside(j.view);if(ball){const g=c.getContext("2d");g.globalCompositeOperation="destination-in";ballEdge(g,j.view,W,H,false);g.fill()}if(j.done){j.done(c);setTimeout(nextThumb,0);return}
  if(small.size>400)small.delete(small.keys().next().value);
- small.set(j.sig,c.toDataURL("image/jpeg",.8));for(const i of document.querySelectorAll("img[data-sig]"))if(i.dataset.sig===j.sig)i.src=small.get(j.sig);
+ small.set(j.sig,ball?c.toDataURL():c.toDataURL("image/jpeg",.8));for(const i of document.querySelectorAll("img[data-sig]"))if(i.dataset.sig===j.sig)i.src=small.get(j.sig);
  setTimeout(nextThumb,0)}

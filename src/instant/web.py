@@ -38,7 +38,7 @@ from .names import PARTS
 from .options import size as output_size
 
 PAGE = Path(__file__).with_name("page")
-FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("sound.js", "text/javascript"), ("parts.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
+FILES = {"/": ("index.html", "text/html"), **{f"/{n}": (n, k) for n, k in (("style.css", "text/css"), ("icons.js", "text/javascript"), ("common.js", "text/javascript"), ("clips.js", "text/javascript"), ("viewer.js", "text/javascript"), ("tint.js", "text/javascript"), ("sound.js", "text/javascript"), ("parts.js", "text/javascript"), ("objects.js", "text/javascript"), ("editor.js", "text/javascript"))}}
 LOCAL = "127.0.0.1", "localhost"
 SIZES = 1024, 1920, 2880, 3840, 5760, 7680
 PRESETS = "ultrafast", "veryfast", "fast", "medium", "slow"
@@ -1213,6 +1213,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(app.about(self.index(parts[2])))
         if len(parts) == 3 and parts[:2] == ["api", "strip"]:
             return self.file(Path(app.cards[self.index(parts[2])]["strip"]), "image/jpeg")
+        if len(parts) == 3 and parts[:2] == ["api", "around"]:
+            return self.file(draft.around(app.clip(self.index(parts[2]))), "image/jpeg")
         if len(parts) == 3 and parts[:2] == ["api", "small"]:
             c = app.clip(self.index(parts[2]))
             return self.file(draft.small(c) or Path("/nowhere"), "image/jpeg" if c.photo else "video/mp4")

@@ -23,7 +23,7 @@ uv run instant check plan.json
 ```
 
 Writes a [project file](projects.md) with shots that look where something moves. **It finds movement, not what is interesting.** A flag in the wind counts; a view, or a person who stands still, does not. Look at every shot before you
-render it. On the web page, "Suggest shots: movement" does the same, into a new project.
+render it. On the web page the wand on the Timeline tab ("Suggest shots: movement") does the same, into a new project.
 
 How it decides, five pictures a second of the small copy (one is made if there is none, and kept in `~/.cache/instant`):
 

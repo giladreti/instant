@@ -85,6 +85,8 @@ From the older project `look360` (`~/projects/insta360`, read only). None are SD
 - [x] **The panel follows the selection:** a keyframe clicked on the timeline is alone in it; the full list is folded.
 - [x] **Before and after** with a line across the picture, in place of "Hold: without the look".
 - [x] **One line of buttons** at 1366 pixels: four switches went into a menu.
+- [ ] **A new look for the page** (the user, 2027-01-01: no boxy buttons, no lines that break in two): "Small world". Done: icons and softer buttons, the line at the top, the tools at the side, Render as a menu, the tint from the sky, the line under the picture with the dots for what is rarely changed, one timeline with the globe beside it, the panels, narrow windows, dialogs and contrast.
+  To do: more room while it plays, small worlds on the folder page, new pictures for the README and the film's scene with the editor.
 - [x] **Plainer words on the page:** View, full quality, left/right and up/down.
 - [x] **Folder page:** larger cards, sorting by date or length, favourites.
 - [x] **Render several clips:** the projects of all ticked clips, one after another.

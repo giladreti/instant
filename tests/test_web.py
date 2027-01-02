@@ -60,7 +60,7 @@ def test_only_this_page(site):
 def test_page_files(site):
     """Every file that the page names is served, and nothing comes from elsewhere"""
     page = site("GET", "/")[1].decode()
-    for f in ("style.css", "common.js", "viewer.js", "sound.js", "editor.js", "clips.js"):
+    for f in ("style.css", "icons.js", "common.js", "viewer.js", "sound.js", "editor.js", "clips.js"):
         code, text = site("GET", "/" + f); assert code == 200 and f'"{f}"' in page and b"https://" not in text and b"http://" not in text
     assert "http" not in page
 
@@ -235,12 +235,12 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             b.choose("#sort", "long"); assert b.js("document.querySelector('h2').textContent") == "Clips by length"; b.choose("#sort", "old")
             b.click(".tick"); assert b.js("[!$('foot').hidden,$('renderall').disabled,$('picknote').textContent.startsWith('None')]") == [True] * 3; b.click("#untick"); assert b.js("$('foot').hidden")
             b.js("store.set('pq','0')||($('pq').value='0')"); b.click(".card[data-id='0']"); b.wait("C&&haveSmall&&tableReady&&turns&&seen>=0", 40)
-            assert b.js("[$('which').textContent,P.size,shot().sphere,shot().keys.length]") == ["draft", "1920x1080", False, 1]
+            assert b.js("[$('which').textContent,P.size,shot().sphere,shot().keys.length]") == ["Draft", "1920x1080", False, 1]
             yaw = b.js("shot().keys[0].yaw"); b.drag((400, 300), (520, 300)); assert b.js("shot().keys[0].yaw") < yaw - 5
             b.js("seek(.4)"); b.wait("!video.seeking&&seen===12"); b.click("#addk"); b.drag((400, 300), (300, 340)); assert b.js("[shot().keys.length,dirty]") == [2, True]
             b.key("ArrowLeft"); assert b.js("frameOf(T)") == 11
             for tab in ("flat", "color", "sound", "fix", "info", "help", "objects", "timeline"): b.click(f"[data-tab={tab}]"); assert b.js(f"$('tab-{tab}').offsetHeight") > 0
-            assert b.js("[$('tabs').children.length,new Set([...$('tabs').children].map(e=>e.getBoundingClientRect().y)).size]") == [6, 2]                  # the i is no tab: it opens and closes
+            assert b.js("[$('tabs').children.length,...['x','y'].map(k=>new Set([...$('tabs').children].map(e=>e.getBoundingClientRect()[k])).size)]") == [6, 1, 6]                  # one under the other; the i is no tab: it opens and closes
             b.click("[data-tab=fix]"); b.click("#infobtn"); assert b.js("[$('tab-info').offsetHeight>0,$('infobtn').getAttribute('aria-pressed'),store.get('tab')]") == [True, "true", "fix"]; b.js("$('infobtn').focus()"); b.key("Enter"); assert b.js("[$('tab-fix').offsetHeight>0,$('tab-info').offsetHeight,$('infobtn').getAttribute('aria-pressed')]") == [True, 0, "false"]; b.click("[data-tab=timeline]")
             assert b.js("$('fognote').textContent").startswith("Not for this clip") and b.js("$('defogs').querySelector('input').disabled")
             path = [{"time": t, "yaw": y, "pitch": -y / 3, "roll": 0, "fov": 60 + y / 2, "distance": 0, "move": m} for t, y, m in ((0, 0, "ease"), (.1, 20, "smooth"), (.2, 50, "smooth"), (.35, 40, "smooth"), (.4, 70, "linear"), (.5, 10, "hold"), (.6, 0, "ease"))]
@@ -249,14 +249,14 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             colour = "(gl.finish(),[...(p=>(gl.readPixels(cv.width>>1,cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p))(new Uint8Array(4))])"      # a slider shows at once, on the draft too
             before = b.js(colour); b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.wait("lattice.includes('exposure')"); time.sleep(.3); after = b.js(colour); assert after[1] < .7 * before[1] and "quick colours" in b.js("$('which').textContent")
             b.click("#undo"); b.wait(f"{colour}.join()==='{','.join(map(str, before))}'")                                       # as long as a busy computer needs
-            b.wait("tiles.size&&!tileQueue.length&&!busy"); r = b.js("(r=>[r.x,r.y,r.width])($('tl').getBoundingClientRect())")                                     # pictures above the timeline
-            x = r[0] + r[2] * b.js("(([a,b])=>(.4-a)/(b-a))(range())"); b.drag((x, r[1] + 76), (x, r[1] + 76), steps=1)                                               # a keyframe clicked there is alone in the panel
+            b.wait("tiles.size&&!tileQueue.length&&!busy"); x, y = b.js("(r=>(s=>[r.x+s.x,r.y+s.y])(keySpot(1)))($('tl').getBoundingClientRect())")                                     # pictures in the timeline
+            b.drag((x, y), (x, y), steps=1)                                               # a keyframe clicked there is alone in the panel
             assert b.js("[selK,$('onekey').offsetHeight>0,$('theshot').offsetHeight,$('onename').textContent]") == [1, True, 0, "Keyframe 2 of 2"]
             b.key("Escape"); assert b.js("[selK,$('onekey').offsetHeight,$('theshot').offsetHeight>0]") == [-1, 0, True]
-            side = lambda x: (f"(p=>(gl.readPixels(cv.width*{x},cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p[1]))(new Uint8Array(4))"); left = b.js(side(.4))
+            side = lambda x: (f"(p=>(gl.readPixels(cv.width*{x},cv.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p),p[1]))(new Uint8Array(4))"); b.wait("!video.seeking&&seen===12"); left = b.js(side(.4))
             b.js("change(()=>setOpt(shot(),'exposure',-100))"); b.wait("lattice.includes('exposure')&&lookTable()"); b.wait(f"{side(.4)}<{.93 * left}"); b.key("b"); b.wait(f"{side(.4)}>{.97 * left}")
             b.js("setSplit(.2)"); b.wait(f"{side(.4)}<{.93 * left}"); assert not b.js("$('line').hidden"); b.key("b"); b.click("#undo"); assert b.js("split===null&&$('line').hidden||null") is not None
-            assert b.js("$('bar').clientHeight") < 50
+            assert b.js("(l=>$('bar').scrollWidth<=$('bar').clientWidth&&Math.max(...l.map(r=>r.top))<Math.min(...l.map(r=>r.bottom)))([...$('bar').children].filter(e=>e.offsetWidth&&e.offsetHeight).map(e=>e.getBoundingClientRect()))")      # one line
             keys = b.js("JSON.stringify(toProject().shots[0].keys)")
             b.click("#lib"); b.wait("document.querySelector('.tag.warn')"); b.js("location.hash='#0'"); b.wait("C&&shots.length"); assert b.js("[dirty,shot().keys.length]") == [True, 2]     # left without saving
             b.click("#save"); b.wait("!dirty"); b.js("store.set('gone',null)||location.reload()"); time.sleep(.5); b.wait("C&&shots.length&&haveSmall", 20)
@@ -265,6 +265,17 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             assert not b.errors and all(u.startswith((f"http://127.0.0.1:{s.server_address[1]}/", "data:", "blob:")) for u in b.requests)
     finally:
         s.shutdown(); s.server_close(); app.close()
+
+
+def test_around(film, monkeypatch, tmp_path):
+    """The small whole sphere for the page's tint: the front is its middle, up is at the top, and it is made once"""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path)); clip = draft.readable(film); made = draft.around(clip); all_round = cv2.imread(str(made)); assert all_round.shape == (96, 192, 3)
+    both, n = draft.moment(clip, int((draft.REST + .5) / draft.THUMBS * clip.frames), None); turn = draft.turns(clip)[n]
+    for yaw, pitch in ((0, 0), (90, 0), (-90, 0), (0, 45), (0, -45)):
+        flat = draft.picture(both, draft.table(clip), turn, draft.view.View(yaw=yaw, pitch=pitch, fov=40.), (64, 64)); x, y = 96 + yaw * 192 // 360, 48 - pitch * 96 // 180
+        assert abs(flat.mean((0, 1)) - all_round[y - 10:y + 10, x - 10:x + 10].mean((0, 1))).max() < 15, (yaw, pitch)
+    at = made.stat().st_mtime_ns; assert draft.around(clip) == made and made.stat().st_mtime_ns == at
+
 
 
 @pytest.mark.skipif(not browser.CHROME, reason="needs Chrome")
@@ -473,10 +484,10 @@ def test_objects_tab(film, monkeypatch, tmp_path):
             b.click("#omark"); b.drag((x, y), (x, y), 0); b.wait(f"document.querySelectorAll('.thing').length===1&&{idle}"); [c] = asked[0]["clicks"]; assert abs(c[0] - at[0]) < .3 and abs(c[1] - at[1]) < .3 and c[2] is True and asked[0]["id"] is None
             b.click("#oadds button:nth-child(2)"); b.drag((x + 90, y), (x + 90, y), 0); time.sleep(.3); b.wait(idle); assert [c[2] for c in asked[-1]["clicks"]] == [True, False] and asked[-1]["id"] == "m"
             b.click("#onext"); b.drag((x - 50, y - 50), (x + 50, y + 50)); time.sleep(.3); b.wait(idle); assert len(asked[-1]["box"]) == 4 and not asked[-1]["clicks"]; b.click("#odone"); assert b.js("JSON.stringify(shot().keys)") == before
-            press = lambda what: b.js(f"[...document.querySelectorAll('.thing button')].find(b=>b.textContent==='{what}').click()"); off = lambda: b.js(f"(k=>Math.hypot(k.yaw-{at[0]},k.pitch-{at[1]}))(viewAt(T))")
-            assert off() > 10; press("aim"); assert off() < .2 and b.js("shot().keys.length") == 2; b.click("#undo"); assert b.js("JSON.stringify(shot().keys)") == before
-            press("track shot"); b.wait(f"$('thingnote').textContent.startsWith('The camera keeps')&&{idle}"); assert [t["do"] for t in asked if t["do"] in ("follow", "keys")] == ["follow", "keys"] and off() < 1
-            b.wait("[...document.querySelectorAll('.thing img')].every(i=>!i.hidden)"); b.click("#undo"); assert b.js("JSON.stringify(shot().keys)") == before; press("x"); b.wait("!document.querySelector('.thing')"); b.click("#oback"); b.wait("document.querySelector('.thing')"); assert not b.errors
+            press = lambda what: b.js(f"[...document.querySelectorAll('.thing button')].find(b=>(b.textContent||b.ariaLabel)==='{what}').click()"); off = lambda: b.js(f"(k=>Math.hypot(k.yaw-{at[0]},k.pitch-{at[1]}))(viewAt(T))")
+            assert off() > 10; press("Aim"); assert off() < .2 and b.js("shot().keys.length") == 2; b.click("#undo"); assert b.js("JSON.stringify(shot().keys)") == before
+            press("Track shot"); b.wait(f"$('thingnote').textContent.startsWith('The camera keeps')&&{idle}"); assert [t["do"] for t in asked if t["do"] in ("follow", "keys")] == ["follow", "keys"] and off() < 1
+            b.wait("[...document.querySelectorAll('.thing img')].every(i=>!i.hidden)"); b.click("#undo"); assert b.js("JSON.stringify(shot().keys)") == before; press("Remove"); b.wait("!document.querySelector('.thing')"); b.click("#oback"); b.wait("document.querySelector('.thing')"); assert not b.errors
     finally:
         s.shutdown(); s.server_close(); app.close()
 

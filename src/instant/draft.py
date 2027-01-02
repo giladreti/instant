@@ -19,6 +19,7 @@ import numpy as np
 from . import accessory, flowstate, guess, gyro, meta, picture as pictures, probe, render, view
 
 F = np.float32
+REST = 2                                       # the picture a card shows untouched
 THUMBS, THUMB = 6, (480, 270)                  # pictures along a clip and their size
 LENS = 832                                     # pixels of one lens in the copy made here, as in the X4's own
 
@@ -229,6 +230,25 @@ def moment(clip, n, source):
         n = min(clip.frames - 1, round(t * Fraction(clip.rate)))
     t = max(0., t - .3 / float(Fraction(clip.rate)))      # ffmpeg gives the first picture from then on
     return frame(source, t) if source else np.hstack([cv2.resize(frame(clip.path, t, lens), (LENS, LENS), interpolation=cv2.INTER_AREA) for lens in (1, 0)]), n
+
+
+def around(clip):
+    """All that the clip's card shows untouched, as a small whole sphere: the page takes its tint from it"""
+    file = folder(clip.path) / "around-96.jpg"
+    if not file.is_file():
+        both, n = moment(clip, 0 if clip.photo else int((REST + .5) / THUMBS * clip.frames), small(clip))
+        yaw, pitch = np.meshgrid((np.arange(192) + .5) / 192 * 2 * np.pi - np.pi, np.pi / 2 - (np.arange(96) + .5) / 96 * np.pi)
+        way = np.dstack([np.sin(yaw) * np.cos(pitch), np.sin(pitch), -np.cos(yaw) * np.cos(pitch)])
+        out = towards(both, table(clip), np.load(saved_turns(clip), mmap_mode="r")[n], way)
+        _write(file, np.clip(out + .5, 0, 255).astype(np.uint8), 90)
+    return file
+
+
+def _write(file, image, quality):
+    file.parent.mkdir(parents=True, exist_ok=True)
+    new = file.with_name(f"{os.getpid()}.jpg")
+    pictures.write(new, image, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    new.replace(file)
 
 
 def strip(clip):

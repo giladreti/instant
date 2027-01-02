@@ -114,7 +114,7 @@ class Browser:
 
     def middle(self, selector):
         p = self.js(f"(e=>{{if(!e)return null;e.scrollIntoView({{block:'nearest'}});const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,t=document.elementFromPoint(x,y);"
-                    f"return[x,y,r.width>0&&!!t&&(e.contains(t)||t.contains(e))]}})(document.querySelector({json.dumps(selector)}))")
+                    f"return[x,y,r.width>0&&!!t&&(e.contains(t)||t.contains(e)),t&&t.outerHTML.slice(0,80)]}})(document.querySelector({json.dumps(selector)}))")
         if not p or not p[2]:
             raise RuntimeError(f"{selector} cannot be clicked: {p}")
         return p[:2]

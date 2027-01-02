@@ -68,7 +68,7 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
         b.call("DOM.setFileInputFiles", files=[str(file)], objectId=b.call("Runtime.evaluate", expression="$('songfile')")["result"]["objectId"])
     try:
         with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/#0") as b:
-            b.wait("C&&haveSmall&&tableReady&&turns&&seen>=0", 40); b.js("store.set('pq','0')||($('pq').value='0')"); assert b.js("$('mt').hidden&&toProject().music===undefined"); b.click("[data-tab=sound]"); assert not b.js("$('mt').hidden")
+            b.wait("C&&haveSmall&&tableReady&&turns&&seen>=0", 40); b.js("store.set('pq','0')||($('pq').value='0')"); assert not b.js("$('mt').hidden") and b.js("toProject().music===undefined"); b.click("[data-tab=sound]")
             b.js("change(()=>{const s=shot();s.end=.6;s.cuts=[[.2,.4]];s.keys=[{...s.keys[0],speed:.5},{...s.keys[0],time:.5,speed:1}];for(let i=2;i<9;i++)shots.push({...structuredClone(s),name:'s'+i,cuts:i%2?[]:[[.3,.45]],start:i%3?0:.1})})")
             # the page's film is the one that is rendered, frame for frame
             plan = app.check(0, b.js("toProject()")); told = b.js("Sound.film().all.map(s=>[s.at,s.frames,s.list.map(q=>[q.first,q.many,q.speed,q.frames])])")
@@ -76,7 +76,7 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             for n in (0, 7, plan.frames - 1): assert b.js(f"(q=>[q.shot,Math.round(q.t*C.fps)])(Sound.clipAt({n}/C.fps))") == next([i, [f for p in x.pieces for q in p for f in q.shown][n - x.before]] for i, x in enumerate(plan.shots) if n < x.before + x.frames)
             choose(b, tmp_path / "tune.wav"); b.wait("P.music.length&&[...Sound.data.values()][0].seconds"); end = plan.frames / 30
             assert b.js("JSON.stringify(toProject().music)") == '[{"file":"music/tune.wav","fade":[0,1]}]' and b.js("Sound.hearing&&undoStack.length") == 2
-            r = b.js("(r=>[r.x,r.y,r.width])($('mt').getBoundingClientRect())"); X_ = lambda t: r[0] + t / end * r[2]; y = r[1] + 35; near = .06; get = lambda: b.js("(m=>[m.at,m.from,m.length])(P.music[0])")
+            r = b.js("(r=>[r.x,r.y,r.width])($('mt').getBoundingClientRect())"); X_ = lambda t: r[0] + t / end * r[2]; y = r[1] + 14; near = .06; get = lambda: b.js("(m=>[m.at,m.from,m.length])(P.music[0])")
             b.drag((X_(1), y), (X_(1.7), y)); assert get() == [pytest.approx(.7, abs=near), 0, None]                                                                       # moved
             b.drag((X_(.7) + 2, y), (X_(1.3) + 2, y)); assert get() == [pytest.approx(1.3, abs=near), pytest.approx(.6, abs=near), None]                                       # its beginning trimmed: the song stays where it is
             b.drag((X_(end) - 2, y), (X_(end - 1) - 2, y)); m = get(); assert m[2] == pytest.approx(end - 1 - m[0], abs=near) and b.js("toProject().music[0].length") == m[2]                      # its end
@@ -88,7 +88,7 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             # the parts of the clip's own sound: how to get the network, and then the levels
             b.click("[data-tab=sound]"); b.wait("$('cleannote').textContent.includes('tools/sound/model.py')"); assert b.js("[...$('cleanup').querySelectorAll('input')].map(i=>i.disabled)") == [True] * 6
             monkeypatch.setattr(web.soundclean, "missing", lambda: ""); b.js("Sound.load()"); b.wait("$('cleannote').textContent.includes('taken apart, once')"); b.choose("#cleanup div:nth-child(2) input[type=number]", "0"); b.choose("#cleanup div:nth-child(1) input[type=number]", "150")
-            assert b.js("(o=>[o['sound-wind'],o['sound-voices'],o['sound-rest']])(shot().options)") == [0, 150, None]; b.click("#soundall"); assert b.js("toProject().options['sound-wind']") == 0 and app.check(0, b.js("toProject()")).shots[1].options.sound_voices == 150
+            assert b.js("(o=>[o['sound-wind'],o['sound-voices'],o['sound-rest']])(shot().options)") == [0, 150, None]; b.wait("$('cleannote').textContent.includes('sound apart')"); b.click("#soundall"); assert b.js("toProject().options['sound-wind']") == 0 and app.check(0, b.js("toProject()")).shots[1].options.sound_voices == 150
             b.js("change(()=>{for(const s of shots)for(const k of ['sound-wind','sound-voices'])delete s.options[k]})")
             # playing through the whole film: the song is where the picture is
             b.js("change(()=>{P.music[0]={...P.music[0],at:0,from:0,length:null,repeat:false,duck:0,fade:[0,0]};shots.splice(1);shots[0].cuts=[];shots[0].end=C.length;shots[0].keys=[{...shots[0].keys[0],time:0,speed:.5}];sel=0})"); b.choose("#rate", "0.25"); b.js("seek(0)"); b.wait("!video.seeking&&seen===0"); b.click("#play"); b.wait("Sound.players[0]&&!Sound.players[0].paused&&video.volume<.31"); off = []
@@ -97,12 +97,12 @@ def test_in_the_browser(film, monkeypatch, tmp_path):
             # saved, and there again; the same song a second time from the list
             b.click("#save"); b.wait("!dirty"); saved = json.loads((tmp_path / "out/projects/a.json").read_text()); assert saved["music"] == [{"file": "music/tune.wav", "level": 60}] and project.check(saved, tmp_path / "out/projects").music[0].song.samples == 8 * 48000
             b.js("store.set('gone',null)||location.reload()"); time.sleep(.5); b.wait("C&&shots.length&&haveSmall&&P.music.length&&[...Sound.data.values()][0]?.seconds", 30); b.click("[data-tab=sound]"); assert b.js("toProject().music") == saved["music"] and not b.js("dirty")
-            assert b.js("!$('songmore').open&&!$('songs').children.length"); b.click("#songmore summary"); b.choose("#oldsong", "music/tune.wav"); assert b.js("[P.music.length,$('songs').children.length]") == [2, 2]; b.click("#songdel"); assert b.js("P.music.length") == 1
+            assert b.js("!$('songmore').open&&!$('songs').children.length"); b.click("#songmore summary"); b.click("#addmenu summary"); b.click("#oldsongs button"); assert b.js("P.music[1].file") == "music/tune.wav"; assert b.js("[P.music.length,$('songs').children.length]") == [2, 2]; b.click("#songdel"); assert b.js("P.music.length") == 1
             (tmp_path / "x.mp3").write_bytes(b"no song"); choose(b, tmp_path / "x.mp3"); b.wait("$('songnote').textContent.includes('no sound')"); assert b.js("P.music.length") == 1
             b.js("P.music[0].at=90"); b.click("#save"); b.wait("$('msg').textContent.includes('music 1 at: 90 is not before the end of the film')"); assert b.js("$('songat').classList.contains('wrong')"); b.js("P.music[0].at=0")
             # and rendered
             choose(b, tmp_path / "ticks.wav"); b.wait("P.music.length===2&&[...Sound.data.values()].every(d=>d.seconds)"); b.js("change(()=>{P.music.shift();Object.assign(P.music[0],{at:.25,fade:[0,0]});P.size='512x256';for(const s of shots)Object.assign(s.options,{plain:true,stitch:'template',sound:'none'})})")
-            b.click("#rshot"); b.wait("document.querySelector('.job a')", 90); got = heard(stereo(next((tmp_path / "out").glob("a/*.mp4")))); assert [k for _, k in got][:3] == [0, 1, 2] and all(abs(i - (k + 1) * 12000) < 30 for i, k in got), got
+            b.click("#render summary"); b.click("#rall"); b.wait("document.querySelector('.job a')", 90); got = heard(stereo(next((tmp_path / "out").glob("a/*.mp4")))); assert [k for _, k in got][:3] == [0, 1, 2] and all(abs(i - (k + 1) * 12000) < 30 for i, k in got), got
             assert not b.errors
     finally:
         s.shutdown(); s.server_close(); app.close()
@@ -117,7 +117,7 @@ def test_speakers(film, monkeypatch, tmp_path):
         with browser.Browser(f"http://127.0.0.1:{s.server_address[1]}/#0") as b:
             b.wait("C&&haveSmall&&seen>=0", 40); b.js("store.set('pq','0')||($('pq').value='0')"); b.click("[data-tab=sound]"); b.wait("$('loud').getBoundingClientRect().y>600"); crossed = lambda q: b.js(f"(e=>[e.classList.contains('off'),e.getAttribute('aria-pressed'),getComputedStyle(e.querySelector('.line')).display!=='none'])(document.querySelector('{q}'))")
             assert crossed("#loud") == [True, "false", True] and b.js("video.muted"); b.click("#loud"); assert crossed("#loud") == [False, "true", False] and b.js("Sound.hearing"); b.wait("!video.muted"); b.js("$('loud').focus()"); b.key("Enter"); assert not b.js("Sound.hearing") and not b.js("undoStack.length")
-            b.wait("$('oldsong').options.length>1"); b.choose("#oldsong", "music/t.wav"); told = lambda: b.js("toProject()"); own = lambda k: b.js(f"shot().options['{k}']??null")
+            b.wait("$('oldsongs').children.length"); b.click("#addmenu summary"); b.click("#oldsongs button"); assert b.js("P.music[0].file") == "music/t.wav"; told = lambda: b.js("toProject()"); own = lambda k: b.js(f"shot().options['{k}']??null")
             for box, get, name in (("#cleanup div:nth-child(1)", lambda: own("sound-voices"), "Mute the voices"), ("#cleanup div:nth-child(2)", lambda: own("sound-wind"), "Mute the wind"), ("#cleanup div:nth-child(3)", lambda: own("sound-rest"), "Mute everything else"), ("#songlevel div", lambda: b.js("P.music[0].level"), "Mute the music")):
                 q = f"{box} .spk"; assert b.js(f"document.querySelector('{q}').getAttribute('aria-label')") == name and crossed(q) == [False, "false", False]
                 b.click(q); assert get() == 0 and crossed(q) == [True, "true", True] and b.js(f"document.querySelector('{box} input').value") == "0"; b.click(q); assert get() in (None, 100) and crossed(q)[0] is False
