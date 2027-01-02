@@ -66,7 +66,7 @@ function keep(){clearTimeout(keeping);if(C&&dirty)store.set(draftKey(C.path),JSO
 addEventListener("pagehide",keep);
 const unsaved=c=>store.get(draftKey(c.path))!==null;
 function leave(){
- if(!C)return;stopAll();Sound.leave();keep();sessions.set(C.id,{doc:snapshot(),undoStack,redoStack,dirty,name:projectName,T,sel});
+ if(!C)return;back();stopAll();Sound.leave();keep();sessions.set(C.id,{doc:snapshot(),undoStack,redoStack,dirty,name:projectName,T,sel});
  C=null;clearTimeout(stillTimer);if(wanted)wanted.stop.abort();wanted=null;queue=[];tileQueue=[];busy=null;for(const v of[video,v3]){v.removeAttribute("src");v.load()}}
 function named(){$("title").textContent=$("title").title=projectName||C.name.replace(/\.\w+$/,"");setDirty(dirty)}
 async function save(name){
@@ -162,11 +162,26 @@ function viewAt(t){
  if(free)v={...v,yaw:v.yaw+(looking.yaw||0),pitch:clamp(v.pitch+(looking.pitch||0),-90,90),fov:clamp(v.fov+(looking.fov||0),10,170)};
  return{...v,panini:sh.panini,whole:sh.sphere}}
 const ratio=()=>{if(!P||!shot())return 16/9;if(shot().sphere)return 2;const[a,b]=P.size.split("x");return a/b};
+function fineness(){const d=Math.min(2,(devicePixelRatio||1)*grown),w=Math.max(2,Math.round(cv.clientWidth*d)),h=Math.max(2,Math.round(cv.clientHeight*d));if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}}   // as many points as it has on the screen
 function fitCanvas(){
  const s=$("stage"),r=ratio(),d=Math.min(2,devicePixelRatio||1),w=Math.min(s.clientWidth,s.clientHeight*r),h=w/r;
- cv.style.width=w+"px";cv.style.height=h+"px";s.style.setProperty("--x",Math.round((s.clientWidth-w)/2)+"px");s.style.setProperty("--y",Math.round((s.clientHeight-h)/2)+"px");cv.width=Math.max(2,Math.round(w*d));cv.height=Math.max(2,Math.round(h*d));
+ cv.style.width=w+"px";cv.style.height=h+"px";s.style.setProperty("--x",Math.round((s.clientWidth-w)/2)+"px");s.style.setProperty("--y",Math.round((s.clientHeight-h)/2)+"px");fineness();
  const t=$("tl");t.width=Math.max(2,Math.round(t.clientWidth*d));t.height=Math.max(2,Math.round(t.clientHeight*d))}
 {const o=new ResizeObserver(()=>{if(C)fitCanvas()});o.observe($("stage"));o.observe($("tlbox"))}
+
+// ---- while it plays and nothing is touched, the controls step back and the picture takes their room. It is only enlarged, so nothing else moves, and the first movement of the mouse, a key or the end of playing brings all back
+const REST=2500,OPENED="details.pop[open],dialog[open]"+(CSS.supports("selector(select:open)")?",select:open":"");let touched=0,mouseAt="",held=false,rested=false,grown=1;
+function back(){touched=performance.now();if(rested)stepBack(false)}
+function stepBack(on){
+ rested=on;grown=1;const s=$("stage"),W=cv.clientWidth,H=cv.clientHeight;let move="";
+ if(on){const p=s.offsetParent.getBoundingClientRect(),x=p.left+s.offsetLeft+s.clientWidth/2,y=p.top+s.offsetTop+s.clientHeight/2;grown=Math.min(innerWidth/W,innerHeight/H);move=`translate(${innerWidth/2-x}px,${innerHeight/2-y}px) scale(${grown})`}
+ s.style.transform=move;document.body.classList.toggle("away",on)}
+function rest(){                                          // asked for each picture
+ const e=document.activeElement,busy=held||rec||drag||tlDrag||document.querySelector(OPENED)||e&&e.matches("input:not([type=range],[type=checkbox])")&&e.matches(":focus");
+ if(!playing()||busy)back();else if(!rested&&performance.now()-touched>REST)stepBack(true);fineness()}
+addEventListener("pointermove",e=>{const at=e.screenX+","+e.screenY;if(at!==mouseAt){mouseAt=at;back()}},true);      // the browser also tells of a mouse that rests while the page moves
+for(const[n,down]of[["pointerdown",true],["pointerup",false],["pointercancel",false]])addEventListener(n,()=>{held=down;back()},true);
+for(const n of["keydown","wheel","resize","blur"])addEventListener(n,()=>{held=held&&n!=="blur";back()},{capture:true,passive:true});
 
 function note(text,kind=""){const w=$("which");if(w.textContent!==text)w.textContent=text;w.className=kind}
 
@@ -226,7 +241,7 @@ function lookTable(){
 // the globe beside the timeline: the whole sphere from outside, with what the camera sees framed. Drawn on the picture's canvas and copied, before the picture itself covers it
 const AWAY={roll:0,fov:68,distance:1.85,panini:false,whole:false};let globeSig="",globeAt=0;
 function drawGlobe(tex,real,v,f,sig){
- const now=performance.now();if(playing()&&now-globeAt<100)return;const c=$("globe"),d=Math.min(2,devicePixelRatio||1),n=Math.round(c.clientWidth*d),big=Math.min(2*n,cv.width,cv.height),away={...AWAY,yaw:v.yaw,pitch:clamp(v.pitch,-88,88)};if(n<8)return;
+ const now=performance.now();if(rested||playing()&&now-globeAt<100)return;const c=$("globe"),d=Math.min(2,devicePixelRatio||1),n=Math.round(c.clientWidth*d),big=Math.min(2*n,cv.width,cv.height),away={...AWAY,yaw:v.yaw,pitch:clamp(v.pitch,-88,88)};if(n<8)return;
  sig=[sig,n,ratio(),v.panini,v.whole,...TURNS.map(k=>v[k].toFixed(1))].join();if(sig===globeSig)return;globeSig=sig;globeAt=now;if(c.width!==n)c.width=c.height=n;
  gl.viewport(0,0,big,big);paint(tex,real,away,1,f,false);const g=c.getContext("2d");g.imageSmoothingQuality="high";g.clearRect(0,0,n,n);g.save();ballEdge(g,away,n,n);g.drawImage(cv,0,cv.height-big,big,big,0,0,n,n);g.restore();
  if(!v.whole){const r=ratio(),line=[];for(const[x,y,u,w]of[[0,0,1,0],[1,0,0,1],[1,1,-1,0],[0,1,0,-1]])for(let i=0;i<1;i+=.1)line.push([x+u*i,y+w*i]);
@@ -238,7 +253,7 @@ $("line").onpointerdown=e=>{$("line").setPointerCapture(e.pointerId);$("line").o
 $("line").onkeydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();e.stopPropagation();setSplit(clamp(split+(e.key==="ArrowLeft"?-.02:.02),0,1))}};
 function draw(){
  requestAnimationFrame(draw);if(!C||!gl||!shots.length||!shot())return;
- runOn();record();Sound.tick();
+ runOn();record();Sound.tick();rest();
  const t=video.seeking&&haveSmall&&seen>=0?timeOf(seen):T,v=viewAt(t),f=frameOf(t),sh=shot();
  wantStill();
  const w=wants(),still=!playing()&&!video.seeking&&+$("pq").value>0,secs=wanted?` ${Math.round((performance.now()-wanted.since)/1000)} s`:"",mine=still&&clean.id===C.id&&clean.frame===frameOf(T);
@@ -271,7 +286,7 @@ function draw(){
  if(!C.photo){const[now,small]=$("time").children,n=Math.floor(10*t+1e-6),a=`${clock(Math.floor(n/10))}.${n%10}`,all=` of ${clock(C.length)}`,b=`Frame ${f}, ${!inside?"outside the shot":cutAt(sh,f)?"cut out":`${(t-sh.start).toFixed(2)} s into the shot`}`;if(now.textContent!==a)now.textContent=a;if(small.textContent!==all)small.textContent=all;if($("time").title!==b)$("time").title=b}
  const y=Math.round(wrap(v.yaw)),p=Math.round(v.pitch),aim=sh.sphere?"whole sphere":`${y?Math.abs(y)+"° "+(y<0?"left":"right"):"front"} · ${Math.round(v.fov)}° wide`,said=sh.sphere?"":[`${Math.abs(p)}° ${p<0?"down":"up"}`,`field of view ${Math.round(v.fov)}°`,`distance ${v.distance.toFixed(2)}`,`roll ${Math.round(wrap(v.roll))}°`].join(", ");if($("aim").textContent!==aim)$("aim").textContent=aim;if($("aim").title!==said)$("aim").title=said;
  const now=playing()?"Pause":"Play";if($("play").getAttribute("aria-label")!==now){$("play").setAttribute("aria-label",now);$("play").innerHTML=icon(now.toLowerCase())}
- cv.classList.toggle("still",sh.sphere);angleValues(v);flatNote();if(!C.photo)drawTimeline(nextPlace??T)}
+ cv.classList.toggle("still",sh.sphere);angleValues(v);flatNote();if(!C.photo&&!rested)drawTimeline(nextPlace??T)}
 const wrap=a=>a-360*Math.round(a/360);
 
 // ---- keyframes

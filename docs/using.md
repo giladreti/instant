@@ -50,6 +50,7 @@ Only this computer can reach the page, and it loads nothing from the internet.
 - **Aim** by dragging the picture, zoom with the wheel. Paused, that sets a keyframe at the playhead. While the clip plays it steers: the way is recorded as keyframes until you let go.
 - What plays is a **draft** from the camera's small copy (`.lrv`; without one, a copy is made when you open the clip). When the picture stands still, **full quality** replaces it after some seconds: the same
   stitch as a render, with your settings. The lower left corner of the picture says which one you see: a full dot is full quality. Renders never use the draft.
+- **More room while it plays:** after two and a half seconds without mouse or keys the controls fade and the picture fills the window. Move the mouse, press a key or pause, and they are back where they were.
 - **Colours show at once** while you move a slider; the exact picture follows when you let go. "Before | after" (key B) puts a line across the picture: the original on the left, colours and corrections on the right.
 - **Lens fog** (Corrections) takes off the veil of a fogged lens. The page first measures the lenses, some seconds for every ten seconds of a clip, and keeps the result. The draft does not show it, full quality does.
 - **Looks** (Color & effects): HDR, and black and white, with a strength, after enhance and before the colours ([looks](own/looks.md)). They need full quality; the draft plays without them, and says so.

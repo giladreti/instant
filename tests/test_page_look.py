@@ -128,6 +128,18 @@ def test_the_way_of_the_camera(page):
     at = page.js("(r=>(s=>[r.x+s.x,r.y+s.y])(keySpot(1)))($('tl').getBoundingClientRect())"); page.drag(at, at, 0); assert page.js("selK") == 1; page.js("selK=-1;sel=0;refresh()")      # taken at the edge, too
 
 
+def test_more_room_while_it_plays(page):
+    """Untouched, the picture takes the window and keeps its shape; the mouse, a key and a pause bring the controls back where they were"""
+    edit(page); page.js("showTab('timeline');selK=-1;$('loop').checked=true;change(()=>{shots.splice(1);Object.assign(shot(),{start:0,end:.6,cuts:[],keys:[{...shot().keys[0],speed:1}]})})"); where = "['stage','play','tl','rmid'].map(i=>{const r=$(i).getBoundingClientRect();return[r.x,r.y,r.width,r.height]})"
+    box = "(r=>[r.x,r.y,r.width,r.height])(cv.getBoundingClientRect())"; still = "![$('stage'),$('bar')].some(e=>e.getAnimations().length)"; page.wait(still); before, small = page.js(where), page.js(box)
+    page.js("seek(.05)"); page.wait("!video.seeking"); page.click("#play"); page.wait("playing()"); page.js("video.pause()"); page.wait("!playing()"); page.js("window.runs=false;Object.defineProperty(video,'paused',{configurable:true,get:()=>!runs})")       # the clip is shorter than a second
+    def play(): page.js('runs=true;touched=-1e5'); page.wait(f"rested&&{still}"); x, y, w, h = page.js(box); assert w == pytest.approx(1440, abs=2) and h == pytest.approx(810, abs=2) and y == pytest.approx(45, abs=2); assert page.js("getComputedStyle($('bar')).opacity") == "0"
+    play(); assert page.js(where)[1:] == before[1:] and page.js("cv.width") == pytest.approx(1440, abs=2)
+    page.call("Input.dispatchMouseEvent", type="mouseMoved", x=700, y=300); assert page.js("!rested&&playing()"); page.wait(still); assert page.js(where) == before and page.js(box) == small; page.middle("#play")
+    play(); page.key("g"); assert page.js("!rested"); play(); page.js("runs=false"); page.wait(f"!rested&&{still}"); assert page.js(where) == before
+    page.js("$('menu').open=true;runs=true;touched=-1e5"); page.js(DRAWN); assert page.js("!rested"); page.js("runs=false;delete video.paused;$('menu').open=false;$('loop').checked=false")       # not while something is open
+
+
 # the words on the page that are hard to read: their contrast with what lies behind them, without what is switched off or written on a picture
 FAINT = """(()=>{const c=document.createElement('canvas');c.width=c.height=1;const g=c.getContext('2d',{willReadFrequently:true}),rgba=s=>{g.clearRect(0,0,1,1);g.fillStyle=s;g.fillRect(0,0,1,1);const d=g.getImageData(0,0,1,1).data;return[d[0],d[1],d[2],d[3]/255]},
  light=a=>{const f=a.map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*f[0]+.7152*f[1]+.0722*f[2]},over=(f,b)=>b.map((v,i)=>v*(1-f[3])+f[i]*f[3]),
