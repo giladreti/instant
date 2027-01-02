@@ -4,7 +4,7 @@ Made by `film/script.py` from the source; do not edit. 3:04 minutes. Times are m
 
 ## 1. The camera: 0:00.0, 16 s
 
-A horizon of glass in the dark is a lens; back, and it is a camera. Its two live circles come out of the lenses, sound and motion as two streams.
+A horizon of glass in the dark is a lens; back, and it is a camera. The live picture in each glass lifts off it as a thin curved skin, a faint cone of light behind it, the rear one from behind the body; they flatten, turn to us and are two circles. Sound and motion follow as two streams.
 
 - 0:01.8 to 0:05.4: "A camera that looks everywhere."
 - 0:10.6 to 0:14.9: "Two circles. And everything it felt."

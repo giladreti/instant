@@ -1,7 +1,7 @@
 // The film: eleven scenes on one clock, a bar of the music every 2 s. Each has `load`, which makes its pictures, and `draw(u)` for its own second u.
 // A scene ends in a move that the next one goes on with: what flies out of one flies into the other. Clips: the numbers of frames below belong to prep/footage.sh and prep/stitch.sh.
 import { THREE, Q, W, H, FPS, D2R, log, clamp, lerp, E, pulse, rand, dir, camera, FAR, COOL, WARM, GOLD, scene, eye, dark, halo, fly, flash, clean, soft, rush, glow, ink, fade, jpg, json, movie, clear, sheet, picture, matrix, lens, half, seenAt, ball, screen, at, line, arrow, disc, text, pill, note, typed, caption, show, shot, middle, rim, glide, unroll } from '/page/engine.js';
-import { cameraBody } from '/page/camera.js';
+import { cameraBody, skin } from '/page/camera.js';
 
 const V = (...a) => new THREE.Vector3(...a);
 const facing = (yaw, pitch, roll = 0) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().setFromMatrix3(matrix(yaw, pitch, roll))).invert();     // turns a ball so that this direction is in the middle of its far side
@@ -40,15 +40,17 @@ const halves = (tex, axis) => { const o = side => ({ head: 'uniform vec3 uL, uTo
   const turn = new THREE.Quaternion().setFromUnitVectors(V(...axis).normalize(), V(-1, 0, 0)), up = V(0, 1, 0).applyQuaternion(turn); turn.premultiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), -Math.atan2(up.z, up.y) + .12)); const two = [ball(tex, o(1)), ball(tex, o(-1))], tones = two.map(b => b.u.uTone.value.clone()); return [...two, turn, v => two.forEach((b, i) => b.u.uTone.value.copy(tones[i]).multiplyScalar(v))]; };        // the last one: how much the cut glows
 
 // --- 1. the camera
-const one = { length: 16, title: 'The camera', shows: 'A horizon of glass in the dark is a lens; back, and it is a camera. Its two live circles come out of the lenses, sound and motion as two streams.',
+const one = { length: 16, title: 'The camera', shows: 'A horizon of glass in the dark is a lens; back, and it is a camera. The live picture in each glass lifts off it as a thin curved skin, a faint cone of light behind it, the rear one from behind the body; they flatten, turn to us and are two circles. Sound and motion follow as two streams.',
   async load() {
-  const info = await json('file.json'), A = movie('lens/l_', 140, 300), B = movie('lens/r_', 140, 300); await A.to(140); await B.to(140); const l = picture(A.tex), r = picture(B.tex), body = cameraBody(A.tex, B.tex);
+  const info = await json('file.json'), A = movie('lens/l_', 140, 300), B = movie('lens/r_', 140, 300); await A.to(140); await B.to(140); const l = picture(A.tex), r = picture(B.tex), LIFT = 8.7, LAND = 11.6, body = cameraBody(A.tex, B.tex), skins = [skin(A.tex, -1), skin(B.tex, 1)];
   return async u => { await A.to(140 + (u - 6) * HZ); await B.to(140 + (u - 6) * HZ);
     // so near to the lens that its glass is a horizon; then back, and the horizon is a camera
-    const far = Math.exp(lerp(lerp(Math.log(176), Math.log(1450), E(u, 4.1, 7.8)), Math.log(2600), E(u, 7.4, 11))), k = clamp((far - 176) / 1200), leave = E(u, 14.5, 15.8), up = E(u, 9, 11.4), side = E(u, 10.4, 12.6) * (1 - E(u, 14.2, 15)), home = E(u, 14.4, 16);
+    const far = Math.exp(lerp(lerp(Math.log(176), Math.log(1450), E(u, 4.1, 7.8)), Math.log(2600), E(u, 7.4, 11))), k = clamp((far - 176) / 1200), leave = E(u, 14.5, 15.8), side = E(u, 10.4, 12.6) * (1 - E(u, 14.2, 15)), home = E(u, 14.4, 16);
     eye(lerp(-122, 0, k), lerp(103 + u * 1.6, lerp(40, 0, E(u, 8, 11)), k), far, lerp(-122, 0, k), lerp(110, lerp(10, 0, E(u, 8, 11)), k), 0, -90 * (1 - E(u, 4.2, 7.6))); fade(E(u, .1, 1.8)); dark(E(u, .1, 2.4)); halo(0, 60, .35, .9 * k * (1 - home)); soft(.016 * (1 - E(u, 4.5, 6.5)), 0, 60, .55);
-    body.wake(E(u, 1.4, 4)); body.put(0, lerp(110, -1100, leave), 440, 90 + 56 * E(u, 4.6, 8.4) - 42 * E(u, 8.2, 11.6), 4 * k);
-    for (const [m, s] of [[l, -1], [r, 1]]) { const p = body.lens(s), R = lerp(lerp(110, 540, up), 640, home), a = E(u, 8.9, 9.5); m.u.uRound.value = R / 2; m.u.uEdge.value = .6 * (1 - home); m.u.uCrop.value.set(.012 * (1 - home), .012 * (1 - home), 1 - .024 * (1 - home), 1 - .024 * (1 - home)); m.put(lerp(lerp(p.x, s * 505, up), s * 400, home), lerp(lerp(p.y, 150, up), 60, home), R, R, a, 0, -s * lerp(lerp(1.1, .16, up), 0, home)); }
+    body.wake(E(u, 1.4, 4) - .5 * pulse(u, 8.95, 9.6, 10, 11.4)); body.put(0, lerp(110, -1100, leave), 440, 90 + 56 * E(u, 4.6, 8.4) - 42 * E(u, 7.6, 10.4), 4 * k);
+    // from 8.7 on each picture lies on its glass as a skin that nobody can tell from it; with the low stroke at 9 it comes off along the lens's axis, and from 11.6 on it is the flat circle
+    if (u >= LIFT && u < LAND) skins.forEach((m, i) => { const s = i ? 1 : -1, go = E(u, 8.7, 11.6); m.leave(body, [s * 505, 150, 540, -s * .16], { way: go, grow: E(u, 9, 11.6), face: E(u, 9.2, 11.5), flat: E(u, 9.2, 11.3), free: E(u, 8.8, 10.4), tie: .17 * pulse(u, 8.9, 9.6, 9.8, 11.2) }); });
+    else if (u >= LAND) for (const [m, s] of [[l, -1], [r, 1]]) { const R = lerp(540, 640, home), c = .012 * (1 - home); m.u.uRound.value = R / 2; m.u.uEdge.value = .6 * (1 - home); m.u.uCrop.value.set(c, c, 1 - 2 * c, 1 - 2 * c); m.put(s * lerp(505, 400, home), lerp(150, 60, home), R, R, 1, 0, -s * lerp(.16, 0, home)); }
     const cy = -225, x0 = 95, run = u * .035, S = info.sound, most = Math.max(...S), M = info.motion;
     if (side > .01) { for (let i = 0; i < 190; i++) { const x = -x0 - i * 3.7 * side, v = S[Math.floor((i / 190 + run) * 599) % 600] / most * Math.min(1, .12 + i / 40); line(glow, [at(x, cy + 62 * v), at(x, cy - 62 * v)], WARM, 2, side * (1 - i / 230)); }
       [0, 1, 2].forEach(k => line(glow, Array.from({ length: 240 }, (_, i) => at(x0 + i / 239 * 700 * side, cy + clamp(M[Math.floor((i / 239 * .6 + run) * (M.length - 1)) % M.length][k] / 60, -1.4, 1.4) * 46 * Math.min(1, .06 + i / 45))), [COOL, '#b7f0d2', '#d9b8ff'][k], 2.4, side)); }
