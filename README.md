@@ -23,11 +23,11 @@ uv run instant video clip.insv out.mp4                 # or straight to a 5760x2
 
 ## The web editor
 
-![The editor: a clip with two outlined objects, the list of objects, and the timeline](docs/media/editor.jpg)
+![The editor: a path along a ridge at dawn, three shots at the side, and under the picture the globe, the line of the camera with its keyframes, and the film](docs/media/editor.jpg)
 
 - **A folder of small worlds.** Run the mouse over one, and it opens into its pictures and runs through the clip; sort, filter, star, and render several projects in one go.
 - **Steer while it plays.** Drag the picture and the way you look is recorded as keyframes. Or set keyframes one by one.
-- **A real timeline:** shots, cuts, speed, fades, one film out of many shots, undo.
+- **A real timeline:** shots, cuts, speed, fades, one film out of many shots, undo. The line above it is the way of the camera, and a globe shows where it looks.
 - **Music:** a song under the film, with its waveform to drag and trim; it goes down while people talk.
 - **Live colours,** and a line across the picture for before and after.
 - **A quick draft while it plays, full quality when it stops:** the same stitch as the finished video.
